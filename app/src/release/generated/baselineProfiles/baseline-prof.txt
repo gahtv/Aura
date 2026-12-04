@@ -1943,7 +1943,6 @@ HSPLcom/hans/aura/ui/theme/AuraColors;->getCursorRing-0d7_KjU()J
 HSPLcom/hans/aura/ui/theme/AuraColors;->getOnAccent-0d7_KjU()J
 HSPLcom/hans/aura/ui/theme/AuraColors;->getPillBackground-0d7_KjU()J
 HSPLcom/hans/aura/ui/theme/AuraColors;->getPillBackgroundRaised-0d7_KjU()J
-HSPLcom/hans/aura/ui/theme/AuraColors;->getSelectedFocusedAccent-0d7_KjU()J
 Lcom/hans/aura/ui/theme/AuraMotion;
 HSPLcom/hans/aura/ui/theme/AuraMotion;-><clinit>()V
 HSPLcom/hans/aura/ui/theme/AuraMotion;-><init>()V

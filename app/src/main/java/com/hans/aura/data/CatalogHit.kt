@@ -18,8 +18,7 @@ data class CatalogHit(
     val year: Int? = null,
     val hasAtmos: Boolean = false,
     /** Absolute cover URL when the backend hands one out; null otherwise. */
-    val artworkUrl: String? = null,
-    val trackCount: Int? = null
+    val artworkUrl: String? = null
 ) {
     /** Line under the title: "Artist" or "Artist · 2019". */
     val subtitle: String

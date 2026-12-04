@@ -73,7 +73,6 @@ import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.Canvas
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
-import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Track
 import com.hans.aura.ui.theme.AuraMotion
 import kotlinx.coroutines.flow.drop

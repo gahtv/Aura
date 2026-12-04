@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -161,21 +162,27 @@ fun Modifier.contextMenuKeys(
 fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
     val firstFocus = remember { FocusRequester() }
-    // The hold that opened the menu may still be in progress: its release (and
-    // any remaining key repeats) would land on the focused first action and
-    // click it. Ignore OK for a grace window after opening.
-    val openedAt = remember { android.os.SystemClock.uptimeMillis() }
-    // Long enough to outlast the held key's release (long-press fires ~500ms
-    // in; holds routinely release at 700-900ms), so only a deliberate SECOND
-    // press reaches the focused action.
-    val okGraceMillis = 1000L
+    // The opening hold started off-menu. Only accept repeats and releases
+    // that match a fresh key-down received by this menu.
+    val okDownTimes = remember(spec) { mutableMapOf<Pair<Key, Int>, Long>() }
     val swallowOk = Modifier.onPreviewKeyEvent { event ->
         val k = event.key
-        val withinGrace = android.os.SystemClock.uptimeMillis() - openedAt < okGraceMillis
-        if (withinGrace && (k == Key.DirectionCenter || k == Key.Enter)) {
-            android.util.Log.d("AURA_MENU", "grace-swallowed ${event.type}")
-            true
-        } else false
+        if (k != Key.DirectionCenter && k != Key.Enter) return@onPreviewKeyEvent false
+        val native = event.nativeKeyEvent
+        val key = k to native.deviceId
+        val matchesPress = okDownTimes[key] == native.downTime
+        when (event.type) {
+            KeyEventType.KeyDown -> {
+                if (native.repeatCount != 0) return@onPreviewKeyEvent !matchesPress
+                okDownTimes[key] = native.downTime
+                false
+            }
+            KeyEventType.KeyUp -> {
+                if (matchesPress) okDownTimes.remove(key)
+                !matchesPress
+            }
+            else -> false
+        }
     }
 
     LaunchedEffect(Unit) {

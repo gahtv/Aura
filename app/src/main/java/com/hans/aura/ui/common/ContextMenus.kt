@@ -134,17 +134,7 @@ object ContextMenus {
         }
         val artistId = track.artists.firstOrNull()?.id
             ?: track.albumArtists.firstOrNull()?.id
-        if (onOpenArtist != null && artistId != null) {
-            actions.add(
-                ContextAction("View artist", R.drawable.ic_person) {
-                    scope.launch {
-                        runCatching { SourceQueries.item(artistId) }
-                            .onSuccess { (it as? Artist)?.let(onOpenArtist) }
-                            .onFailure { Log.w(TAG, "view artist $artistId failed: ${it.message}") }
-                    }
-                }
-            )
-        }
+        viewArtistAction(scope, artistId, onOpenArtist)?.let(actions::add)
         val albumId = track.albumId
         if (onOpenCollection != null && albumId != null) {
             actions.add(
@@ -198,22 +188,27 @@ object ContextMenus {
             }
         )
         val artistId = (album as? Album)?.artists?.firstOrNull()?.id
-        if (onOpenArtist != null && artistId != null) {
-            actions.add(
-                ContextAction("View artist", R.drawable.ic_person) {
-                    scope.launch {
-                        runCatching { SourceQueries.item(artistId) }
-                            .onSuccess { (it as? Artist)?.let(onOpenArtist) }
-                            .onFailure { Log.w(TAG, "view artist $artistId failed: ${it.message}") }
-                    }
-                }
-            )
-        }
+        viewArtistAction(scope, artistId, onOpenArtist)?.let(actions::add)
         return ContextMenuSpec(
             title = album.name,
             subtitle = (album as? Album)?.let { it.albumArtist ?: it.artistNames.ifBlank { null } },
             actions = listOf(favoriteAction(app, scope, album)) + actions
         )
+    }
+
+    private fun viewArtistAction(
+        scope: CoroutineScope,
+        artistId: String?,
+        onOpenArtist: ((Artist) -> Unit)?
+    ): ContextAction? {
+        if (artistId == null || onOpenArtist == null) return null
+        return ContextAction("View artist", R.drawable.ic_person) {
+            scope.launch {
+                runCatching { SourceQueries.item(artistId) }
+                    .onSuccess { (it as? Artist)?.let(onOpenArtist) }
+                    .onFailure { Log.w(TAG, "view artist $artistId failed: ${it.message}") }
+            }
+        }
     }
 
     /**

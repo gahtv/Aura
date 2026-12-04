@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -44,7 +45,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -79,7 +79,6 @@ import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraDynamicTheme
-import com.hans.aura.ui.theme.artworkWash
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -94,6 +93,8 @@ private enum class ArtistTab(val label: String) {
     POPULAR("Popular"),
     SIMILAR("Similar Artists")
 }
+
+private val artistGridCardSize = 176.dp
 
 /** Artist page: 2-column split with fixed artist pane + tabbed right pane. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -195,40 +196,12 @@ private fun ArtistContent(
     com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, contentFocus,
         ready = contentReady, cancelled = emptyResult)
 
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        colors.artworkWash,
-                        colors.surface,
-                        colors.background
-                    )
-                )
-            )
+    DetailBackdrop(
+        imageUrl = artwork.bannerUrl,
+        imageAlpha = 0.22f,
+        washAlpha = 0.80f,
+        midAlpha = 0.86f
     ) {
-        artwork.bannerUrl?.let { url ->
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.22f,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to colors.artworkWash.copy(alpha = 0.80f),
-                        0.45f to colors.background.copy(alpha = 0.86f),
-                        1.0f to colors.background.copy(alpha = 0.94f)
-                    )
-                )
-        )
 
         Row(
             Modifier
@@ -322,20 +295,7 @@ private fun ArtistContent(
                     )
                 } else {
                     when (activeTab) {
-                        ArtistTab.DISCOGRAPHY -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(contentFocus)
-                                .focusRestorer()
-                                .focusProperties { left = leftFocus },
-                            contentPadding = PaddingValues(
-                                vertical = AuraMotion.artworkFocusInset(176.dp),
-                                horizontal = AuraSpacing.xs
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(AuraSpacing.lg)
-                        ) {
+                        ArtistTab.DISCOGRAPHY -> ArtistGrid(contentFocus, leftFocus) {
                             items(
                                 items = visibleAlbums,
                                 key = { "album_${it.id}" },
@@ -344,7 +304,7 @@ private fun ArtistContent(
                                 ArtworkCard(
                                     item = album,
                                     serverUrl = session.serverUrl,
-                                    size = 176.dp,
+                                    size = artistGridCardSize,
                                     badge = "ATMOS".takeIf { album.id in atmosAlbumIds },
                                     focusKeeper = focusKeeper,
                                     onFocused = {
@@ -353,7 +313,6 @@ private fun ArtistContent(
                                     }
                                 ) { onOpenCollection(album) }
                             }
-                            item { Spacer(Modifier.height(AuraSizes.bottomBarClearance)) }
                         }
 
                         ArtistTab.POPULAR -> LazyColumn(
@@ -392,20 +351,7 @@ private fun ArtistContent(
                             }
                         }
 
-                        ArtistTab.SIMILAR -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(contentFocus)
-                                .focusRestorer()
-                                .focusProperties { left = leftFocus },
-                            contentPadding = PaddingValues(
-                                vertical = AuraMotion.artworkFocusInset(176.dp),
-                                horizontal = AuraSpacing.xs
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(AuraSpacing.lg)
-                        ) {
+                        ArtistTab.SIMILAR -> ArtistGrid(contentFocus, leftFocus) {
                             items(
                                 items = similarArtists,
                                 key = { "similar_${it.id}" },
@@ -414,7 +360,7 @@ private fun ArtistContent(
                                 ArtworkCard(
                                     item = similar,
                                     serverUrl = session.serverUrl,
-                                    size = 176.dp,
+                                    size = artistGridCardSize,
                                     focusKeeper = focusKeeper,
                                     onFocused = {
                                         focusedId = it
@@ -422,7 +368,6 @@ private fun ArtistContent(
                                     }
                                 ) { onOpenArtist(similar) }
                             }
-                            item { Spacer(Modifier.height(AuraSizes.bottomBarClearance)) }
                         }
                     }
                 }
@@ -441,6 +386,31 @@ private fun ArtistContent(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun ArtistGrid(
+    contentFocus: FocusRequester,
+    leftFocus: FocusRequester,
+    content: LazyGridScope.() -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(contentFocus)
+            .focusRestorer()
+            .focusProperties { left = leftFocus },
+        contentPadding = PaddingValues(
+            vertical = AuraMotion.artworkFocusInset(artistGridCardSize),
+            horizontal = AuraSpacing.xs
+        ),
+        horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(AuraSpacing.lg)
+    ) {
+        content()
+        item { Spacer(Modifier.height(AuraSizes.bottomBarClearance)) }
     }
 }
 

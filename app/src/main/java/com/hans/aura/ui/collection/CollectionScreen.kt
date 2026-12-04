@@ -35,15 +35,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
-import coil.compose.AsyncImage
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AuthStore
 import com.hans.aura.model.Album
@@ -69,7 +66,6 @@ import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.TextSecondary
-import com.hans.aura.ui.theme.artworkWash
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
 
@@ -154,40 +150,14 @@ private fun CollectionContent(
     com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, playButtonFocus)
 
     val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        colors.artworkWash,
-                        colors.surface,
-                        colors.background
-                    )
-                )
-            )
+    DetailBackdrop(
+        imageUrl = shown.artwork?.let { art ->
+            AuthStore.imageUrl(session.serverUrl, art.itemId, art.tag, maxWidth = 720)
+        },
+        imageAlpha = 0.16f,
+        washAlpha = 0.78f,
+        midAlpha = 0.85f
     ) {
-        // Subtle atmospheric backdrop behind the split view.
-        shown.artwork?.let { art ->
-            AsyncImage(
-                model = AuthStore.imageUrl(session.serverUrl, art.itemId, art.tag, maxWidth = 720),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.16f,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to colors.artworkWash.copy(alpha = 0.78f),
-                        0.45f to colors.background.copy(alpha = 0.85f),
-                        1.0f to colors.background.copy(alpha = 0.94f)
-                    )
-                )
-        )
 
         Row(
             Modifier

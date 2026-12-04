@@ -36,6 +36,7 @@ import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenus
+import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.InitialFocusOnPush
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.player.PlayerConnection
@@ -71,6 +72,7 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
     val smart by player.smartShuffle.collectAsState()
 
     val contentFocus = remember { FocusRequester() }
+    val focusKeeper = remember { FocusKeeper() }
     InitialFocusOnPush(initialFocus, contentFocus,
         ready = displayQueue.isNotEmpty(), cancelled = queueReady && displayQueue.isEmpty())
 
@@ -155,6 +157,8 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
                         index = position + 1,
                         track = track,
                         isCurrent = i == queueIndex,
+                        focusKeeper = focusKeeper,
+                        focusId = i.toString(),
                         onClick = { player.skipToQueue(i) },
                         onLongPress = {
                             ContextMenuHost.open(

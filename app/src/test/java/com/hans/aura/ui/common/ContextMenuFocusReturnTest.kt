@@ -1,6 +1,8 @@
 package com.hans.aura.ui.common
 
 import android.content.ComponentName
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
@@ -38,6 +41,7 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.collection.entryOccurrences
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +68,59 @@ class ContextMenuFocusReturnTest {
         MusicSources.reset()
         app.jellyfin.auth.clear()
     }
+
+    @Test
+    fun albumMenuSwallowsOpeningHoldAndAcceptsImmediateFreshOk() {
+        val album = Fixtures.domainAlbum("A")
+        var albumClicks = 0
+        var menuClicks = 0
+        compose.setContent {
+            AuraTheme {
+                Box {
+                    ArtworkCard(
+                        item = album,
+                        serverUrl = "",
+                        size = 120.dp,
+                        onLongPress = {
+                            ContextMenuHost.open(
+                                ContextMenuSpec(album.name, actions = listOf(
+                                    ContextAction("Album action") { menuClicks++ }
+                                ))
+                            )
+                        },
+                        onClick = { albumClicks++ }
+                    )
+                    ContextMenuHosts(app)
+                }
+            }
+        }
+        compose.onNodeWithText(album.name).performSemanticsAction(SemanticsActions.RequestFocus)
+        val openingDown = SystemClock.uptimeMillis()
+        sendOk(KeyEvent.ACTION_DOWN, openingDown)
+        compose.mainClock.advanceTimeBy(600)
+        val action = compose.onNodeWithText("Album action")
+        action.assertIsFocused()
+
+        assertTrue(sendOk(KeyEvent.ACTION_DOWN, openingDown, repeatCount = 1))
+        assertTrue(sendOk(KeyEvent.ACTION_UP, openingDown))
+        action.assertIsFocused()
+        assertEquals(0, menuClicks)
+        assertEquals(0, albumClicks)
+
+        val freshDown = SystemClock.uptimeMillis()
+        sendOk(KeyEvent.ACTION_DOWN, freshDown)
+        sendOk(KeyEvent.ACTION_UP, freshDown)
+        assertEquals(1, menuClicks)
+        action.assertDoesNotExist()
+        assertEquals(0, albumClicks)
+    }
+
+    private fun sendOk(action: Int, downTime: Long, repeatCount: Int = 0): Boolean =
+        compose.runOnUiThread {
+            compose.activity.dispatchKeyEvent(
+                KeyEvent(downTime, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_DPAD_CENTER, repeatCount)
+            )
+        }
 
     @Test
     fun longPressPickerReturnsFocusToTheExactRepeatedEntry() {

@@ -62,7 +62,7 @@ import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
-import com.hans.aura.ui.MirrorLink
+import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.common.AutoFitMarqueeText
 import com.hans.aura.ui.common.InitialFocusOnPush
 import com.hans.aura.ui.common.MotionArtwork
@@ -124,9 +124,9 @@ private fun NowPlayingContent(
 
     // Tell the mirror link which face of this screen is up, so a remote shows
     // its own lyrics view exactly when the TV does.
-    LaunchedEffect(showLyrics) { MirrorLink.publishLyrics(showLyrics) }
+    LaunchedEffect(showLyrics) { MirrorServer.publishLyrics(showLyrics) }
     DisposableEffect(Unit) {
-        onDispose { MirrorLink.publishLyrics(false) }
+        onDispose { MirrorServer.publishLyrics(false) }
     }
     val queueState by player.queue.collectAsState()
 

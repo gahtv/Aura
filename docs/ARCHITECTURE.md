@@ -77,7 +77,7 @@ util/                AuraLog — the log tag contract
 
 ```
 AuraApp.kt          builds AppContainer; ImageLoaderFactory (RGB_565, no crossfade)
-MainActivity.kt     MirrorLink.start()/bind(), BACK interception, debug-link hand-off
+MainActivity.kt     MirrorServer.start()/bind(), BACK interception, debug-link hand-off
 
 di/AppContainer.kt  Room/CacheDisk; Prefs -> LibraryCache -> AtmosFilter -> MirrorServer
                     -> JellyfinClient -> MediaRepository
@@ -121,8 +121,6 @@ ui/common/          Components, PillsAndBadges, FocusSupport, ContextMenu(s), Co
 ui/theme/           Theme (static scheme), Dynamic (artwork seed), DynamicScheme (HCT),
                     Tokens (incl. AuraMotion)
 ui/AppIntents.kt    parses SEARCH and VIEW intents (aura://item, search results)
-ui/MirrorLink.kt    source-compatible shim over remote/MirrorServer
-ui/MirrorPairing.kt shim over remote/MirrorPairingDialog
 ui/DebugNav.kt      debug-build deep-link channel (FLAG_DEBUGGABLE only)
 ```
 
@@ -345,11 +343,9 @@ first request shows an allow/deny prompt on the TV and only Allow mints the `X-A
 every other endpoint requires. The protocol is specified for external consumers in
 `docs/REMOTE-CONTROL.md`.
 
-`ui/MirrorLink.kt` is a delegating shim kept so existing call sites (`MainActivity`,
-`AppRoot`, `NowPlayingScreen`) did not have to move with the package; new code should talk to
-`MirrorServer` directly. Player state and commands go through
-`MirrorLink.bindPlayer`/`MirrorServer.bindPlayer` and must run on the main thread — Media3
-throws from an HTTP worker, and the request hangs instead of answering.
+Player state and commands go through `MirrorServer.bindPlayer` and must run on the
+main thread — Media3 throws from an HTTP worker, and the request hangs instead of
+answering.
 
 `ui/shell/MirrorWiring.kt` is the only place the app publishes what it is showing
 (`NavSpec.mirrorPublish`) and the only place remote navigation is applied

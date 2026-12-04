@@ -55,7 +55,7 @@ queue as Aura's live queue; use the mirror link below.
 ## 2. Mirror link
 
 `remote/MirrorServer.kt` starts a plain HTTP listener on **0.0.0.0:8099** when
-`MainActivity.onCreate` calls `MirrorLink.start()`. It has no stop hook: the port can
+`MainActivity.onCreate` calls `MirrorServer.start()`. It has no stop hook: the port can
 remain open while the process lives, even after the Activity is backgrounded or closed.
 An open `/health` does **not** prove Aura is visible, signed in, or has a bound player.
 The listener cannot start Aura after its process has stopped.

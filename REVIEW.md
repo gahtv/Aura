@@ -31,7 +31,7 @@ Report correctness bugs before style issues.
   coroutines on `Dispatchers.IO`, websocket callbacks, OkHttp callbacks and
   `MirrorServer` HTTP workers. Flag any player read or write that doesn't run on the
   main thread. Snapshot the fields on main, then pass the snapshot along.
-- `MirrorServer.bindPlayer` / `MirrorLink.bindPlayer` commands must hop to the main
+- `MirrorServer.bindPlayer` commands must hop to the main
   thread. Otherwise the request hangs.
 
 ### Playback and Atmos (`playback/`, `player/controller/`, `ui/player/`)
@@ -158,8 +158,6 @@ Report correctness bugs before style issues.
   harness. Renaming or removing a tag is a breaking change.
 - Coil config (`RGB_565`, 20% memory cap, no crossfade) is set only in
   `AuraApp.newImageLoader`.
-- New code talks to `remote/MirrorServer` directly rather than going through the
-  `ui/MirrorLink.kt` / `ui/MirrorPairing.kt` shims.
 - `ui/DebugNav.kt` deep links work only in debuggable builds. Flag a debug path that
   can be reached in release.
 

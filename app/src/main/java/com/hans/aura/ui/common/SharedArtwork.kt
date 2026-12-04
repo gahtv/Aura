@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDp
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -88,11 +89,26 @@ fun Modifier.sharedArtwork(key: String, cornerRadius: Dp): Modifier {
     ) { state ->
         if (state == EnterExitState.Visible) cornerRadius else otherRadius
     }
-    return with(shared) {
-        sharedElement(
-            sharedContentState = rememberSharedContentState(key),
-            animatedVisibilityScope = visibility,
-            boundsTransform = { _, _ -> AuraMotion.scheme.defaultSpatialSpec() }
-        ).clip(RoundedCornerShape(radius))
-    }
+    return shared.artworkElement(this, key, visibility).clip(RoundedCornerShape(radius))
 }
+
+@Composable
+internal fun Modifier.sharedArtistPortrait(artistId: String): Modifier =
+    sharedArtwork("artist:$artistId", LocalArtworkVisibility.current).clip(CircleShape)
+
+@Composable
+internal fun Modifier.sharedArtwork(key: String, visibility: AnimatedVisibilityScope?): Modifier {
+    val shared = LocalArtworkTransition.current ?: return this
+    return if (visibility != null) shared.artworkElement(this, key, visibility) else this
+}
+
+@Composable
+private fun SharedTransitionScope.artworkElement(
+    modifier: Modifier,
+    key: String,
+    visibility: AnimatedVisibilityScope
+): Modifier = modifier.sharedElement(
+    sharedContentState = rememberSharedContentState(key),
+    animatedVisibilityScope = visibility,
+    boundsTransform = { _, _ -> AuraMotion.scheme.defaultSpatialSpec() }
+)

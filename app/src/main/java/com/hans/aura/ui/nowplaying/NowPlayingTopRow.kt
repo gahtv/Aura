@@ -57,7 +57,8 @@ internal fun NowPlayingTopRow(
     onOpenQueue: () -> Unit,
     onFindLyrics: (() -> Unit)?,
     onToggleLyrics: () -> Unit,
-    lyricsToggleFocus: FocusRequester? = null
+    lyricsToggleFocus: FocusRequester? = null,
+    findLyricsFocus: FocusRequester? = null
 ) {
     if (!visible) return
     Row(
@@ -94,7 +95,11 @@ internal fun NowPlayingTopRow(
         )
         Spacer(Modifier.width(AuraSpacing.sm))
         if (onFindLyrics != null) {
-            NpControlButton(label = "Find lyrics", onClick = onFindLyrics)
+            NpControlButton(
+                label = "Find lyrics",
+                modifier = findLyricsFocus?.let { Modifier.focusRequester(it) } ?: Modifier,
+                onClick = onFindLyrics
+            )
             Spacer(Modifier.width(AuraSpacing.sm))
         }
         NpControlButton(

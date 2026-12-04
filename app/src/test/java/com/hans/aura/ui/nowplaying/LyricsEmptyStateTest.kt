@@ -18,7 +18,11 @@ import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
+import com.hans.aura.data.MusicSource
+import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.ProviderLyricMatch
+import com.hans.aura.data.ProviderLyricsResult
 import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
@@ -91,6 +95,51 @@ class LyricsEmptyStateTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithText("Lyrics").assertIsDisplayed()
         } finally {
+            player.teardown()
+        }
+    }
+
+    @Test
+    fun backAfterSavingProviderLyricsRestoresFindLyricsFocus() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
+        currentFlow.value = Fixtures.domainTrack("Starlight Drift")
+        val originalSource = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by originalSource {
+            override val supportsProviderLyrics = true
+            override suspend fun searchProviderLyrics(itemId: String) =
+                ProviderLyricsResult.Success(listOf(ProviderLyricMatch("1", "Match", true, listOf("Lyric"))))
+            override suspend fun saveProviderLyrics(itemId: String, matchId: String) =
+                ProviderLyricsResult.Success(Unit)
+        })
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    NowPlayingScreen(app = app, player = player, onBack = {}, onOpenQueue = {})
+                }
+            }
+            val findLyrics = compose.onNodeWithText("Find lyrics")
+            findLyrics.performSemanticsAction(SemanticsActions.RequestFocus)
+            findLyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("Match · Synced").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("Save to server").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("Track").assertIsDisplayed()
+
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+            findLyrics.assertIsFocused()
+            val lyrics = compose.onNodeWithText("Lyrics")
+            lyrics.performSemanticsAction(SemanticsActions.RequestFocus)
+            lyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("Track").assertIsDisplayed()
+
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+            lyrics.assertIsFocused()
+        } finally {
+            MusicSources.install(originalSource)
             player.teardown()
         }
     }

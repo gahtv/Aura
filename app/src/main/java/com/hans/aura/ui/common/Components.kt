@@ -98,9 +98,13 @@ fun ArtworkCard(
     val colors = MaterialTheme.colorScheme
     val artworkSource = LocalArtworkSource.current
     val artworkToken = currentCompositeKeyHashCode
-    val sharedArtwork = if (!circular && artworkSource?.value == artworkToken) {
-        Modifier.sharedArtwork(item.id, AuraShapes.cardRadius)
-    } else Modifier.clip(if (circular) CircleShape else AuraShapes.card)
+    val selectedArtwork = artworkSource?.value == artworkToken
+    val sharedArtwork = when {
+        circular && item is Artist && selectedArtwork -> Modifier.sharedArtistPortrait(item.id)
+        circular -> Modifier.clip(CircleShape)
+        selectedArtwork -> Modifier.sharedArtwork(item.id, AuraShapes.cardRadius)
+        else -> Modifier.clip(AuraShapes.card)
+    }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) AuraMotion.artworkFocusedScale else 1f,

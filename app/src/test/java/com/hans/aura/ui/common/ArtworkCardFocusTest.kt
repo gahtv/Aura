@@ -3,14 +3,19 @@ package com.hans.aura.ui.common
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -39,6 +44,35 @@ class ArtworkCardFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(
         ComposeUiTestConfig(inputMode = InputMode.Keyboard)
     )
+
+    @Test
+    fun menuKeyOpensTheFocusedAlbumActions() {
+        val focusKeeper = FocusKeeper()
+        val album = Fixtures.domainAlbum("Album")
+        var menu by mutableStateOf<ContextMenuSpec?>(null)
+        compose.setContent {
+            AuraTheme {
+                Box {
+                    ArtworkCard(
+                        item = album,
+                        serverUrl = "",
+                        size = 210.dp,
+                        focusKeeper = focusKeeper,
+                        onLongPress = {
+                            menu = ContextMenuSpec(album.name, actions = listOf(ContextAction("Play next") {}))
+                        },
+                        onClick = { error("Menu must not open the album") }
+                    )
+                    menu?.let { ContextMenuOverlay(it) { menu = null } }
+                }
+            }
+        }
+
+        compose.runOnIdle { focusKeeper.requesterFor(album.id).requestFocus() }
+        compose.onNodeWithText(album.name).assertIsFocused()
+            .performKeyInput { pressKey(Key.Menu) }
+        compose.onNodeWithText("Play next").assertIsDisplayed()
+    }
 
     @Test
     fun horizontalFocusKeepsGridStationaryWhileCardScales() {

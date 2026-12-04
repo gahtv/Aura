@@ -647,7 +647,11 @@ private fun QuickAccessTile(
                 else Modifier.border(AuraSizes.hairline, AuraColors.FocusedFillSubtle, AuraShapes.quickTile)
             )
             .focusRequester(focusKeeper.requesterFor("qa:${item.id}"))
-            .contextMenuKeys(onLongPress, focusKeeper.requesterFor("qa:${item.id}"))
+            .contextMenuKeys(
+                onLongPress,
+                focusKeeper.requesterFor("qa:${item.id}"),
+                openOnMenuKey = item is Album || item is Track
+            )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()

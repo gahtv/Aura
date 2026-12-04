@@ -26,9 +26,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
 import com.hans.aura.data.Session
+import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.collection.trackRowFocusId
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.queue.QueueScreen
+import com.hans.aura.ui.shell.NavigationRailLayout
+import com.hans.aura.ui.shell.RailDestination
 import com.hans.aura.ui.theme.AuraTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,7 +45,9 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.collection.entryOccurrences
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Rule
@@ -50,6 +56,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowSystemClock
 
 @OptIn(ExperimentalTestApi::class)
@@ -148,6 +155,70 @@ class ContextMenuFocusReturnTest {
 
         compose.onAllNodesWithText("Song A")[0].assertIsFocused()
         compose.onAllNodesWithText("Song A")[1].assertIsNotFocused()
+    }
+
+    @Test
+    fun menuKeyOpensTrackActionsAndReturnsFocusToTheExactRepeatedEntry() {
+        setUpPlaylistAba()
+        val secondA = compose.onAllNodesWithText("Song A")[1]
+        secondA.performSemanticsAction(SemanticsActions.RequestFocus)
+        secondA.assertIsFocused()
+
+        secondA.performKeyInput { pressKey(Key.Menu) }
+        openPickerThenPressBack()
+
+        compose.onAllNodesWithText("Song A")[1].assertIsFocused()
+        compose.onAllNodesWithText("Song A")[0].assertIsNotFocused()
+    }
+
+    @Test
+    fun menuKeyReturnsFocusToTheExactRepeatedQueueRow() {
+        assertQueueFocusReturns(Key.Menu)
+    }
+
+    @Test
+    fun longPressReturnsFocusToTheExactRepeatedQueueRow() {
+        assertQueueFocusReturns(Key.DirectionCenter)
+    }
+
+    private fun assertQueueFocusReturns(key: Key) {
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        val player = PlayerConnection(app, app.jellyfin) { null }
+        val a = Fixtures.domainTrack("Song A")
+        val tracks = listOf(a, Fixtures.domainTrack("Song B"), a)
+        ReflectionHelpers.getField<MutableStateFlow<List<Track>>>(player, "_queue").value = tracks
+        ReflectionHelpers.getField<MutableStateFlow<List<IndexedValue<Track>>>>(player, "_playOrder").value =
+            tracks.withIndex().toList()
+        compose.setContent {
+            AuraTheme {
+                Box {
+                    NavigationRailLayout(
+                        showRail = true,
+                        selected = RailDestination.Home,
+                        playback = null,
+                        onSelect = {}
+                    ) {
+                        QueueScreen(player, onBack = {})
+                    }
+                    ContextMenuHosts(app)
+                }
+            }
+        }
+        val secondA = compose.onAllNodesWithText("Song A")[1]
+        secondA.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        if (key == Key.DirectionCenter) {
+            secondA.performKeyInput { keyDown(key) }
+            compose.mainClock.advanceTimeBy(600)
+            secondA.performKeyInput { keyUp(key) }
+        } else {
+            secondA.performKeyInput { pressKey(key) }
+        }
+        compose.onNodeWithText("Move up").assertIsFocused()
+        compose.runOnIdle { assertNotNull(ContextMenuHost.lastInvoker) }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Move up").assertDoesNotExist()
+        compose.onAllNodesWithText("Song A")[1].assertIsFocused()
+        compose.onAllNodesWithText("Song A")[0].assertIsNotFocused()
     }
 
     @Test

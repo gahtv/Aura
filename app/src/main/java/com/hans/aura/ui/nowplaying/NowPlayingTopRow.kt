@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +56,8 @@ internal fun NowPlayingTopRow(
     onBack: () -> Unit,
     onOpenQueue: () -> Unit,
     onFindLyrics: (() -> Unit)?,
-    onToggleLyrics: () -> Unit
+    onToggleLyrics: () -> Unit,
+    lyricsToggleFocus: FocusRequester? = null
 ) {
     if (!visible) return
     Row(
@@ -96,6 +99,7 @@ internal fun NowPlayingTopRow(
         }
         NpControlButton(
             label = if (lyricsMode) "Track" else "Lyrics",
+            modifier = lyricsToggleFocus?.let { Modifier.focusRequester(it) } ?: Modifier,
             onClick = onToggleLyrics
         )
         Spacer(Modifier.width(AuraSpacing.sm))
@@ -133,6 +137,7 @@ internal fun NpControlButton(
     label: String,
     enabled: Boolean = true,
     active: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -147,7 +152,7 @@ internal fun NpControlButton(
         label = "npControlBg"
     )
     Box(
-        Modifier
+        modifier
             .clip(shape)
             .background(bg)
             .border(

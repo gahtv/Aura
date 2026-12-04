@@ -165,6 +165,7 @@ private fun NowPlayingContent(
     BackHandler(enabled = showLyrics) { showLyrics = false }
 
     val playPauseFocus = remember { FocusRequester() }
+    val lyricsToggleFocus = remember { FocusRequester() }
     InitialFocusOnPush(true, playPauseFocus)
 
     // ---- Queue peek (B14) ---------------------------------------------------
@@ -276,10 +277,16 @@ private fun NowPlayingContent(
                 )
         ) {
             // Top controls auto-hide after a pause on the lyrics view; any key press
-            // brings them back for another cycle.
+            // brings them back for another cycle. With no current track, keep them
+            // visible so Back / Track remain an obvious way out.
             var controlsVisible by remember { mutableStateOf(true) }
-            LaunchedEffect(showLyrics, controlsVisible, findLyricsOpen) {
-                if (showLyrics && controlsVisible && !findLyricsOpen) {
+            LaunchedEffect(showLyrics, controlsVisible, findLyricsOpen, currentItem == null) {
+                if (showLyrics && currentItem == null) {
+                    if (!controlsVisible) {
+                        controlsVisible = true
+                        npScope.launch { lyricsToggleFocus.requestFocusOnFrame() }
+                    }
+                } else if (showLyrics && controlsVisible && !findLyricsOpen) {
                     delay(6000)
                     controlsVisible = false
                 }
@@ -301,7 +308,8 @@ private fun NowPlayingContent(
                     onFindLyrics = if (providerSource != null && currentItem != null) {
                         { findLyricsOpen = true }
                     } else null,
-                    onToggleLyrics = { showLyrics = !showLyrics }
+                    onToggleLyrics = { showLyrics = !showLyrics },
+                    lyricsToggleFocus = lyricsToggleFocus
                 )
             }
 

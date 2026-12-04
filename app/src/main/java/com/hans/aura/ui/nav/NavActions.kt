@@ -10,8 +10,11 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
+import com.hans.aura.model.Album
 import com.hans.aura.model.Artist as MediaArtist
 import com.hans.aura.model.CollectionItem
+import com.hans.aura.model.Playlist
+import com.hans.aura.util.PerfTrace
 import kotlinx.serialization.Serializable
 
 /**
@@ -190,8 +193,21 @@ internal class NavState(
         override fun onOpenNowPlaying() = openNowPlaying()
         override fun onOpenQueue() = push(Screen.Queue)
         override fun onOpenGenre(name: String) = push(Screen.Genre(name))
-        override fun onOpenCollection(item: CollectionItem) = push(Screen.Collection(item))
-        override fun onOpenArtist(item: MediaArtist) = push(Screen.Artist(item))
+        override fun onOpenCollection(item: CollectionItem) {
+            PerfTrace.beginScreenLoad(
+                when (item) {
+                    is Album -> "album"
+                    is Playlist -> "playlist"
+                    else -> "genre"
+                }
+            )
+            push(Screen.Collection(item))
+        }
+
+        override fun onOpenArtist(item: MediaArtist) {
+            PerfTrace.beginScreenLoad("artist")
+            push(Screen.Artist(item))
+        }
     }
 }
 

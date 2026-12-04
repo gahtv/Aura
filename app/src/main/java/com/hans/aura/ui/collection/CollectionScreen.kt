@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +69,7 @@ import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.TextSecondary
 import com.hans.aura.ui.theme.artworkWash
+import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
 
 /**
@@ -93,6 +95,8 @@ fun CollectionScreen(
 ) {
     val session = app.jellyfin.auth.session ?: return
     val state by viewModel.state.collectAsState()
+    val contentReady = state.tracks != null || state.error != null
+    LaunchedEffect(contentReady) { if (contentReady) { withFrameNanos { }; PerfTrace.endScreenLoad() } }
     val shown = state.fullItem ?: collection
     val artUrl = shown.artwork?.let { art ->
         AuthStore.imageUrl(session.serverUrl, art.itemId, art.tag, maxWidth = 480)

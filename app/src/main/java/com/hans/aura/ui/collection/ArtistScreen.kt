@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +84,7 @@ import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.Canvas
 import com.hans.aura.ui.theme.TextPrimary
+import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
 
 private enum class ArtistTab(val label: String) {
@@ -109,6 +111,9 @@ fun ArtistScreen(
 ) {
     val session = app.jellyfin.auth.session ?: return
     val state by viewModel.state.collectAsState()
+    val contentReady =
+        state.albums != null || state.topTracks != null || state.error != null
+    LaunchedEffect(contentReady) { if (contentReady) { withFrameNanos { }; PerfTrace.endScreenLoad() } }
     val shownArtist = state.shown(artist)
     val artUrl = shownArtist.artwork?.let { art ->
         AuthStore.imageUrl(session.serverUrl, art.itemId, art.tag, maxWidth = 480)

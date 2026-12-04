@@ -19,6 +19,7 @@ import com.hans.aura.player.controller.ResumePolicy
 import com.hans.aura.player.controller.SleepTimer
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
+import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,8 @@ class PlayerConnection(
     @Volatile
     private var closed = false
 
+    private var playStartTrace: PerfTrace.Section? = null
+
     private val _currentItem = MutableStateFlow<Track?>(null)
     private val _isPlaying = MutableStateFlow(false)
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
@@ -127,6 +130,10 @@ class PlayerConnection(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
+                if (isPlaying) {
+                    playStartTrace?.end()
+                    playStartTrace = null
+                }
             }
 
             override fun onShuffleModeEnabledChanged(enabled: Boolean) {
@@ -272,6 +279,9 @@ class PlayerConnection(
             com.hans.aura.ui.common.NavRequests.requestNowPlaying()
             return
         }
+
+        playStartTrace?.end()
+        playStartTrace = if (playWhenReady) PerfTrace.begin(PerfTrace.PLAY_START) else null
 
         // A new queue means a new autoplay chain and no smart order to undo.
         autoplay.reset()

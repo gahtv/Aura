@@ -140,6 +140,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.tracing.ktx)
 
     // JVM unit tests (fast, no device)
     testImplementation(libs.junit)

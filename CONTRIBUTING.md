@@ -35,3 +35,25 @@ connected, run:
 Commit the updated generated rules. Generation tests a non-minified build and
 uninstalls the app from the device afterward, clearing its local data. Ordinary
 release builds use the checked-in profiles and require no device or server.
+
+### Run the Macrobenchmarks
+
+`AuraBenchmarks` in `baselineprofile/` measures cold startup (with and without the
+baseline profile), D-pad scrolling on Home and Library, opening an album, an artist and
+a playlist, and the time from Play to audio. Sign in to Jellyfin on the connected
+device, then pass the titles of an album, an artist and a playlist that appear on Home:
+
+```sh
+./gradlew --max-workers=2 :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.hans.aura.baselineprofile.AuraBenchmarks \
+  -Pandroid.testInstrumentationRunnerArguments.benchAlbum="Your Album" \
+  -Pandroid.testInstrumentationRunnerArguments.benchArtist="Your Artist" \
+  -Pandroid.testInstrumentationRunnerArguments.benchPlaylist="Your Playlist"
+```
+
+The task installs the minified `benchmarkRelease` build over the signed-in app and, like
+profile generation, uninstalls it afterward. Results and Perfetto traces land under
+`baselineprofile/build/outputs/connected_android_test_additional_output/`. Screen-load
+and play-start times come from the `Aura.screenLoad:*` and `Aura.playStart` trace
+sections in `util/PerfTrace.kt`. Rendering numbers from an emulator do not carry over
+to TV hardware.

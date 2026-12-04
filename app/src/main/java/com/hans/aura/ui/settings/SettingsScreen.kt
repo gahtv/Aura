@@ -26,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
 import com.hans.aura.data.LibraryCache
@@ -219,9 +221,13 @@ fun SettingsScreen(
                     val libs = libraries.orEmpty()
                     items(libs.size, key = { libs[it].id }) { i ->
                         val lib = libs[i]
-                        LibraryToggleRow(
-                            library = lib,
-                            shown = lib.id !in hidden,
+                        val shown = lib.id !in hidden
+                        SettingsToggleRow(
+                            title = lib.name,
+                            subtitle = lib.collectionType,
+                            checked = shown,
+                            titleColor = if (shown) TextPrimary else TextSecondary,
+                            subtitleStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                             onToggle = { toggleLibrary(lib) }
                         )
                     }
@@ -380,8 +386,10 @@ fun SettingsScreen(
 @Composable
 private fun SettingsToggleRow(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
+    titleColor: Color = TextPrimary,
+    subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall,
     onToggle: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -405,16 +413,15 @@ private fun SettingsToggleRow(
         // weight(1f): without it a long two-line subtitle measures at the full
         // row width and pushes the Switch past the card's right border.
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            androidx.tv.material3.Text(title, fontSize = 16.sp, color = TextPrimary)
+            androidx.tv.material3.Text(title, fontSize = 16.sp, color = titleColor)
             // bodySmall (12sp / 16sp line height): with only fontSize set, the
             // wrapped lines inherited the default 24sp line height — a 24dp
             // pitch that read as a blank band between the description lines.
-            androidx.tv.material3.Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
+            if (subtitle != null) {
+                androidx.tv.material3.Text(subtitle, style = subtitleStyle, color = TextSecondary)
+            }
         }
+        // The row owns the click; the switch is a pure indicator.
         Switch(
             checked = checked,
             onCheckedChange = null,
@@ -455,60 +462,6 @@ private fun SleepTimerRow(player: com.hans.aura.ui.player.PlayerConnection) {
             else player.startSleepTimer(presets[step - 1] * 60)
         }
     )
-}
-
-/**
- * One library on/off row. Focusable via clickable, so the focus flag must be
- * wired BEFORE .clickable or the styling never renders.
- */
-@Composable
-private fun LibraryToggleRow(
-    library: LibraryRef,
-    shown: Boolean,
-    onToggle: () -> Unit
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = AuraShapes.control
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .background(if (focused) SurfaceHigh else Color.Transparent, shape)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) FocusOutline else Border,
-                shape = shape
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onToggle() }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        // weight(1f): same fix as SettingsToggleRow — a long library name must
-        // wrap inside the card, not shove the Switch out of its box.
-        Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            androidx.tv.material3.Text(
-                library.name,
-                fontSize = 16.sp,
-                color = if (shown) TextPrimary else TextSecondary
-            )
-            library.collectionType?.let {
-                androidx.tv.material3.Text(it, fontSize = 12.sp, color = TextSecondary)
-            }
-        }
-        // The row owns the click; the switch is a pure indicator.
-        Switch(
-            checked = shown,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF191410),
-                checkedTrackColor = Accent,
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = SurfaceHigh
-            )
-        )
-    }
 }
 
 /**

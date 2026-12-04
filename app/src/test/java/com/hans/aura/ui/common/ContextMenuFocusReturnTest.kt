@@ -84,6 +84,20 @@ class ContextMenuFocusReturnTest {
     }
 
     @Test
+    fun menuKeyOpensTrackActionsAndReturnsFocusToTheExactRepeatedEntry() {
+        setUpPlaylistAba()
+        val secondA = compose.onAllNodesWithText("Song A")[1]
+        secondA.performSemanticsAction(SemanticsActions.RequestFocus)
+        secondA.assertIsFocused()
+
+        secondA.performKeyInput { pressKey(Key.Menu) }
+        openPickerThenPressBack()
+
+        compose.onAllNodesWithText("Song A")[1].assertIsFocused()
+        compose.onAllNodesWithText("Song A")[0].assertIsNotFocused()
+    }
+
+    @Test
     fun overflowPillPickerReturnsFocusToThatPill() {
         setUpPlaylistAba()
         compose.runOnIdle { keeper.requesterFor(trackRowFocusId("Song A", 1)).requestFocus() }

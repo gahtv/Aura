@@ -115,7 +115,11 @@ fun ArtworkCard(
                     Modifier.focusRequester(focusKeeper.requesterFor(item.id))
                 } else Modifier
             )
-            .contextMenuKeys(onLongPress, focusKeeper?.requesterFor(item.id))
+            .contextMenuKeys(
+                onLongPress,
+                focusKeeper?.requesterFor(item.id),
+                openOnMenuKey = item is Album || item is Track
+            )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) {
@@ -311,7 +315,7 @@ fun TrackRow(
                         Modifier.focusRequester(focusKeeper.requesterFor(focusId))
                     } else Modifier
                 )
-                .contextMenuKeys(onLongPress, focusKeeper?.requesterFor(focusId))
+                .contextMenuKeys(onLongPress, focusKeeper?.requesterFor(focusId), openOnMenuKey = true)
                 .onFocusChanged {
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused?.invoke(focusId)

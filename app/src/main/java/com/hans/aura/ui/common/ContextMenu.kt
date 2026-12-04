@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -102,13 +103,15 @@ object ContextMenuHost {
  * with real remotes (key repeats) AND input injectors that hold down+up
  * without emitting repeats. Plain presses pass through to click handling; the
  * release after a hold is consumed so the menu doesn't ALSO trigger the click.
+ * On menu targets, a Menu key press invokes the same callback on release.
  */
 fun Modifier.contextMenuKeys(
     onLongPress: (() -> Unit)?,
     // The long-pressed node's own focus requester (its focusKeeper entry).
     // Recorded when the long-press fires so menu dismissal can hand focus
     // straight back; null for non-menu long-presses (e.g. remove chips).
-    invoker: FocusRequester? = null
+    invoker: FocusRequester? = null,
+    openOnMenuKey: Boolean = false
 ): Modifier = composed {
     var fired by remember { mutableStateOf(false) }
     var holdJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -120,10 +123,14 @@ fun Modifier.contextMenuKeys(
     onPreviewKeyEvent { event ->
         if (onLongPress == null) return@onPreviewKeyEvent false
         val k = event.key
+        if (openOnMenuKey && k == Key.Menu) {
+            if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) fire()
+            return@onPreviewKeyEvent true
+        }
         if (k != Key.DirectionCenter && k != Key.Enter) return@onPreviewKeyEvent false
         val repeat = (event.nativeKeyEvent as android.view.KeyEvent).repeatCount
         when (event.type) {
-            androidx.compose.ui.input.key.KeyEventType.KeyDown -> when {
+            KeyEventType.KeyDown -> when {
                 repeat == 0 -> {
                     // Start the hold timer; a release before it fires is a plain click.
                     holdJob?.cancel()
@@ -144,7 +151,7 @@ fun Modifier.contextMenuKeys(
                 }
                 else -> true // swallow further repeats while the menu is up
             }
-            androidx.compose.ui.input.key.KeyEventType.KeyUp -> {
+            KeyEventType.KeyUp -> {
                 holdJob?.cancel()
                 if (fired) { fired = false; true } else false
             }

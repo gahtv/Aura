@@ -39,6 +39,7 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.model.Playlist
 import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.collection.entryOccurrences
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,6 +50,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -70,7 +72,14 @@ class ContextMenuFocusReturnTest {
     }
 
     @Test
-    fun albumMenuSwallowsOpeningHoldAndAcceptsImmediateFreshOk() {
+    fun albumMenuSwallowsOpeningHoldAndAcceptsImmediateFreshOk() =
+        assertAlbumMenuAcceptsFreshOk(releaseHasOwnDownTime = false)
+
+    @Test
+    fun albumMenuAcceptsFreshOkWhenCecReleaseHasItsOwnDownTime() =
+        assertAlbumMenuAcceptsFreshOk(releaseHasOwnDownTime = true)
+
+    private fun assertAlbumMenuAcceptsFreshOk(releaseHasOwnDownTime: Boolean) {
         val album = Fixtures.domainAlbum("A")
         var albumClicks = 0
         var menuClicks = 0
@@ -109,7 +118,8 @@ class ContextMenuFocusReturnTest {
 
         val freshDown = SystemClock.uptimeMillis()
         sendOk(KeyEvent.ACTION_DOWN, freshDown)
-        sendOk(KeyEvent.ACTION_UP, freshDown)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        sendOk(KeyEvent.ACTION_UP, if (releaseHasOwnDownTime) SystemClock.uptimeMillis() else freshDown)
         assertEquals(1, menuClicks)
         action.assertDoesNotExist()
         assertEquals(0, albumClicks)

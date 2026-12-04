@@ -164,23 +164,19 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
     val firstFocus = remember { FocusRequester() }
     // The opening hold started off-menu. Only accept repeats and releases
     // that match a fresh key-down received by this menu.
-    val okDownTimes = remember(spec) { mutableMapOf<Pair<Key, Int>, Long>() }
+    val pressedOk = remember(spec) { mutableSetOf<Pair<Key, Int>>() }
     val swallowOk = Modifier.onPreviewKeyEvent { event ->
         val k = event.key
         if (k != Key.DirectionCenter && k != Key.Enter) return@onPreviewKeyEvent false
         val native = event.nativeKeyEvent
         val key = k to native.deviceId
-        val matchesPress = okDownTimes[key] == native.downTime
         when (event.type) {
             KeyEventType.KeyDown -> {
-                if (native.repeatCount != 0) return@onPreviewKeyEvent !matchesPress
-                okDownTimes[key] = native.downTime
+                if (native.repeatCount != 0) return@onPreviewKeyEvent key !in pressedOk
+                pressedOk.add(key)
                 false
             }
-            KeyEventType.KeyUp -> {
-                if (matchesPress) okDownTimes.remove(key)
-                !matchesPress
-            }
+            KeyEventType.KeyUp -> !pressedOk.remove(key)
             else -> false
         }
     }

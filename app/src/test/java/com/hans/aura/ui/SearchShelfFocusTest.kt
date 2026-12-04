@@ -65,7 +65,7 @@ class SearchShelfFocusTest {
         try {
             compose.setContent {
                 AuraTheme {
-                    SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                    SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                 }
             }
             compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Aurora")

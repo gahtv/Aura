@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.ResumePoints
 import com.hans.aura.model.Track
 import com.hans.aura.data.Session
 import com.hans.aura.data.SourceQueries
@@ -269,13 +270,12 @@ class PlayerConnection(
         // the same queue (same context), so re-tapping a track in a different
         // album still starts playback, and a finished/idle track still replays.
         val tapped = items.getOrNull(startIndex)
-        if (tapped != null &&
-            c.playbackState != Player.STATE_IDLE &&
-            c.playbackState != Player.STATE_ENDED &&
-            c.currentMediaItem?.mediaId == tapped.id &&
-            registry.sameQueue(c, items)
-        ) {
-            AuraLog.d(AuraTag.QUEUE, "playQueue: already playing ${tapped.id} -> now playing")
+        val activeTrack = tapped?.takeIf {
+            c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED &&
+                c.currentMediaItem?.mediaId == it.id
+        }
+        if (activeTrack != null && registry.sameQueue(c, items)) {
+            AuraLog.d(AuraTag.QUEUE, "playQueue: already playing ${activeTrack.id} -> now playing")
             com.hans.aura.ui.common.NavRequests.requestNowPlaying()
             return
         }
@@ -289,6 +289,9 @@ class PlayerConnection(
         registry.normalOrderIds = null
 
         val resumeAllowed = resumePolicy.allowsResume(startIndex, items.size, playWhenReady, resume)
+        if (activeTrack != null) {
+            ResumePoints.save(session, activeTrack.id, c.currentPosition)
+        }
         val resumeMs = if (resumeAllowed) resumePolicy.positionMs(session, tapped) else null
         if (tapped != null && resumeAllowed) {
             if (resumeMs != null) {

@@ -118,7 +118,8 @@ private fun NowPlayingContent(
 ) {
     val session = app.jellyfin.auth.session ?: return
     val isPlaying by player.isPlaying.collectAsState()
-    var showLyrics by remember { mutableStateOf(false) }
+    var lyricsOrigin by remember { mutableStateOf<FocusRequester?>(null) }
+    val showLyrics = lyricsOrigin != null
     // Own scope for the heart toggle (a favourite write is fire-and-forget).
     val npScope = rememberCoroutineScope()
 
@@ -172,9 +173,15 @@ private fun NowPlayingContent(
     // BACK on the track view continues up the stack (pop via onBack).
     val playPauseFocus = remember { FocusRequester() }
     val lyricsToggleFocus = remember { FocusRequester() }
+    val findLyricsFocus = remember { FocusRequester() }
     BackHandler(enabled = showLyrics) {
-        showLyrics = false
-        npScope.launch { lyricsToggleFocus.requestFocusOnFrame() }
+        val restoreFocus = if (providerSource != null && currentItem != null) {
+            lyricsOrigin ?: lyricsToggleFocus
+        } else {
+            lyricsToggleFocus
+        }
+        lyricsOrigin = null
+        npScope.launch { restoreFocus.requestFocusOnFrame() }
     }
     InitialFocusOnPush(true, playPauseFocus)
 
@@ -320,8 +327,9 @@ private fun NowPlayingContent(
                     onFindLyrics = if (providerSource != null && currentItem != null) {
                         { findLyricsOpen = true }
                     } else null,
-                    onToggleLyrics = { showLyrics = !showLyrics },
-                    lyricsToggleFocus = lyricsToggleFocus
+                    onToggleLyrics = { lyricsOrigin = if (showLyrics) null else lyricsToggleFocus },
+                    lyricsToggleFocus = lyricsToggleFocus,
+                    findLyricsFocus = findLyricsFocus
                 )
             }
 
@@ -585,7 +593,7 @@ private fun NowPlayingContent(
                 onSaved = {
                     findLyricsOpen = false
                     lyricsRevision++
-                    showLyrics = true
+                    if (lyricsOrigin == null) lyricsOrigin = findLyricsFocus
                 }
             )
         }

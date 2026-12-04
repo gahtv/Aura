@@ -96,9 +96,9 @@ fun SearchScreen(
     val session = app.jellyfin.auth.session ?: return
     val state by viewModel.state.collectAsState()
     val query = state.query
-    // Bumped when focus has to be placed back in the field (after a chip tap
-    // makes the chip row disappear).
+    // Voice input and recent-chip removal keep the editor as their focus target.
     var focusFieldTick by remember { mutableIntStateOf(0) }
+    var pendingRecentQuery by remember { mutableStateOf<String?>(null) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
     val current by player.current.collectAsState()
     val atmosAlbumIds = rememberAtmosAlbumIds(session.userId)
@@ -179,11 +179,24 @@ fun SearchScreen(
         }
     }
 
+    val backFocus = remember { FocusRequester() }
+    val resultsFocus = remember { FocusRequester() }
+    LaunchedEffect(pendingRecentQuery, query, state.searching, state.catalog.loading) {
+        val recentQuery = pendingRecentQuery ?: return@LaunchedEffect
+        if (query != recentQuery) {
+            pendingRecentQuery = null
+            return@LaunchedEffect
+        }
+        if (state.searching || state.catalog.loading) return@LaunchedEffect
+        if (!resultsFocus.requestFocusOnFrame()) backFocus.requestFocusOnFrame()
+        pendingRecentQuery = null
+    }
+
     Column(Modifier.fillMaxSize().padding(vertical = 32.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Search", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
             Spacer(Modifier.weight(1f))
-            Button(onClick = onBack) { Text("Back") }
+            Button(onClick = onBack, modifier = Modifier.focusRequester(backFocus)) { Text("Back") }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -192,8 +205,6 @@ fun SearchScreen(
         LaunchedEffect(Unit) {
             searchFieldFocus.requestFocusOnFrame()
         }
-        // Return focus to the field after a chip tap / voice result removed the
-        // focused chip; a submit must never leave the screen focus-less.
         LaunchedEffect(focusFieldTick) {
             if (focusFieldTick == 0) return@LaunchedEffect
             searchFieldFocus.requestFocusOnFrame()
@@ -272,9 +283,11 @@ fun SearchScreen(
                         text = term,
                         firstFocus = if (idx == 0) recentFocus else null,
                         onRun = {
+                            // Keep a non-editing target focused while the chip disappears.
+                            backFocus.requestFocus()
                             viewModel.onQueryChange(term)
                             viewModel.submit()
-                            focusFieldTick++
+                            pendingRecentQuery = term
                         },
                         onRemove = {
                             viewModel.removeRecent(term)
@@ -290,7 +303,7 @@ fun SearchScreen(
             )
         }
 
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().focusRequester(resultsFocus).verticalScroll(rememberScrollState())) {
             val q = query.trim()
             when {
                 q.length >= 2 && !state.searching && state.error != null && state.nothingAnywhere ->

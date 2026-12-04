@@ -185,20 +185,6 @@ data class PlaylistItemsUpdate(
     @SerialName("Ids") val ids: List<String>
 )
 
-/** Announced to the server so Jellyfin web's "Play On" can target this client. */
-@Serializable
-data class CapabilitiesDto(
-    @SerialName("PlayableMediaTypes") val playableMediaTypes: List<String> = listOf("Audio"),
-    // No SetVolume: Aura plays at unity gain and the AVR owns the level, so
-    // advertising a volume command would only produce a slider that lies.
-    @SerialName("SupportedCommands") val supportedCommands: List<String> = listOf(
-        "Play", "Playstate", "DisplayMessage"
-    ),
-    @SerialName("SupportsMediaControl") val supportsMediaControl: Boolean = true,
-    @SerialName("SupportsPersistentValues") val supportsPersistentValues: Boolean = true,
-    @SerialName("SupportsRemoteControl") val supportsRemoteControl: Boolean = true
-)
-
 /** Playback reporting bodies — Jellyfin 12 binds these from JSON, not query params. */
 @Serializable
 data class QueueItem(

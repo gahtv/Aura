@@ -65,22 +65,6 @@ interface JellyfinApi {
         @Query("nameStartsWithOrGreater") nameStartsWithOrGreater: String? = null
     ): ItemsResponse
 
-    /**
-     * Instant Mix seeded from an item (GetInstantMixFromItem, verified against
-     * the bundled OpenAPI spec): GET /Items/{itemId}/InstantMix with the seed
-     * in the PATH and limit/userId as query params. Autoplay uses this when the
-     * queue runs out.
-     */
-    @GET("Items/{itemId}/InstantMix")
-    suspend fun getInstantMix(
-        @retrofit2.http.Path("itemId") itemId: String,
-        @Query("userId") userId: String,
-        @Query("limit") limit: Int = 20,
-        @Query("fields") fields: String = "PrimaryImageAspectRatio,MediaSources,UserData",
-        @Query("enableUserData") enableUserData: Boolean = true,
-        @Query("imageTypeLimit") imageTypeLimit: Int = 1
-    ): ItemsResponse
-
     @GET("Items/{itemId}")
     suspend fun getItem(
         @retrofit2.http.Path("itemId") itemId: String,
@@ -122,8 +106,9 @@ interface JellyfinApi {
     suspend fun instantMix(
         @retrofit2.http.Path("itemId") itemId: String,
         @Query("userId") userId: String,
-        @Query("limit") limit: Int = 50,
+        @Query("limit") limit: Int,
         @Query("Fields") fields: String = "PrimaryImageAspectRatio,MediaSources,ChildCount",
+        @Query("enableUserData") enableUserData: Boolean? = null,
         @Query("ImageTypeLimit") imageTypeLimit: Int = 1
     ): ItemsResponse
 
@@ -207,11 +192,6 @@ interface JellyfinApi {
         @Query("entryIds") entryIds: String
     ): retrofit2.Response<Unit>
 
-    @DELETE("Items/{itemId}")
-    suspend fun deletePlaylist(
-        @retrofit2.http.Path("itemId") itemId: String
-    ): retrofit2.Response<Unit>
-
     // ---- Favorites (verified against the bundled OpenAPI spec: operationId
     // MarkFavoriteItem / UnmarkFavoriteItem, POST/DELETE with itemId in the
     // path and userId as a query param; 200 returns the updated UserItemDataDto,
@@ -249,11 +229,6 @@ interface JellyfinApi {
     ): LyricsResponse
 
     // ---- Playback reporting ----
-
-    @POST("Sessions/Capabilities/Full")
-    suspend fun setCapabilities(
-        @Body body: CapabilitiesDto
-    ): retrofit2.Response<Unit>
 
     @POST("Sessions/Playing")
     suspend fun reportPlaybackStart(

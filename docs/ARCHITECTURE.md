@@ -313,9 +313,7 @@ reaches the AVR untouched. Volume is therefore not an app concern — `SetVolume
 from advertised capabilities, inbound volume commands are logged and dropped, and playback
 reports carry `VolumeLevel = 100`.
 
-Capabilities are declared **twice** — `CapabilitiesDto` in `data/JellyfinModels.kt` and a
-hand-built JSON body in `playback/PlaybackRemote.kt`. Change both together or the server
-advertises a command Aura no longer honours.
+`PlaybackRemote.postCapabilities` sends a JSON body when the Jellyfin socket opens.
 
 ### Queue behaviour
 

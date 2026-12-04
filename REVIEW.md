@@ -40,9 +40,8 @@ Report correctness bugs before style issues.
   bitstream passthrough.
 - `player.volume` stays at `1f`. `SetVolume` must not appear in the advertised
   capabilities, and playback reports send `VolumeLevel = 100`.
-- Capabilities are declared in two places: `CapabilitiesDto` (`data/JellyfinModels.kt`)
-  and the hand-built JSON in `playback/PlaybackRemote.kt`. A change to one needs the
-  same change to the other.
+- Remote playback capabilities are advertised by `postCapabilities` in
+  `playback/PlaybackRemote.kt`.
 - `AuthDataSourceFactory` must build the `Authorization` header on every
   `createDataSource()` call. Flag a header that is cached or captured once.
 - A stop or progress report for an item that has been left must carry the **old**

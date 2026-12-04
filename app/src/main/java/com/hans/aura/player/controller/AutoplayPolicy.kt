@@ -61,7 +61,13 @@ class AutoplayPolicy(
         autoplayInFlight = true
         scope.launch {
             val added = runCatching {
-                val resp = jellyfin.api.getInstantMix(seed, session.userId, limit = 40)
+                val resp = jellyfin.api.instantMix(
+                    seed,
+                    session.userId,
+                    limit = 40,
+                    fields = "PrimaryImageAspectRatio,MediaSources,UserData",
+                    enableUserData = true
+                )
                 resp.items
                     .filter { it.id !in known && it.type != "MusicAlbum" }
                     .distinctBy { it.id }

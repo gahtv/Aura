@@ -122,15 +122,6 @@ class FakeJellyfinApi(
     override suspend fun authenticateWithQuickConnect(body: QuickConnectAuthRequest): AuthResponse =
         nope("authenticateWithQuickConnect")
 
-    override suspend fun getInstantMix(
-        itemId: String,
-        userId: String,
-        limit: Int,
-        fields: String,
-        enableUserData: Boolean,
-        imageTypeLimit: Int
-    ): ItemsResponse = nope("getInstantMix")
-
     override suspend fun getItem(itemId: String, userId: String): JellyfinItem = nope("getItem")
 
     override suspend fun instantMix(
@@ -138,6 +129,7 @@ class FakeJellyfinApi(
         userId: String,
         limit: Int,
         fields: String,
+        enableUserData: Boolean?,
         imageTypeLimit: Int
     ): ItemsResponse = nope("instantMix")
 
@@ -194,8 +186,6 @@ class FakeJellyfinApi(
     override suspend fun removeFromPlaylist(playlistId: String, ids: String): retrofit2.Response<Unit> =
         nope("removeFromPlaylist")
 
-    override suspend fun deletePlaylist(itemId: String): retrofit2.Response<Unit> = nope("deletePlaylist")
-
     override suspend fun markFavorite(itemId: String, userId: String): retrofit2.Response<UserData> =
         nope("markFavorite")
 
@@ -205,9 +195,6 @@ class FakeJellyfinApi(
     override suspend fun getLyrics(itemId: String): LyricsResponse = lyricsResponse ?: nope("getLyrics")
     override suspend fun searchRemoteLyrics(itemId: String): List<RemoteLyricDto> = nope("searchRemoteLyrics")
     override suspend fun downloadRemoteLyrics(itemId: String, lyricId: String): LyricsResponse = nope("downloadRemoteLyrics")
-    override suspend fun setCapabilities(body: CapabilitiesDto): retrofit2.Response<Unit> =
-        nope("setCapabilities")
-
     override suspend fun reportPlaybackStart(body: PlaybackStartInfo): retrofit2.Response<Unit> =
         nope("reportPlaybackStart")
 

@@ -36,6 +36,7 @@ import com.hans.aura.ui.theme.TextSecondary
  */
 @Composable
 fun BoxScope.NowPlayingChip(currentItem: Track?, artworkUrl: String?) {
+    if (currentItem == null) return
     Row(
         Modifier
             .align(Alignment.BottomStart)

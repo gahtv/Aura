@@ -292,14 +292,17 @@ internal class PlaybackReporter(
     private var playSessionId: String = java.util.UUID.randomUUID().toString()
     private var currentItemId: String? = null
     private var handler: android.os.Handler? = null
+    private var session: Session? = null
     private var lastProgressAt = 0L
     private var lastPausedReported: Boolean? = null
+    private var lastProgressTicks = 0L
     /** Last position seen for [currentItemId] — the stop report needs it. */
     private var lastTicksForCurrent = 0L
 
     fun start() {
         // The service belongs to the session that started it, including ticks during teardown.
         val session = jellyfin.auth.session
+        this.session = session
         val h = android.os.Handler(android.os.Looper.getMainLooper())
         handler = h
         h.post(object : Runnable {
@@ -313,11 +316,6 @@ internal class PlaybackReporter(
                     val id = item.mediaId
                     val paused = !p.isPlaying
                     val ticks = p.currentPosition.coerceAtLeast(0) * 10_000L
-                    // Read the queue on this (main) thread — the player may not
-                    // be touched from the report coroutines below.
-                    val queue = queueSnapshot(p)
-                    val repeatMode = repeatModeString(p)
-                    val playbackOrder = if (p.shuffleModeEnabled) "Shuffle" else "Default"
                     if (id != currentItemId) {
                         AuraLog.i(AuraTag.REPORT, "start $id")
                         currentItemId?.let { oldId ->
@@ -352,25 +350,23 @@ internal class PlaybackReporter(
                         }
                         currentItemId = id
                         lastTicksForCurrent = ticks
+                        lastProgressTicks = ticks
                         playSessionId = java.util.UUID.randomUUID().toString()
-                        // Same capture rule for the start report below.
-                        val newSessionId = playSessionId
                         lastProgressAt = android.os.SystemClock.elapsedRealtime()
+                        val report = com.hans.aura.data.PlaybackStartInfo(
+                            itemId = id,
+                            playSessionId = playSessionId,
+                            canSeek = true,
+                            isPaused = paused,
+                            positionTicks = ticks,
+                            mediaSourceId = id,
+                            nowPlayingQueue = queueSnapshot(p),
+                            repeatMode = repeatModeString(p),
+                            playbackOrder = playbackOrderString(p)
+                        )
                         scope.launch {
                             runCatching {
-                                jellyfin.api.reportPlaybackStart(
-                                    com.hans.aura.data.PlaybackStartInfo(
-                                        itemId = id,
-                                        playSessionId = newSessionId,
-                                        canSeek = true,
-                                        isPaused = paused,
-                                        positionTicks = ticks,
-                                        mediaSourceId = id,
-                                        nowPlayingQueue = queue,
-                                        repeatMode = repeatMode,
-                                        playbackOrder = playbackOrder
-                                    )
-                                ).invalidateHistoryOnSuccess(id)
+                                jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id)
                             }.onFailure {
                                 AuraLog.w(AuraTag.REPORT, "playbackStart failed: ${it.message}")
                             }
@@ -380,29 +376,30 @@ internal class PlaybackReporter(
                         // Push a progress report right away when paused state
                         // flips so the web remote's play/pause stays in sync.
                         lastTicksForCurrent = ticks
-                        // Remember where this track is for resume-where-you-left-
-                        // off: the server does not store it (Jellyfin 12.2.0
-                        // ignores PositionTicks on the report endpoints).
-                        session?.let { ResumePoints.save(it, id, p.currentPosition) }
                         val pausedChanged = lastPausedReported != paused
                         if (pausedChanged) lastProgressAt = 0L
                         if (now - lastProgressAt >= 10_000L) {
+                            // Paused heartbeats still report to Jellyfin, but only a
+                            // pause transition or seek changes the local bookmark.
+                            if (!paused || pausedChanged || ticks != lastProgressTicks) {
+                                session?.let { ResumePoints.save(it, id, ticks / 10_000L) }
+                            }
+                            lastProgressTicks = ticks
                             lastPausedReported = paused
                             lastProgressAt = now
+                            val report = com.hans.aura.data.PlaybackProgressInfo(
+                                itemId = id,
+                                playSessionId = playSessionId,
+                                isPaused = paused,
+                                positionTicks = ticks,
+                                mediaSourceId = id,
+                                nowPlayingQueue = queueSnapshot(p),
+                                repeatMode = repeatModeString(p),
+                                playbackOrder = playbackOrderString(p)
+                            )
                             scope.launch {
                                 runCatching {
-                                    jellyfin.api.reportPlaybackProgress(
-                                        com.hans.aura.data.PlaybackProgressInfo(
-                                            itemId = id,
-                                            playSessionId = playSessionId,
-                                            isPaused = paused,
-                                            positionTicks = ticks,
-                                            mediaSourceId = id,
-                                            nowPlayingQueue = queue,
-                                            repeatMode = repeatMode,
-                                            playbackOrder = playbackOrder
-                                        )
-                                    )
+                                    jellyfin.api.reportPlaybackProgress(report)
                                 }.onFailure {
                                     AuraLog.w(AuraTag.REPORT, "progress failed: ${it.message}")
                                 }
@@ -414,6 +411,7 @@ internal class PlaybackReporter(
                     // clear the server session's NowPlayingItem.
                     currentItemId?.let { oldId ->
                         val ticks = p.currentPosition.coerceAtLeast(0) * 10_000L
+                        saveFinalPosition(oldId)
                         // Capture before the coroutine reads it off-thread.
                         val sessionId = playSessionId
                         AuraLog.i(AuraTag.REPORT, "session stopped $oldId")
@@ -445,6 +443,8 @@ internal class PlaybackReporter(
         else -> "RepeatNone"
     }
 
+    private fun playbackOrderString(p: Player): String = if (p.shuffleModeEnabled) "Shuffle" else "Default"
+
     /** The player's queue as server QueueItems (Id only) for the web remote. */
     private fun queueSnapshot(p: Player): List<com.hans.aura.data.QueueItem> =
         (0 until p.mediaItemCount).map { com.hans.aura.data.QueueItem(id = p.getMediaItemAt(it).mediaId) }
@@ -453,9 +453,18 @@ internal class PlaybackReporter(
         // Logged by ExoPlayer; surfaced in UI via the shared player state.
     }
 
+    private fun saveFinalPosition(itemId: String) {
+        val session = session ?: return
+        val position = if (player.currentMediaItem?.mediaId == itemId) player.currentPosition
+        else lastTicksForCurrent / 10_000L
+        ResumePoints.save(session, itemId, position)
+    }
+
     fun stop() {
         handler?.removeCallbacksAndMessages(null)
         handler = null
+        currentItemId?.let(::saveFinalPosition)
+        currentItemId = null
         scope.cancel()
     }
 }

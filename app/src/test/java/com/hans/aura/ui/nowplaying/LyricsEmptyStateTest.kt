@@ -1,0 +1,143 @@
+package com.hans.aura.ui.nowplaying
+
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.test.core.app.ApplicationProvider
+import com.hans.aura.AuraApp
+import com.hans.aura.data.Fixtures
+import com.hans.aura.data.Prefs
+import com.hans.aura.data.Session
+import com.hans.aura.model.Track
+import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.theme.AuraTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp-land")
+class LyricsEmptyStateTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>(
+        ComposeUiTestConfig(inputMode = InputMode.Keyboard)
+    )
+
+    @Before
+    fun setUp() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        Prefs.init(app)
+        Prefs.lyricsWebFallback = false
+        app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+    }
+
+    @Test
+    fun lyricsWithNoTrackShowsEmptyStateAndKeepsControlsVisibleAfterTimeout() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                AuraTheme {
+                    NowPlayingScreen(app = app, player = player, onBack = {}, onOpenQueue = {})
+                }
+            }
+            compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+
+            compose.onNodeWithText("Lyrics").performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Lyrics").performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+
+            // No loading spinner; clear empty state instead.
+            compose.onNodeWithContentDescription("Loading lyrics").assertDoesNotExist()
+            compose.onNodeWithText("Nothing playing").assertIsDisplayed()
+
+            // Past the 6s lyrics auto-hide timeout, top controls must stay visible and exitable.
+            compose.mainClock.advanceTimeBy(7_000, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithContentDescription("Loading lyrics").assertDoesNotExist()
+            compose.onNodeWithText("Nothing playing").assertIsDisplayed()
+            compose.onNodeWithText("Back").assertIsDisplayed()
+            compose.onNodeWithText("Track").assertIsDisplayed().assertIsFocused()
+
+            // Pressing Center on Track exits back to the track view.
+            compose.onNodeWithText("Track").performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Lyrics").assertIsDisplayed()
+        } finally {
+            player.teardown()
+        }
+    }
+
+    @Test
+    fun clearingTrackWhileInLyricsRestoresHiddenControlsAndShowsEmptyState() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
+        currentFlow.value = Fixtures.domainTrack("Starlight Drift")
+
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                AuraTheme {
+                    NowPlayingScreen(app = app, player = player, onBack = {}, onOpenQueue = {})
+                }
+            }
+            compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+
+            compose.onNodeWithText("Lyrics").performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Lyrics").performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+
+            // With an active track, top controls auto-hide after 6s.
+            compose.mainClock.advanceTimeBy(7_000, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Track").assertDoesNotExist()
+
+            // When playback clears, controls must return and no spinner should remain.
+            compose.runOnIdle { currentFlow.value = null }
+            compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithContentDescription("Loading lyrics").assertDoesNotExist()
+            compose.onNodeWithText("Nothing playing").assertIsDisplayed()
+            compose.onNodeWithText("Track").assertIsDisplayed()
+
+            // Controls stay visible past another 6s cycle.
+            compose.mainClock.advanceTimeBy(7_000, ignoreFrameDuration = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Track").assertIsDisplayed()
+            compose.onNodeWithText("Back").assertIsDisplayed()
+        } finally {
+            player.teardown()
+        }
+    }
+}

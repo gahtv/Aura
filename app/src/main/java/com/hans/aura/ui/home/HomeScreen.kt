@@ -2,6 +2,7 @@
 
 package com.hans.aura.ui.home
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -123,6 +124,7 @@ fun HomeScreen(
     val session = app.jellyfin.auth.session ?: return
     val serverUrl = session.serverUrl
     val state by viewModel.state.collectAsState()
+    ReportDrawnWhen { !state.allShelvesEmpty || state.error != null }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val atmosAlbumIds = rememberAtmosAlbumIds(session.userId)
 

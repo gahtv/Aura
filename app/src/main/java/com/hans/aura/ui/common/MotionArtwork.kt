@@ -10,7 +10,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,7 +24,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.hans.aura.data.MusicSources
@@ -156,8 +154,6 @@ private fun MotionLoop(
     // Foreground flag: an activity that goes to the background must stop the loop
     // even though it stays in composition.
     var foreground by remember(url) { mutableStateOf(true) }
-    var videoWidth by remember(url) { mutableIntStateOf(0) }
-    var videoHeight by remember(url) { mutableIntStateOf(0) }
 
     val player = remember(url) { MotionPlayerPool.acquire(context, url) }
 
@@ -165,11 +161,6 @@ private fun MotionLoop(
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 firstFrame = true
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                videoWidth = videoSize.width
-                videoHeight = videoSize.height
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -222,8 +213,6 @@ private fun MotionLoop(
         targetValue = if (firstFrame) 1f else 0f,
         label = "motionArtwork"
     )
-    val vw = videoWidth
-    val vh = videoHeight
 
     // media3's own view does the scaling: RESIZE_MODE_ZOOM is exactly "fill and crop", and it
     // re-applies on every layout. Hand-rolled TextureView matrices leave the frame drawn at the

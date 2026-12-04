@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -91,6 +92,7 @@ fun ArtworkCard(
     // Rank used by the budget to prefer on-screen rows over prefetch rows.
     motionPriority: Int = 0,
     circular: Boolean = item is Artist,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -107,7 +109,7 @@ fun ArtworkCard(
     )
     Column(
         horizontalAlignment = if (circular) Alignment.CenterHorizontally else Alignment.Start,
-        modifier = Modifier
+        modifier = modifier
             .width(size)
             .zIndex(if (focused) 2f else 0f)
             .then(
@@ -486,7 +488,8 @@ fun ItemShelf(
     // a 20-card row must not request 20 slots.
     animate: Boolean = false,
     // Applied to the scrolling row.
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    keepRightFocusAtEnd: Boolean = false
 ) {
     // "Only Atmos" (Settings) filters shelves without a second request.
     val shown = items?.filter { com.hans.aura.data.AtmosFilter.keep(it) }
@@ -548,6 +551,9 @@ fun ItemShelf(
                         // Earlier cards outrank later ones, so the budget keeps
                         // the left edge of the visible row moving.
                         motionPriority = -idx,
+                        modifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
+                            Modifier.focusProperties { right = FocusRequester.Cancel }
+                        } else Modifier,
                         onLongPress = onLongPress?.let { cb -> { cb(item) } }
                     ) {
                         onOpen(item, idx)

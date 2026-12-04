@@ -3,7 +3,6 @@
 package com.hans.aura.ui.collection
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +52,7 @@ import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
+import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
 import com.hans.aura.ui.common.ErrorPane
@@ -60,6 +60,7 @@ import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.MotionArtwork
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.nowplaying.AtmosBadge
 import com.hans.aura.ui.player.PlayerConnection
@@ -141,6 +142,7 @@ private fun CollectionContent(
 
     val contentFocus = remember { FocusRequester() }
     val playButtonFocus = remember { FocusRequester() }
+    val bioFocus = remember { FocusRequester() }
     val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
     var focusedTrackId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val atmosFiltered = shown is Album && com.hans.aura.data.AtmosFilter.on
@@ -251,27 +253,7 @@ private fun CollectionContent(
                     }
                 }
                 bio?.let { text ->
-                    Row(
-                        Modifier
-                            .padding(top = AuraSpacing.sm)
-                            .fillMaxWidth()
-                            .clickable { showBio = true },
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        androidx.tv.material3.Text(
-                            text,
-                            fontSize = 13.sp,
-                            color = colors.onSurface,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        androidx.tv.material3.Text(
-                            "  More",
-                            fontSize = 13.sp,
-                            color = colors.primary
-                        )
-                    }
+                    BioPreview(text, Modifier.focusRequester(bioFocus)) { showBio = true }
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
                 FlowRow(
@@ -448,7 +430,10 @@ private fun CollectionContent(
                 title = shown.name,
                 subtitle = (shown as? Album)?.albumArtist,
                 text = shownBio,
-                onDismiss = { showBio = false }
+                onDismiss = {
+                    showBio = false
+                    scope.launch { bioFocus.requestFocusOnFrame() }
+                }
             )
         }
     }

@@ -289,10 +289,9 @@ internal fun LibraryScreen(
                         onClick = {
                             // A-Z only means anything on SortName, so the jump
                             // pins the sort; the key changes and page 1 reloads.
+                            azPillFocus.requestFocus()
                             azOpen = false
                             viewModel.selectLetter(candidate)
-                            // The rail disappears when a letter is taken; hand
-                            // focus to the grid or the selector is stranded.
                             pendingGridFocus = viewModel.state.value.let { it.jumpTick to it.cacheKey }
                         }
                     )

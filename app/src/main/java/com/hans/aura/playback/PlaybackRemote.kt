@@ -4,7 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Player
 import com.hans.aura.data.APP_VERSION
-import com.hans.aura.data.CapabilitiesDto
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track

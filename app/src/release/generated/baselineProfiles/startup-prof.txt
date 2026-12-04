@@ -78,7 +78,6 @@ HSPLcom/hans/aura/data/AuthStore$Companion;->authHeader(Lcom/hans/aura/data/Sess
 HSPLcom/hans/aura/data/AuthStore$Companion;->imageUrl(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;
 HSPLcom/hans/aura/data/AuthStore$Companion;->jellyfinImageUrl$app_nonMinifiedRelease(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;
 HSPLcom/hans/aura/data/AuthStore$Companion;->newDeviceId(Landroid/content/Context;)Ljava/lang/String;
-Lcom/hans/aura/data/CapabilitiesDto;
 Lcom/hans/aura/data/DeviceNames;
 HSPLcom/hans/aura/data/DeviceNames;-><clinit>()V
 HSPLcom/hans/aura/data/DeviceNames;-><init>()V

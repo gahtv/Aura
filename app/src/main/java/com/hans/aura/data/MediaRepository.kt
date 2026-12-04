@@ -389,21 +389,6 @@ class MediaRepository(
         cachePrefix: String? = null
     ): MediaPage<MediaItem> = rawBrowse(query, cachePrefix).toDomainPage()
 
-    suspend fun browseTracks(
-        query: LibraryFilter.ItemsQuery,
-        cachePrefix: String? = null
-    ): MediaPage<Track> = rawBrowse(query, cachePrefix).toDomainPage().typed()
-
-    suspend fun browseAlbums(
-        query: LibraryFilter.ItemsQuery,
-        cachePrefix: String? = null
-    ): MediaPage<Album> = rawBrowse(query, cachePrefix).toDomainPage().typed()
-
-    suspend fun browsePlaylists(
-        query: LibraryFilter.ItemsQuery,
-        cachePrefix: String? = null
-    ): MediaPage<Playlist> = rawBrowse(query, cachePrefix).toDomainPage().typed()
-
     fun cachedPage(key: String): MediaPage<MediaItem>? = rawCachedPage(key)?.let {
         MediaPage(items = it.items.toDomainItems(), total = it.total)
     }

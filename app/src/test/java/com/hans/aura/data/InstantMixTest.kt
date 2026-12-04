@@ -49,5 +49,41 @@ class InstantMixTest {
         assertEquals(listOf("typeless", "audio"), tracks.map { it.id })
         val request = server.takeRequest(5, TimeUnit.SECONDS)
         assertTrue(request?.path.orEmpty().startsWith("/Items/seed/InstantMix"))
+        val url = requireNotNull(request?.requestUrl)
+        assertEquals(
+            mapOf(
+                "userId" to "user",
+                "limit" to "10",
+                "Fields" to "PrimaryImageAspectRatio,MediaSources,ChildCount",
+                "ImageTypeLimit" to "1"
+            ),
+            url.queryParameterNames.associateWith(url::queryParameter)
+        )
+    }
+
+    @Test
+    fun `instant mix accepts autoplay user data options`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"Items":[],"TotalRecordCount":0}"""))
+
+        client.api.instantMix(
+            "seed",
+            "user",
+            limit = 40,
+            fields = "PrimaryImageAspectRatio,MediaSources,UserData",
+            enableUserData = true
+        )
+
+        val url = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)?.requestUrl)
+        assertEquals("/Items/seed/InstantMix", url.encodedPath)
+        assertEquals(
+            mapOf(
+                "userId" to "user",
+                "limit" to "40",
+                "Fields" to "PrimaryImageAspectRatio,MediaSources,UserData",
+                "enableUserData" to "true",
+                "ImageTypeLimit" to "1"
+            ),
+            url.queryParameterNames.associateWith(url::queryParameter)
+        )
     }
 }

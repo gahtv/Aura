@@ -1,7 +1,5 @@
-# Keep Retrofit's reflective service interface and our serialization models.
-# (Retrofit/OkHttp/kotlinx-serialization ship consumer rules; these cover our code.)
+# Keep Retrofit's reflective service interface.
 -keep interface com.hans.aura.data.JellyfinApi { *; }
--keep class com.hans.aura.data.** { *; }
 
 # Back-stack entries are persisted by class name (rememberNavBackStack uses a
 # reflective NavKey serializer), so keep the nav package intact.

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,6 +149,22 @@ class SharedArtworkTest {
     fun emptyIdDoesNotMatchAnAlbum() = checkMatch("", false)
 
     @Test
+    fun artistPortraitMatchesItsDestination() = checkMatch("artist:same", true) {
+        Modifier.sharedArtistPortrait("same")
+    }
+
+    @Test
+    fun artistPortraitDoesNotMatchAnAlbumWithTheSameId() = checkMatch("same", false) {
+        Modifier.sharedArtistPortrait("same")
+    }
+
+    @Test
+    fun artworkCanShareUsingTheFaceVisibilityInsteadOfDestinationVisibility() =
+        checkMatch("lyrics:cover", true, provideDestinationVisibility = false) {
+            Modifier.sharedArtwork("lyrics:cover", this)
+        }
+
+    @Test
     fun activeDestinationPreservesNonFocusableContentGroup() {
         compose.setContent {
             val requester = remember { FocusRequester() }
@@ -189,7 +207,14 @@ class SharedArtworkTest {
         compose.onNodeWithTag("incoming").assertIsFocused()
     }
 
-    private fun checkMatch(destinationKey: String, expected: Boolean) {
+    private fun checkMatch(
+        destinationKey: String,
+        expected: Boolean,
+        provideDestinationVisibility: Boolean = true,
+        source: @Composable AnimatedVisibilityScope.() -> Modifier = {
+            Modifier.sharedArtwork("album", 7.dp)
+        }
+    ) {
         compose.mainClock.autoAdvance = false
         val destination = mutableStateOf(false)
         var target: SharedTransitionScope.SharedContentState? = null
@@ -199,14 +224,14 @@ class SharedArtworkTest {
                     CompositionLocalProvider(
                         LocalArtworkTransition provides this@SharedTransitionLayout,
                         LocalArtworkCorners provides remember { mutableMapOf() },
-                        LocalArtworkVisibility provides this@AnimatedContent
+                        LocalArtworkVisibility provides this@AnimatedContent.takeIf { provideDestinationVisibility }
                     ) {
                         if (detail) {
                             val state = rememberSharedContentState(destinationKey)
                             target = state
                             Box(Modifier.size(120.dp).sharedElement(state, this@AnimatedContent))
                         } else {
-                            Box(Modifier.size(40.dp).sharedArtwork("album", 7.dp))
+                            Box(Modifier.size(40.dp).then(source(this@AnimatedContent)))
                         }
                     }
                 }

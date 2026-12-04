@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,7 +61,6 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.hans.aura.AuraApp
-import com.hans.aura.data.AuthStore
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
@@ -70,6 +68,9 @@ import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
 import com.hans.aura.data.artistArtwork
 import com.hans.aura.ui.common.ArtworkCard
+import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.sharedArtistPortrait
+import com.hans.aura.ui.common.url
 import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.TrackRow
@@ -116,9 +117,7 @@ fun ArtistScreen(
         state.albums != null || state.topTracks != null || state.error != null
     LaunchedEffect(contentReady) { if (contentReady) { withFrameNanos { }; PerfTrace.endScreenLoad() } }
     val shownArtist = state.shown(artist)
-    val artUrl = shownArtist.artwork?.let { art ->
-        AuthStore.imageUrl(session.serverUrl, art.itemId, art.tag, maxWidth = 480)
-    }
+    val artUrl = shownArtist.artwork?.url(session.serverUrl, maxWidth = 480)
     AuraDynamicTheme(artUrl) {
         ArtistContent(
             app, artist, player, onBack, focusTick, initialFocus,
@@ -246,12 +245,12 @@ private fun ArtistContent(
             ) {
                 if (artUrl != null) {
                     AsyncImage(
-                        model = artUrl,
+                        model = artworkRequest(artUrl),
                         contentDescription = shownArtist.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(180.dp)
-                            .clip(CircleShape)
+                            .sharedArtistPortrait(shownArtist.id)
                             .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
                     )
                     Spacer(Modifier.height(AuraSpacing.md))

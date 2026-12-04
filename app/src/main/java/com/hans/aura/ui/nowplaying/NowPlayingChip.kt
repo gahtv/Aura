@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.AutoFitMarqueeText
+import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -35,7 +36,12 @@ import com.hans.aura.ui.theme.TextSecondary
  * edges (no start/bottom padding) by design.
  */
 @Composable
-fun BoxScope.NowPlayingChip(currentItem: Track?, artworkUrl: String?) {
+internal fun BoxScope.NowPlayingChip(
+    currentItem: Track?,
+    artworkUrl: String?,
+    placeholderKey: String?,
+    artworkModifier: Modifier
+) {
     if (currentItem == null) return
     Row(
         Modifier
@@ -46,11 +52,12 @@ fun BoxScope.NowPlayingChip(currentItem: Track?, artworkUrl: String?) {
     ) {
         if (artworkUrl != null) {
             AsyncImage(
-                model = artworkUrl,
+                model = artworkRequest(artworkUrl, placeholderKey),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(AuraSizes.artworkChip)
+                    .then(artworkModifier)
                     .clip(AuraShapes.card)
                     .background(SurfaceHigh)
             )

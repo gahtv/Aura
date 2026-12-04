@@ -3,8 +3,13 @@
 package com.hans.aura.ui.nowplaying
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,6 +68,7 @@ import com.hans.aura.ui.common.AutoFitMarqueeText
 import com.hans.aura.ui.common.InitialFocusOnPush
 import com.hans.aura.ui.common.MotionArtwork
 import com.hans.aura.ui.common.LocalArtworkTransition
+import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.sharedArtwork
@@ -127,6 +133,8 @@ private fun NowPlayingContent(
     // One stable local for the current track so nothing below has to force-unwrap.
     val currentItem = item
     val artwork = currentItem?.albumArtwork
+    val heroArtworkUrl = artwork?.url(session.serverUrl, maxWidth = 800)
+    val lyricsArtworkKey = artwork?.let { "lyrics:${it.itemId}" }
     val providerSource = MusicSources.current?.takeIf { it.supportsProviderLyrics }
     var findLyricsOpen by remember(currentItem?.id) { mutableStateOf(false) }
     var lyricsRevision by remember(currentItem?.id) { mutableIntStateOf(0) }
@@ -162,10 +170,12 @@ private fun NowPlayingContent(
 
     // BACK on the lyrics view returns to the regular now-playing view; only
     // BACK on the track view continues up the stack (pop via onBack).
-    BackHandler(enabled = showLyrics) { showLyrics = false }
-
     val playPauseFocus = remember { FocusRequester() }
     val lyricsToggleFocus = remember { FocusRequester() }
+    BackHandler(enabled = showLyrics) {
+        showLyrics = false
+        npScope.launch { lyricsToggleFocus.requestFocusOnFrame() }
+    }
     InitialFocusOnPush(true, playPauseFocus)
 
     // ---- Queue peek (B14) ---------------------------------------------------
@@ -269,12 +279,6 @@ private fun NowPlayingContent(
             Modifier
                 .fillMaxSize()
                 .background(Brush.verticalGradient(listOf(lerp(colors.artworkWash, colors.background, dimFraction), colors.surface)))
-                // Lyrics view is full-bleed edge to edge; the track view keeps the
-                // standard screen insets.
-                .padding(
-                    horizontal = if (showLyrics) 0.dp else AuraSpacing.npHorizontal,
-                    vertical = if (showLyrics) 0.dp else AuraSpacing.xl
-                )
         ) {
             // Top controls auto-hide after a pause on the lyrics view; any key press
             // brings them back for another cycle. With no current track, keep them
@@ -297,7 +301,15 @@ private fun NowPlayingContent(
             // them. A Box stacks children — the spacer overlapped the pill row
             // and never took vertical space, so the bar sat on the album cover
             // with a zero gap no matter how large the spacer was.
-            Column(Modifier.graphicsLayer { alpha = if (showLyrics) 1f else hudAlpha }) {
+            Column(
+                Modifier
+                    .padding(
+                        start = if (showLyrics) 0.dp else AuraSpacing.npHorizontal,
+                        end = if (showLyrics) 0.dp else AuraSpacing.npHorizontal,
+                        top = if (showLyrics) 0.dp else AuraSpacing.xl
+                    )
+                    .graphicsLayer { alpha = if (showLyrics) 1f else hudAlpha }
+            ) {
                 NowPlayingTopRow(
                     visible = controlsVisible || !showLyrics,
                     lyricsMode = showLyrics,
@@ -313,164 +325,192 @@ private fun NowPlayingContent(
                 )
             }
 
-            if (showLyrics) {
-                Box(Modifier.fillMaxSize()) {
-                    key(lyricsRevision) {
-                        LyricsPane(
-                            app,
-                            player,
-                            onUserInteraction = { controlsVisible = true }
-                        )
-                    }
-                    // Album art + song details, bottom-left, ALWAYS visible —
-                    // draws over the lyric lines once the controls hide.
-                    NowPlayingChip(currentItem, artwork?.url(session.serverUrl, maxWidth = 200))
-                }
-            } else {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    // Ambient with the lyrics CONFIRMED absent: slide the whole
-                    // cover block (art plus the info under it) to the horizontal
-                    // centre of the screen instead of leaving the right half
-                    // empty. An offset, not a re-layout — the HUD column behind
-                    // keeps its exact size, so waking the HUD never reflows the
-                    // title or the transport.
-                    val ambientSlide by animateDpAsState(
-                        targetValue = if (ambientExtrasVisible && ambientHasLyrics == false) {
-                            ((maxWidth - AuraSizes.artworkLarge) / 2).coerceAtLeast(0.dp)
-                        } else 0.dp,
-                        animationSpec = AuraMotion.scheme.defaultSpatialSpec(),
-                        label = "npAmbientCoverSlide"
-                    )
-                    Row(Modifier.fillMaxSize()) {
-                        // Cover column: the artwork plus the ambient info block
-                        // that fades in UNDER it while the HUD fades out. This
-                        // replaces the old bottom-left chip, whose mini cover made
-                        // ambient mode show the same album art twice.
-                        // Without artwork the column takes no row width, so
-                        // the ambient info composing in or out never resizes
-                        // the weighted HUD beside it; the info draws past it.
-                        Column(
-                            Modifier
-                                .offset(x = ambientSlide)
-                                .then(
-                                    if (artwork == null) {
-                                        Modifier.width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)
-                                    } else Modifier
-                                )
-                        ) {
-                            if (artwork != null) {
-                                // Motion artwork for the playing album when the source provides it.
-                                // Elsewhere this is exactly the still cover it always was.
-                                MotionArtwork(
-                                    itemId = artwork.itemId,
-                                    posterModel = artworkRequest(
-                                        artwork.url(session.serverUrl, maxWidth = 800),
-                                        placeholderKey = artwork.url(session.serverUrl, maxWidth = 480)
-                                    ),
-                                    contentDescription = currentItem?.name,
-                                    playing = isPlaying,
-                                    modifier = Modifier
-                                        .width(AuraSizes.artworkLarge)
-                                        .height(AuraSizes.artworkLarge)
-                                        .then(
-                                            if (LocalArtworkTransition.current != null && artwork.itemId == currentItem?.albumId) {
-                                                Modifier.sharedArtwork(artwork.itemId, AuraShapes.cardRadius)
-                                            } else Modifier.clip(AuraShapes.card)
-                                        )
-                                        .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
+            AnimatedContent(
+                targetState = showLyrics,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    fadeIn(AuraMotion.scheme.fastEffectsSpec()) togetherWith
+                        fadeOut(AuraMotion.scheme.fastEffectsSpec())
+                },
+                label = "nowPlayingFace"
+            ) { lyricsMode ->
+                val artworkVisibility = this
+                DestinationFocusGate(active = lyricsMode == showLyrics) {
+                    if (lyricsMode) {
+                        Box(Modifier.fillMaxSize()) {
+                            key(lyricsRevision) {
+                                LyricsPane(
+                                    app,
+                                    player,
+                                    onUserInteraction = { controlsVisible = true }
                                 )
                             }
-                            // Ambient info, always under the cover slot — a track
-                            // with no artwork still shows its title/artist here
-                            // (the old chip never depended on art either).
-                            if (ambientExtrasVisible) {
+                            // Album art + song details, bottom-left, ALWAYS visible —
+                            // draws over the lyric lines once the controls hide.
+                            NowPlayingChip(
+                                currentItem = currentItem,
+                                artworkUrl = artwork?.url(session.serverUrl, maxWidth = 200),
+                                placeholderKey = heroArtworkUrl,
+                                artworkModifier = lyricsArtworkKey?.let {
+                                    Modifier.sharedArtwork(it, artworkVisibility)
+                                } ?: Modifier
+                            )
+                        }
+                    } else {
+                        BoxWithConstraints(
+                            Modifier.fillMaxSize().padding(horizontal = AuraSpacing.npHorizontal)
+                                .padding(bottom = AuraSpacing.xl)
+                        ) {
+                            // Ambient with the lyrics CONFIRMED absent: slide the whole
+                            // cover block (art plus the info under it) to the horizontal
+                            // centre of the screen instead of leaving the right half
+                            // empty. An offset, not a re-layout — the HUD column behind
+                            // keeps its exact size, so waking the HUD never reflows the
+                            // title or the transport.
+                            val ambientSlide by animateDpAsState(
+                                targetValue = if (ambientExtrasVisible && ambientHasLyrics == false) {
+                                    ((maxWidth - AuraSizes.artworkLarge) / 2).coerceAtLeast(0.dp)
+                                } else 0.dp,
+                                animationSpec = AuraMotion.scheme.defaultSpatialSpec(),
+                                label = "npAmbientCoverSlide"
+                            )
+                            Row(Modifier.fillMaxSize()) {
+                                // Cover column: the artwork plus the ambient info block
+                                // that fades in UNDER it while the HUD fades out. This
+                                // replaces the old bottom-left chip, whose mini cover made
+                                // ambient mode show the same album art twice.
+                                // Without artwork the column takes no row width, so
+                                // the ambient info composing in or out never resizes
+                                // the weighted HUD beside it; the info draws past it.
                                 Column(
                                     Modifier
-                                        .width(AuraSizes.artworkLarge)
-                                        .graphicsLayer { alpha = 1f - hudAlpha }
-                                        .padding(top = AuraSpacing.md)
+                                        .offset(x = ambientSlide)
+                                        .then(
+                                            if (artwork == null) {
+                                                Modifier.width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)
+                                            } else Modifier
+                                        )
                                 ) {
-                                    // Same shrink-then-marquee treatment as the
-                                    // full Now Playing title.
-                                    AutoFitMarqueeText(
-                                        text = currentItem?.name ?: "",
-                                        widthCap = AuraSizes.artworkLarge,
-                                        sizes = AuraTypography.chipTitleFit,
-                                        color = colors.onSurface
-                                    )
-                                    Spacer(Modifier.height(AuraSpacing.xxs))
-                                    androidx.tv.material3.Text(
-                                        currentItem?.artistNames ?: "",
-                                        color = colors.onSurfaceVariant,
-                                        fontSize = AuraTypography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .padding(start = AuraSpacing.xxl, top = AuraSpacing.npTitleTop)
-                                .graphicsLayer { alpha = hudAlpha }
-                        ) {
-                            // Big title: shrink to fit, then marquee. Available width
-                            // comes from the row's weight(1f) column.
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                AutoFitMarqueeText(
-                                    text = currentItem?.name ?: "Nothing playing",
-                                    widthCap = maxWidth,
-                                    sizes = AuraTypography.npTitleFit,
-                                    color = colors.onSurface
-                                )
-                            }
-                            // Album / artist lines open their detail screens.
-                            albumItem?.let { ab ->
-                                JumpText(tag = "album", text = ab.name.ifBlank { "Album" }) {
-                                    onOpenAlbum(ab)
-                                }
-                            }
-                            artistItem?.let { ar ->
-                                JumpText(tag = "artist", text = ar.name.ifBlank { "Artist" }) {
-                                    onOpenArtist(ar)
-                                }
-                            }
-                            Spacer(Modifier.height(AuraSpacing.xl))
-                            LiveTransportBar(
-                                player = player,
-                                isPlaying = isPlaying,
-                                playPauseFocus = playPauseFocus,
-                                favorite = currentItem?.let { Favorites.isFavorite(it) } == true,
-                                onToggleFavorite = currentItem?.let { cur ->
-                                    {
-                                        npScope.launch {
-                                            app.container.media.toggleFavorite(cur)
-                                        }
+                                    if (artwork != null) {
+                                        // Motion artwork for the playing album when the source provides it.
+                                        // Elsewhere this is exactly the still cover it always was.
+                                        MotionArtwork(
+                                            itemId = artwork.itemId,
+                                            posterModel = artworkRequest(
+                                                heroArtworkUrl,
+                                                placeholderKey = artwork.url(session.serverUrl, maxWidth = 480)
+                                            ),
+                                            contentDescription = currentItem?.name,
+                                            playing = isPlaying,
+                                            modifier = Modifier
+                                                .width(AuraSizes.artworkLarge)
+                                                .height(AuraSizes.artworkLarge)
+                                                .then(
+                                                    lyricsArtworkKey?.let {
+                                                        Modifier.sharedArtwork(it, artworkVisibility)
+                                                    } ?: Modifier
+                                                )
+                                                .then(
+                                                    if (LocalArtworkTransition.current != null && artwork.itemId == currentItem?.albumId) {
+                                                        Modifier.sharedArtwork(artwork.itemId, AuraShapes.cardRadius)
+                                                    } else Modifier.clip(AuraShapes.card)
+                                                )
+                                                .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        )
                                     }
-                                },
-                                onOpenPeek = ::openPeek,
-                                // Track radio: re-seed an Instant Mix from the
-                                // CURRENT track through the shared Mixes entry
-                                // point (the request itself is not reimplemented).
-                                onRadio = currentItem?.let { seed ->
-                                    {
-                                        npScope.launch {
-                                            Mixes.playMix(
-                                                media = app.container.media,
-                                                player = player,
-                                                kind = Mixes.Kind.TRACK,
-                                                seed = seed
+                                    // Ambient info, always under the cover slot — a track
+                                    // with no artwork still shows its title/artist here
+                                    // (the old chip never depended on art either).
+                                    if (ambientExtrasVisible) {
+                                        Column(
+                                            Modifier
+                                                .width(AuraSizes.artworkLarge)
+                                                .graphicsLayer { alpha = 1f - hudAlpha }
+                                                .padding(top = AuraSpacing.md)
+                                        ) {
+                                            // Same shrink-then-marquee treatment as the
+                                            // full Now Playing title.
+                                            AutoFitMarqueeText(
+                                                text = currentItem?.name ?: "",
+                                                widthCap = AuraSizes.artworkLarge,
+                                                sizes = AuraTypography.chipTitleFit,
+                                                color = colors.onSurface
+                                            )
+                                            Spacer(Modifier.height(AuraSpacing.xxs))
+                                            androidx.tv.material3.Text(
+                                                currentItem?.artistNames ?: "",
+                                                color = colors.onSurfaceVariant,
+                                                fontSize = AuraTypography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
-                                },
-                                dimMode = dimMode,
-                                onToggleDimMode = {
-                                    dimMode = !dimMode
-                                    Prefs.nowPlayingDimMode = dimMode
                                 }
-                            )
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(start = AuraSpacing.xxl, top = AuraSpacing.npTitleTop)
+                                        .graphicsLayer { alpha = hudAlpha }
+                                ) {
+                                    // Big title: shrink to fit, then marquee. Available width
+                                    // comes from the row's weight(1f) column.
+                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                        AutoFitMarqueeText(
+                                            text = currentItem?.name ?: "Nothing playing",
+                                            widthCap = maxWidth,
+                                            sizes = AuraTypography.npTitleFit,
+                                            color = colors.onSurface
+                                        )
+                                    }
+                                    // Album / artist lines open their detail screens.
+                                    albumItem?.let { ab ->
+                                        JumpText(tag = "album", text = ab.name.ifBlank { "Album" }) {
+                                            onOpenAlbum(ab)
+                                        }
+                                    }
+                                    artistItem?.let { ar ->
+                                        JumpText(tag = "artist", text = ar.name.ifBlank { "Artist" }) {
+                                            onOpenArtist(ar)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(AuraSpacing.xl))
+                                    LiveTransportBar(
+                                        player = player,
+                                        isPlaying = isPlaying,
+                                        playPauseFocus = playPauseFocus,
+                                        favorite = currentItem?.let { Favorites.isFavorite(it) } == true,
+                                        onToggleFavorite = currentItem?.let { cur ->
+                                            {
+                                                npScope.launch {
+                                                    app.container.media.toggleFavorite(cur)
+                                                }
+                                            }
+                                        },
+                                        onOpenPeek = ::openPeek,
+                                        // Track radio: re-seed an Instant Mix from the
+                                        // CURRENT track through the shared Mixes entry
+                                        // point (the request itself is not reimplemented).
+                                        onRadio = currentItem?.let { seed ->
+                                            {
+                                                npScope.launch {
+                                                    Mixes.playMix(
+                                                        media = app.container.media,
+                                                        player = player,
+                                                        kind = Mixes.Kind.TRACK,
+                                                        seed = seed
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        dimMode = dimMode,
+                                        onToggleDimMode = {
+                                            dimMode = !dimMode
+                                            Prefs.nowPlayingDimMode = dimMode
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

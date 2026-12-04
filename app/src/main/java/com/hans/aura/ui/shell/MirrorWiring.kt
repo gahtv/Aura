@@ -5,14 +5,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.hans.aura.AuraApp
-import com.hans.aura.ui.MirrorLink
+import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.data.SourceQueries
 
 /**
- * Mirror link wiring (ui/MirrorLink.kt): the remote never sees a keystroke — it
+ * Mirror link wiring: the remote never sees a keystroke — it
  * sees where we are and the queue, and asks us to navigate.
  *
  *  - publishes the current screen via [NavSpec.mirrorPublish] (remote
@@ -27,12 +27,12 @@ internal fun MirrorWiring(
     player: PlayerConnection,
     nav: NavState
 ) {
-    LaunchedEffect(player) { MirrorLink.bindPlayer(player) }
+    LaunchedEffect(player) { MirrorServer.bindPlayer(player) }
 
     val queue by player.queue.collectAsState()
     val queueIndex by player.queueIndex.collectAsState()
     LaunchedEffect(queue, queueIndex) {
-        MirrorLink.publishQueue(
+        MirrorServer.publishQueue(
             queue.map { Triple(it.id, it.name, it.artistNames) },
             queueIndex
         )
@@ -41,13 +41,13 @@ internal fun MirrorWiring(
     // Publish where we are so a remote can draw its own native version of it.
     LaunchedEffect(nav.top) {
         val (kind, itemId) = NavSpec.mirrorPublish(nav.top)
-        MirrorLink.publish(kind, itemId)
+        MirrorServer.publish(kind, itemId)
     }
 
     // Honour the navigation a remote asks for: remote opens album -> Aura opens
     // the album.
     LaunchedEffect(Unit) {
-        MirrorLink.nav.collect { route ->
+        MirrorServer.nav.collect { route ->
             val itemId = route.itemId
             if (NavSpec.routeNeedsItem(route.screen) && itemId != null) {
                 runCatching { SourceQueries.item(itemId) }

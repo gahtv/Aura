@@ -6,18 +6,18 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.AppIntents
 import com.hans.aura.ui.AppRoot
 import com.hans.aura.ui.DebugNav
-import com.hans.aura.ui.MirrorLink
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // LAN mirror link: /state + /navigate for remote controls (ui/MirrorLink.kt).
-        MirrorLink.start()
-        MirrorLink.bind(this)
+        // LAN mirror link: /state + /navigate for remote controls.
+        MirrorServer.start()
+        MirrorServer.bind(this)
         // A recreated Activity (rotation, process-death restore) inherits the
         // original launch intent. Dispatching it again would re-apply an
         // ACTION_VIEW deep link over the restored back stack, so launch extras

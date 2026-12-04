@@ -322,6 +322,7 @@ fun SearchScreen(
             ItemShelf(
                 title = "Artists",
                 items = state.artists,
+                keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
                 focusKeeper = focusKeeper,
                 onFocused = { focusedResultId = it },
@@ -331,6 +332,7 @@ fun SearchScreen(
             ItemShelf(
                 title = "Albums & playlists",
                 items = state.albums,
+                keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
                 focusKeeper = focusKeeper,
                 onFocused = { focusedResultId = it },
@@ -350,6 +352,7 @@ fun SearchScreen(
             ItemShelf(
                 title = "Tracks",
                 items = state.tracks,
+                keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
                 focusKeeper = focusKeeper,
                 onFocused = { focusedResultId = it },

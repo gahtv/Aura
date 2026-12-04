@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import com.hans.aura.ui.common.AuraTextField
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.ItemShelf
+import com.hans.aura.ui.common.RestoreFocusOnBack
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.common.rememberAtmosAlbumIds
 import com.hans.aura.ui.common.requestFocusOnFrame
@@ -83,6 +85,7 @@ import kotlinx.coroutines.delay
 fun SearchScreen(
     app: AuraApp,
     player: PlayerConnection,
+    focusTick: Int,
     onBack: () -> Unit,
     onOpenCollection: (CollectionItem) -> Unit,
     onOpenArtist: (Artist) -> Unit,
@@ -103,6 +106,7 @@ fun SearchScreen(
     val current by player.current.collectAsState()
     val atmosAlbumIds = rememberAtmosAlbumIds(session.userId)
     val focusKeeper = remember { FocusKeeper() }
+    var focusedResultId by rememberSaveable(query) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // Only catalog-capable sources opt in; for the server-backed build this is false and
@@ -190,8 +194,18 @@ fun SearchScreen(
         val searchFieldFocus = remember { FocusRequester() }
         val recentFocus = remember { FocusRequester() }
         LaunchedEffect(Unit) {
-            searchFieldFocus.requestFocusOnFrame()
+            if (focusTick == 0) {
+                focusedResultId = null
+                searchFieldFocus.requestFocusOnFrame()
+            }
         }
+        RestoreFocusOnBack(
+            focusTick = focusTick,
+            containerRequester = searchFieldFocus,
+            focusedId = focusedResultId,
+            keeper = focusKeeper,
+            ready = focusedResultId == null || !state.searching
+        )
         // Return focus to the field after a chip tap / voice result removed the
         // focused chip; a submit must never leave the screen focus-less.
         LaunchedEffect(focusFieldTick) {
@@ -308,18 +322,20 @@ fun SearchScreen(
             ItemShelf(
                 title = "Artists",
                 items = state.artists,
+                keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
                 focusKeeper = focusKeeper,
-                onFocused = { },
+                onFocused = { focusedResultId = it },
                 onOpen = { item, _ -> (item as? Artist)?.let(onOpenArtist) }
             )
 
             ItemShelf(
                 title = "Albums & playlists",
                 items = state.albums,
+                keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
                 focusKeeper = focusKeeper,
-                onFocused = { },
+                onFocused = { focusedResultId = it },
                 badgeFor = { if (it is Album && it.id in atmosAlbumIds) "ATMOS" else null },
                 onLongPress = { item ->
                     if (item is Album || item is Playlist) {
@@ -336,9 +352,10 @@ fun SearchScreen(
             ItemShelf(
                 title = "Tracks",
                 items = state.tracks,
+                keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
                 focusKeeper = focusKeeper,
-                onFocused = { },
+                onFocused = { focusedResultId = it },
                 showLoading = false,
                 badgeFor = { track ->
                     if ((track as? Track)?.albumId?.let { it in atmosAlbumIds } == true) "ATMOS" else null

@@ -1,11 +1,14 @@
 package com.hans.aura.ui
 
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -13,7 +16,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
@@ -111,6 +117,7 @@ class BackFocusRestoreTest {
 
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 return when {
+                    query.searchTerm == "Album" -> ItemsResponse(items = albums)
                     query.includeItemTypes == "MusicAlbum" -> {
                         counts.albumLoads.incrementAndGet()
                         ItemsResponse(items = albums)
@@ -165,6 +172,40 @@ class BackFocusRestoreTest {
     // ------------------------------------------------------------------
     // The regression
     // ------------------------------------------------------------------
+
+    @Test
+    fun backFromSearchAlbumRestoresDpadFocusAndShelfScroll() {
+        setUpTestEnv()
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Search", "Artists, albums, tracks, playlists")
+        compose.onNodeWithText("Artists, albums, tracks, playlists").assertIsFocused()
+            .performTextInput("Album")
+        waitForText("Album a01")
+
+        compose.onNodeWithText("Album a01").requestFocus()
+        for (id in ALBUM_IDS.take(10)) {
+            compose.onNodeWithText("Album $id").assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionRight) }
+        }
+        val result = compose.onNodeWithText("Album a11").assertIsFocused().assertIsDisplayed()
+        val visibleBefore = visibleAlbumRows()
+        assertTrue("expected the first search result off-screen", !isDisplayedCard("Album a01"))
+        result.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitForText("Track 1")
+
+        goBack()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Albums & playlists").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isEmpty()
+        }
+        result.assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithText("Album").assertIsNotFocused()
+        assertEquals(visibleBefore, visibleAlbumRows())
+    }
 
     @Test
     fun backFromOpenedAlbumRestoresFocusToSameCardWithGridStillScrolled() {

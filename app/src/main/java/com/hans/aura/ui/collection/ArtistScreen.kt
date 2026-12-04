@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -71,9 +70,11 @@ import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
 import com.hans.aura.data.artistArtwork
 import com.hans.aura.ui.common.ArtworkCard
+import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.filterPillShape
+import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraDynamicTheme
@@ -158,6 +159,7 @@ private fun ArtistContent(
 
     val contentFocus = remember { FocusRequester() }
     val leftFocus = remember { FocusRequester() }
+    val bioFocus = remember { FocusRequester() }
     val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
     var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
     var lastFocusSection by remember { mutableStateOf("") }
@@ -256,27 +258,7 @@ private fun ArtistContent(
                 }
                 ArtistTitle(shownArtist.name, artwork.logoUrl)
                 bio?.let { text ->
-                    Row(
-                        Modifier
-                            .padding(top = AuraSpacing.sm)
-                            .fillMaxWidth()
-                            .clickable { showBioDialog = true },
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        androidx.tv.material3.Text(
-                            text,
-                            fontSize = 13.sp,
-                            color = colors.onSurface,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        androidx.tv.material3.Text(
-                            "  More",
-                            fontSize = 13.sp,
-                            color = colors.primary
-                        )
-                    }
+                    BioPreview(text, Modifier.focusRequester(bioFocus)) { showBioDialog = true }
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
                 FlowRow(
@@ -454,7 +436,10 @@ private fun ArtistContent(
                 title = shownArtist.name,
                 subtitle = "Artist",
                 text = shownBio,
-                onDismiss = { showBioDialog = false }
+                onDismiss = {
+                    showBioDialog = false
+                    scope.launch { bioFocus.requestFocusOnFrame() }
+                }
             )
         }
     }

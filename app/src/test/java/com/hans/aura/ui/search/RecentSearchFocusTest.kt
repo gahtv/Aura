@@ -59,7 +59,7 @@ class RecentSearchFocusTest {
                         awaitCancellation()
                     }) {
                         AuraTheme {
-                            SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                            SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                         }
                     }
                 }

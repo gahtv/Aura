@@ -453,6 +453,7 @@ private fun DestinationHost(
         Screen.Search -> SearchScreen(
             app = app,
             player = player,
+            focusTick = if (pendingFocus) 0 else focusTick,
             onBack = actions::onBack,
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,

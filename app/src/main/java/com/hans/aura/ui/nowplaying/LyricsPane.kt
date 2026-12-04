@@ -334,6 +334,9 @@ fun LyricsPane(
         val loadedLines = lines
         val multipleVoices = loadedLines.orEmpty().mapNotNull { it.voice?.id }.distinct().size >= 2
         when {
+            item == null -> if (!ambient) {
+                NoTrackLyricsState()
+            }
             loadedLines == null -> if (!ambient) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                     AuraLoadingIndicator("Loading lyrics")
@@ -513,6 +516,31 @@ internal fun LyricCreditsFooter(credits: LyricCredits) {
                 textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+/** Empty state when Lyrics is opened with nothing playing. */
+@Composable
+private fun NoTrackLyricsState() {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = AuraSpacing.npHorizontal),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            "Nothing playing",
+            color = TextPrimary,
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Spacer(Modifier.height(AuraSpacing.xs))
+        Text(
+            "Start a track to view its lyrics.",
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

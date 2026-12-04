@@ -70,9 +70,12 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
     val repeatMode by player.repeatMode.collectAsState()
     val smart by player.smartShuffle.collectAsState()
 
+    val empty = queue.isEmpty()
     val contentFocus = remember { FocusRequester() }
-    InitialFocusOnPush(initialFocus, contentFocus,
-        ready = displayQueue.isNotEmpty(), cancelled = queueReady && displayQueue.isEmpty())
+    InitialFocusOnPush(
+        initialFocus, contentFocus,
+        ready = if (empty) queueReady else displayQueue.isNotEmpty()
+    )
 
     val upcoming = (queue.size - (queueIndex + 1)).coerceAtLeast(0)
 
@@ -134,11 +137,15 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
             // Playing stays transport-only.
             SleepChip(player)
             Spacer(Modifier.width(AuraSpacing.sm))
-            HeaderActionButton(label = "Back", onClick = onBack)
+            HeaderActionButton(
+                label = "Back",
+                modifier = if (empty) Modifier.focusRequester(contentFocus) else Modifier,
+                onClick = onBack
+            )
         }
         Spacer(Modifier.height(AuraSpacing.md))
 
-        if (queue.isEmpty()) {
+        if (empty) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
                 androidx.tv.material3.Text("Queue is empty", color = TextSecondary)
             }
@@ -194,13 +201,14 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
 @Composable
 private fun HeaderActionButton(
     label: String,
+    modifier: Modifier = Modifier,
     active: Boolean = false,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = AuraShapes.control
     Box(
-        Modifier
+        modifier
             // 38dp tall and 11dp of side padding: seven actions plus the title
             // have to fit 960dp of TV width, and the sleep chip was the one that
             // overflowed the row.

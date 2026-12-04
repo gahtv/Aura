@@ -9,9 +9,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioCapabilities
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -20,7 +17,6 @@ import androidx.media3.session.MediaSessionService
 import com.hans.aura.AuraApp
 import com.hans.aura.BuildConfig
 import com.hans.aura.data.APP_NAME
-import com.hans.aura.data.APP_VERSION
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.ResumePoints
 import com.hans.aura.model.Track

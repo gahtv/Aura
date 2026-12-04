@@ -32,7 +32,6 @@ object Prefs {
     private const val FILE = "aura_prefs"
     private const val KEY_HIDDEN = "hidden_library_ids"
     private const val KEY_LIBRARIES = "known_libraries"
-    private const val KEY_LIBRARIES_AT = "known_libraries_at_ms"
     private const val KEY_AUTOPLAY = "autoplay_music"
     private const val KEY_AMBIENT_NP = "ambient_now_playing"
     private const val KEY_NP_DIM_MODE = "now_playing_dim_mode"
@@ -86,11 +85,8 @@ object Prefs {
         set(value) {
             p()?.edit()
                 ?.putString(KEY_LIBRARIES, json.encodeToString(listSerializer, value))
-                ?.putLong(KEY_LIBRARIES_AT, System.currentTimeMillis())
                 ?.apply()
         }
-
-    val knownLibrariesAtMs: Long get() = p()?.getLong(KEY_LIBRARIES_AT, 0L) ?: 0L
 
     /**
      * "Keep the music going": when the queue reaches its last track with repeat

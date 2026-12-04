@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,10 +60,8 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.hans.aura.AuraApp
-import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
-import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
 import com.hans.aura.data.artistArtwork
 import com.hans.aura.ui.common.ArtworkCard

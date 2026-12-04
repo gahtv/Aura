@@ -51,8 +51,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import coil.compose.AsyncImage
 import com.hans.aura.AuraApp
-import com.hans.aura.data.AuthStore
-import com.hans.aura.model.Album
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Genre
 import com.hans.aura.data.Mixes
@@ -64,7 +62,6 @@ import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.FocusOutline
-import com.hans.aura.ui.theme.Surface
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary

@@ -79,7 +79,6 @@ import com.hans.aura.data.LyricCredits
 import com.hans.aura.data.LyricLine
 import com.hans.aura.data.LyricVoice
 import com.hans.aura.data.LyricsResult
-import com.hans.aura.data.LyricsStore
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.TimedLyricLine

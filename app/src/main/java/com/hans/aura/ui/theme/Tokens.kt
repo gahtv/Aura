@@ -57,9 +57,6 @@ object AuraColors {
     /** Ink on the amber accent (solid pills, selected tabs). */
     val OnAccent = Color(0xFF14100C)
 
-    /** Slightly warmer ink for text over a dynamic accent. */
-    val OnAccentText = Color(0xFF191410)
-
     // ---- Scrims -----------------------------------------------------------------
     /** Flat neutral wash behind content that must recede. */
     val NeutralScrim = Color(0x99101010)
@@ -83,12 +80,6 @@ object AuraColors {
     val BadgeScrim = Color(0xCC14100C)
 
     // ---- Tints ------------------------------------------------------------------
-    /** Selected nav pill that also holds focus. */
-    val ActiveTint = Color(0x33E8A44C)
-
-    /** Selected + focused library tab. */
-    val SelectedFocusedAccent = Color(0x66E8A44C)
-
     /** Disabled button plate. */
     val GlassFillMuted = Color(0x14FFFFFF)
 
@@ -189,9 +180,6 @@ object AuraSizes {
     val shelfCardWidth: Dp = 180.dp
 
     // ---- Vertical budgets ------------------------------------------------------
-    /** Detail header / now-playing cover block. */
-    val detailHeaderHeight: Dp = 320.dp
-
     /** Scroll padding that keeps the last row clear of the now-playing bar. */
     val bottomBarClearance: Dp = 120.dp
 
@@ -212,7 +200,6 @@ object AuraSizes {
     val transportIconLarge: Dp = 40.dp
     val transportPlateExtra: Dp = 40.dp
     val transportButtonPlate: Dp = 64.dp
-    val seekBarHeight: Dp = 8.dp
     val wavySeekBarHeight: Dp = 24.dp
     val seekStroke: Dp = 4.dp
     val seekWavelength: Dp = 40.dp

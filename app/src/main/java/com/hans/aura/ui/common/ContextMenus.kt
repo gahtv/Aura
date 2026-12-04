@@ -6,7 +6,6 @@ import com.hans.aura.R
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
-import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
 import com.hans.aura.ui.player.PlayerConnection

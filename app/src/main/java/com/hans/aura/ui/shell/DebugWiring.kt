@@ -11,7 +11,6 @@ import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
-import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 

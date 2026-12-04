@@ -19,10 +19,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.hans.aura.data.SourceQueries
-import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
-import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 
 private const val TAG = "AURA_SEARCH"
@@ -41,8 +39,6 @@ data class SearchUiState(
     val searching: Boolean = false,
     val recentSearches: List<String> = emptyList(),
     val error: String? = null,
-    /** Bumped on every submit so ENTER re-runs a search whose query did not change. */
-    val submitTick: Int = 0,
     val catalog: CatalogUiState = CatalogUiState()
 ) {
     val allEmpty: Boolean

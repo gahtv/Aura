@@ -119,32 +119,52 @@ fun GenresScreen(
             genres.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 androidx.tv.material3.Text("No genres", color = TextSecondary, fontSize = 16.sp)
             }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                state = rememberLazyGridState(),
+            else -> GenreGrid(
+                genres = genres,
+                serverUrl = serverUrl,
+                focusKeeper = focusKeeper,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 32.dp)
                     .focusRequester(contentFocus)
                     .focusRestorer(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                items(genres, key = { "genre_${it.id}" }) { genre ->
-                    val artUrl = genre.artwork?.url(serverUrl, maxWidth = 200)
-                    GenreTile(
-                        name = genre.name,
-                        id = genre.id,
-                        artworkUrl = artUrl,
-                        focusKeeper = focusKeeper,
-                        onFocused = { focusedId = it },
-                        onClick = { onOpenGenre(genre.name) }
-                    )
-                }
-                item {
-                    Spacer(Modifier.height(140.dp))
-                }
-            }
+                onFocused = { focusedId = it },
+                onOpenGenre = onOpenGenre
+            )
+        }
+    }
+}
+
+/** The Genres tab's tile grid. */
+@Composable
+internal fun GenreGrid(
+    genres: List<Genre>,
+    serverUrl: String,
+    focusKeeper: com.hans.aura.ui.common.FocusKeeper,
+    modifier: Modifier = Modifier,
+    onFocused: (String) -> Unit,
+    onOpenGenre: (String) -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        state = rememberLazyGridState(),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(genres, key = { "genre_${it.id}" }) { genre ->
+            val artUrl = genre.artwork?.url(serverUrl, maxWidth = 200)
+            GenreTile(
+                name = genre.name,
+                id = genre.id,
+                artworkUrl = artUrl,
+                focusKeeper = focusKeeper,
+                onFocused = onFocused,
+                onClick = { onOpenGenre(genre.name) }
+            )
+        }
+        item {
+            Spacer(Modifier.height(140.dp))
         }
     }
 }

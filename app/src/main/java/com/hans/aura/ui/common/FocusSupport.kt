@@ -111,23 +111,35 @@ fun RestoreFocusOnBack(
  * found by accident. Runs once per screen entry.
  * [ready] gates that one handoff until focusable content is composed; subsequent
  * refreshes do not reclaim focus. Use [shouldFocus] for entry, not loading state.
- * [cancelled] or subsequent remote navigation abandons this entry's handoff.
+ * [fallbackRequester] can hold focus in the destination until content is ready.
+ * [cancelled] abandons the content handoff; remote navigation abandons both.
  */
 @Composable
 fun InitialFocusOnPush(
     shouldFocus: Boolean,
     requester: FocusRequester,
     ready: Boolean = true,
-    cancelled: Boolean = false
+    cancelled: Boolean = false,
+    fallbackRequester: FocusRequester? = null
 ) {
     val navigationTick = LocalFocusNavigationTick.current
     val active = LocalDestinationActive.current
     val entryNavigationTick = remember(shouldFocus) { navigationTick }
     var requested by remember(shouldFocus) { mutableStateOf(false) }
+    var focusedFallback by remember(shouldFocus) { mutableStateOf(false) }
     LaunchedEffect(shouldFocus, ready, cancelled, navigationTick, active) {
-        if (!active) return@LaunchedEffect
-        if (cancelled || navigationTick != entryNavigationTick) requested = true
-        if (!shouldFocus || !ready || requested) return@LaunchedEffect
+        if (!active || !shouldFocus || requested) return@LaunchedEffect
+        if (navigationTick != entryNavigationTick) {
+            requested = true
+            return@LaunchedEffect
+        }
+        if (!ready || cancelled) {
+            if (!focusedFallback) {
+                focusedFallback = fallbackRequester?.requestFocusOnFrame() == true
+            }
+            if (cancelled) requested = true
+            return@LaunchedEffect
+        }
         requester.requestFocusOnFrame()
         requested = true
     }

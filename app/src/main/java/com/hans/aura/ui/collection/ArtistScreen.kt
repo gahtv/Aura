@@ -191,7 +191,7 @@ private fun ArtistContent(
             ready = contentReady, cancelled = emptyResult)
     }
     com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, contentFocus,
-        ready = contentReady, cancelled = emptyResult)
+        ready = contentReady, cancelled = emptyResult, fallbackRequester = leftFocus)
 
     DetailBackdrop(
         imageUrl = artwork.bannerUrl,

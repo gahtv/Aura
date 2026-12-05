@@ -108,7 +108,7 @@ class LyricsEmptyStateTest {
         val originalSource = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by originalSource {
             override val supportsProviderLyrics = true
-            override suspend fun searchProviderLyrics(itemId: String) =
+            override suspend fun searchProviderLyrics(itemId: String, searchWeb: Boolean) =
                 ProviderLyricsResult.Success(listOf(ProviderLyricMatch("1", "Match", true, listOf("Lyric"))))
             override suspend fun saveProviderLyrics(itemId: String, matchId: String) =
                 ProviderLyricsResult.Success(Unit)

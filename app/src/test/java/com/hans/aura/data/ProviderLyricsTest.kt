@@ -1,12 +1,14 @@
 package com.hans.aura.data
 
 import android.content.Context
+import com.hans.aura.model.Track as MediaTrack
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -184,6 +186,42 @@ class ProviderLyricsTest {
         assertEquals(ProviderLyricsResult.Unavailable, source.searchProviderLyrics("song"))
         reply(500)
         assertEquals(ProviderLyricsResult.Failed, source.searchProviderLyrics("song"))
+    }
+
+    @Test
+    fun `empty provider search asks LRCLIB only when allowed and saves the pick through upload`() = runTest {
+        var searched: MediaTrack? = null
+        val fallback = JellyfinSource(client, MediaRepository(client, { client.auth.session }),
+            searchWebLyrics = {
+                searched = it
+                listOf(Lrclib.Candidate(7, "Song", "Hits", 180.0, "[00:01.23]Web line"))
+            })
+        reply(200, "[]")
+        assertEquals(ProviderLyricsResult.Success(emptyList<ProviderLyricMatch>()), fallback.searchProviderLyrics("song"))
+        assertNull(searched)
+        assertRequest("GET", searchPath)
+
+        reply(200, "[]")
+        reply(200, """{"Id":"song","Name":"Song","Type":"Audio"}""")
+        assertEquals(
+            ProviderLyricsResult.Success(
+                listOf(ProviderLyricMatch("lrclib:7", "LRCLIB", true, listOf("Web line"), "Hits", 180_000L, "Song"))
+            ),
+            fallback.searchProviderLyrics("song", searchWeb = true)
+        )
+        assertEquals("Song", searched?.name)
+        assertRequest("GET", searchPath)
+        assertRequest("GET", "/Items/song?userId=user")
+
+        reply(200, """{"Lyrics":[{"Start":12300000,"Text":"Web line"}]}""")
+        assertEquals(ProviderLyricsResult.Success(Unit), fallback.saveProviderLyrics("song", "lrclib:7"))
+        val upload = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+        assertEquals("POST", upload.method)
+        assertEquals("/Audio/song/Lyrics?fileName=lyrics.lrc", upload.path)
+        assertEquals("text/plain; charset=utf-8", upload.getHeader("Content-Type"))
+        assertEquals("[00:01.23]Web line", upload.body.readUtf8())
+        assertEquals(LyricLine(1230L, "Web line", true), fallback.jellyfinLyrics("song").single())
+        assertEquals(4, server.requestCount)
     }
 
     @Test

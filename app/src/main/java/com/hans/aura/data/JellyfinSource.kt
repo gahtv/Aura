@@ -1,6 +1,9 @@
 package com.hans.aura.data
 
 import androidx.core.text.HtmlCompat
+import com.hans.aura.model.Track as MediaTrack
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -20,7 +23,8 @@ class JellyfinSource(
     private val media: MediaRepository,
     private val fetchLyrics: suspend (String) -> List<LyricLine>? = { LyricsStore.fetchCacheable(client.api, it) },
     private val lookupLyrics: suspend (JellyfinItem) -> List<LyricLine> = { Lrclib.lookup(it) },
-    private val cachedWebLyrics: (String) -> List<LyricLine>? = { Lrclib.cached(it)?.lines }
+    private val cachedWebLyrics: (String) -> List<LyricLine>? = { Lrclib.cached(it)?.lines },
+    private val searchWebLyrics: suspend (MediaTrack) -> List<Lrclib.Candidate> = { Lrclib.search(it) }
 ) : MusicSource {
 
     override val id: String = "jellyfin"
@@ -33,6 +37,9 @@ class JellyfinSource(
     private val bios = ConcurrentHashMap<String, String>()
     private val serverLyrics = ConcurrentHashMap<String, List<LyricLine>>()
     private val webLyricsFound = ConcurrentHashMap<String, Boolean>()
+    private val webLyricMatches = ConcurrentHashMap<String, WebLyricMatch>()
+
+    private class WebLyricMatch(val text: String, val fileName: String)
 
     override suspend fun artistBio(artistId: String): String? = bio(artistId)
 
@@ -53,19 +60,49 @@ class JellyfinSource(
 
     override val supportsProviderLyrics: Boolean = true
 
-    override suspend fun searchProviderLyrics(itemId: String): ProviderLyricsResult<List<ProviderLyricMatch>> =
-        providerLyricsRequest {
+    override suspend fun searchProviderLyrics(
+        itemId: String,
+        searchWeb: Boolean
+    ): ProviderLyricsResult<List<ProviderLyricMatch>> {
+        val server = providerLyricsRequest {
             client.api.searchRemoteLyrics(itemId).mapNotNull { result ->
-                val lines = LyricsStore.parseResponseOffMain(result.lyrics)
-                val preview = lines.asSequence().map { it.text }.filter { it.isNotBlank() }.take(4).toList()
-                if (preview.isEmpty()) null
-                else ProviderLyricMatch(result.id, result.providerName, lines.any { it.isSynced }, preview)
+                providerMatch(result.id, result.providerName, LyricsStore.parseResponseOffMain(result.lyrics))
             }
         }
+        // Server lyric providers are optional plugins (and LrcLib's is often rate limited),
+        // so an empty search can ask LRCLIB directly and upload the pick instead.
+        if (!searchWeb || (server as? ProviderLyricsResult.Success)?.value?.isEmpty() != true) return server
+        val track = item(itemId)?.toDomainItem() as? MediaTrack ?: return server
+        return ProviderLyricsResult.Success(searchWebLyrics(track).mapNotNull { candidate ->
+            val lines = LyricsStore.parseLyricsText(candidate.lrc)
+            val synced = lines.any { it.isSynced }
+            val id = "lrclib:${candidate.id}"
+            webLyricMatches[id] = WebLyricMatch(candidate.lrc, if (synced) "lyrics.lrc" else "lyrics.txt")
+            providerMatch(
+                id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() }, candidate.title
+            )
+        })
+    }
+
+    private fun providerMatch(
+        id: String,
+        providerName: String,
+        lines: List<LyricLine>,
+        album: String? = null,
+        durationMs: Long? = null,
+        title: String? = null
+    ): ProviderLyricMatch? {
+        val preview = lines.asSequence().map { it.text }.filter { it.isNotBlank() }.take(4).toList()
+        return if (preview.isEmpty()) null
+        else ProviderLyricMatch(id, providerName, lines.any { it.isSynced }, preview, album, durationMs, title)
+    }
 
     override suspend fun saveProviderLyrics(itemId: String, matchId: String): ProviderLyricsResult<Unit> =
         providerLyricsRequest {
-            val lines = LyricsStore.parseResponseOffMain(client.api.downloadRemoteLyrics(itemId, matchId))
+            val web = webLyricMatches[matchId]
+            val response = if (web == null) client.api.downloadRemoteLyrics(itemId, matchId)
+            else client.api.uploadLyrics(itemId, web.fileName, web.text.toRequestBody(PLAIN_TEXT))
+            val lines = LyricsStore.parseResponseOffMain(response)
             // Jellyfin queues a metadata refresh after saving. Use the returned lyrics now.
             if (lines.isEmpty()) serverLyrics.remove(itemId) else serverLyrics[itemId] = lines
             webLyricsFound.remove(itemId)
@@ -192,11 +229,13 @@ class JellyfinSource(
         bios.clear()
         serverLyrics.clear()
         webLyricsFound.clear()
+        webLyricMatches.clear()
         media.clearCaches()
     }
 
     private companion object {
         /** Standard Authorization scheme the server expects (10.10+). */
         const val HEADER_AUTHORIZATION = "Authorization"
+        val PLAIN_TEXT = "text/plain; charset=utf-8".toMediaType()
     }
 }

@@ -18,6 +18,7 @@ import com.hans.aura.data.JellyfinSource
 import com.hans.aura.data.MediaRepository
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.ProviderLyricMatch
+import com.hans.aura.data.Prefs
 import com.hans.aura.data.ProviderLyricsResult
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Assert.assertEquals
@@ -42,7 +43,7 @@ class ProviderLyricsFocusTest {
         val client = JellyfinClient(compose.activity.applicationContext)
         val jellyfin = JellyfinSource(client, MediaRepository(client, { client.auth.session }))
         val source = object : MusicSource by jellyfin {
-            override suspend fun searchProviderLyrics(itemId: String) =
+            override suspend fun searchProviderLyrics(itemId: String, searchWeb: Boolean) =
                 ProviderLyricsResult.Success(List(12) { index ->
                     ProviderLyricMatch("$index", "Match $index", true, listOf("Lyric $index"))
                 })
@@ -64,5 +65,47 @@ class ProviderLyricsFocusTest {
 
         val restored = result(5).assertIsFocused()
         assertEquals(initialTop, restored.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun asksBeforeSearchingLrclibWhenOnlineLookupIsOff() {
+        val searches = showDialogWithEmptyServer(onlineLookup = false)
+
+        compose.onNodeWithText("Search LRCLIB").assertIsFocused()
+        assertEquals(listOf(false), searches)
+        compose.onNodeWithText("Search LRCLIB").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("LRCLIB · Synced").assertIsFocused()
+        assertEquals(listOf(false, true), searches)
+    }
+
+    @Test
+    fun searchesLrclibWithoutAskingWhenOnlineLookupIsOn() {
+        val searches = showDialogWithEmptyServer(onlineLookup = true)
+
+        compose.onNodeWithText("LRCLIB · Synced").assertIsFocused()
+        compose.onNodeWithText("Search LRCLIB").assertDoesNotExist()
+        assertEquals(listOf(true), searches)
+    }
+
+    private fun showDialogWithEmptyServer(onlineLookup: Boolean): List<Boolean> {
+        Prefs.init(compose.activity.applicationContext)
+        Prefs.lyricsWebFallback = onlineLookup
+        val searches = mutableListOf<Boolean>()
+        val client = JellyfinClient(compose.activity.applicationContext)
+        val jellyfin = JellyfinSource(client, MediaRepository(client, { client.auth.session }))
+        val source = object : MusicSource by jellyfin {
+            override suspend fun searchProviderLyrics(itemId: String, searchWeb: Boolean) =
+                ProviderLyricsResult.Success(
+                    if (searchWeb) listOf(ProviderLyricMatch("lrclib:1", "LRCLIB", true, listOf("Web lyric")))
+                    else emptyList()
+                ).also { searches += searchWeb }
+        }
+        compose.setContent {
+            AuraTheme {
+                ProviderLyricsDialog(source, com.hans.aura.model.Track("track", "Test track"), {}, {})
+            }
+        }
+        compose.waitForIdle()
+        return searches
     }
 }

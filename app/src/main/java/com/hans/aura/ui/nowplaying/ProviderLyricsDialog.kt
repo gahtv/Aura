@@ -35,6 +35,7 @@ import com.hans.aura.model.Track
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.ProviderLyricMatch
 import com.hans.aura.data.ProviderLyricsResult
+import com.hans.aura.ui.common.formatDuration
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
@@ -193,4 +194,9 @@ internal fun ProviderLyricsDialog(
 }
 
 private fun ProviderLyricMatch.label(): String =
-    "$providerName · ${if (isSynced) "Synced" else "Plain text"}"
+    listOfNotNull(
+        providerName,
+        if (isSynced) "Synced" else "Plain text",
+        album?.takeIf { it.isNotBlank() },
+        durationMs?.let(::formatDuration)
+    ).joinToString(" · ")

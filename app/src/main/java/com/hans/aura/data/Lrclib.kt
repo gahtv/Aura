@@ -94,6 +94,33 @@ object Lrclib {
         }
     }
 
+    /** One recording the user can pick in Find lyrics; [lrc] is the text uploaded to the server. */
+    data class Candidate(val id: Long, val album: String?, val durationSec: Double?, val lrc: String)
+
+    /** Every LRCLIB recording of [item] with lyrics, best match first. Empty on any failure. */
+    suspend fun search(item: MediaTrack): List<Candidate> = withContext(Dispatchers.IO) {
+        val track = item.name.trim()
+        if (track.isBlank()) return@withContext emptyList()
+        try {
+            candidates(fetchSearch(primaryArtist(item), track), (item.durationMs / 1000.0).roundToLong())
+        } catch (e: Exception) {
+            Log.w(TAG, "AURA_LRCLIB search item=${item.id} ${e.javaClass.simpleName}: ${e.message}")
+            emptyList()
+        }
+    }
+
+    internal fun parseCandidates(body: String, targetSec: Long): List<Candidate> =
+        candidates(json.decodeFromString(trackListSerializer, body), targetSec)
+
+    private fun candidates(tracks: List<Track>, targetSec: Long): List<Candidate> =
+        tracks.filterNot { it.instrumental }
+            .sortedBy { rank(it, targetSec) }
+            .mapNotNull { t ->
+                val lrc = t.syncedLyrics?.takeIf { it.isNotBlank() } ?: t.plainLyrics?.takeIf { it.isNotBlank() }
+                lrc?.let { Candidate(t.id, t.albumName, t.duration, it) }
+            }
+            .distinctBy { it.lrc }
+
     internal suspend fun cachedLookup(item: MediaTrack, load: suspend () -> LyricsResult): LyricsResult {
         cache[item.id]?.let { return logAndReturn(item, it, "cached") }
         val parsed = try {
@@ -175,17 +202,20 @@ object Lrclib {
      * synced + duration within 2 s  >  synced  >  duration match  >  first.
      * Entries without lyrics or an instrumental marker are skipped.
      */
-    private fun pick(candidates: List<Track>, targetSec: Long): Track? {
-        val usable = candidates.filter {
+    private fun pick(candidates: List<Track>, targetSec: Long): Track? =
+        candidates.filter {
             it.instrumental || !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank()
+        }.minByOrNull { rank(it, targetSec) }
+
+    private fun rank(t: Track, targetSec: Long): Int {
+        val close = t.duration != null && abs(t.duration - targetSec.toDouble()) <= DURATION_TOLERANCE_S
+        val synced = !t.syncedLyrics.isNullOrBlank()
+        return when {
+            close && synced -> 0
+            synced -> 1
+            close -> 2
+            else -> 3
         }
-        if (usable.isEmpty()) return null
-        fun close(t: Track) = t.duration != null && abs(t.duration - targetSec.toDouble()) <= DURATION_TOLERANCE_S
-        fun synced(t: Track) = !t.syncedLyrics.isNullOrBlank()
-        return usable.firstOrNull { close(it) && synced(it) }
-            ?: usable.firstOrNull { synced(it) }
-            ?: usable.firstOrNull { close(it) }
-            ?: usable.first()
     }
 
     internal fun parseResponse(body: String): LyricsResult =

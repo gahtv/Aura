@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -78,6 +79,33 @@ class LibraryEmptyLetterFocusTest {
         press("#", Key.DirectionRight)
         press("A", Key.DirectionCenter)
         compose.onNodeWithText("Atlas").assertIsFocused()
+    }
+
+    @Test
+    fun reversingArtistsStartsAtFirstArtistInNewOrder() {
+        val session = Session("http://localhost:1", "artist-sort-test", "Test", "token", "device")
+        app.jellyfin.auth.installSession(session)
+        val artists = (1..30).map {
+            JellyfinItem(id = "artist-$it", name = "Artist %02d".format(it), type = "MusicArtist")
+        }
+        PagedLibrary.put("lib_artists:${session.userId}:SortName:false", artists, total = artists.size)
+        PagedLibrary.put("lib_artists:${session.userId}:SortName:true", artists.reversed(), total = artists.size)
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        player = PlayerConnection(app, app.jellyfin) { session }
+        compose.setContent {
+            AuraTheme {
+                FocusHandoffHost {
+                    LibraryScreen(app, "Artists", player, onOpenCollection = {}, onOpenArtist = {})
+                }
+            }
+        }
+
+        compose.onNodeWithText("Artist 01").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithText("Artist 01").assertIsFocused()
+        compose.onNodeWithText("Title").performSemanticsAction(SemanticsActions.RequestFocus)
+        press("Title", Key.DirectionCenter)
+
+        compose.onNodeWithText("Artist 30").assertIsDisplayed().assertIsFocused()
     }
 
     private fun press(label: String, key: Key) {

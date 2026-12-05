@@ -8,6 +8,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,8 +126,8 @@ internal fun LibraryScreen(
 
     var azOpen by remember { mutableStateOf(false) }
 
-    val gridState = rememberLazyGridState()
-    val listState = rememberLazyListState()
+    val gridState = key(state.jumpTick) { rememberLazyGridState() }
+    val listState = key(state.jumpTick) { rememberLazyListState() }
     // Covers animate only inside the visible rows plus two below, and only once
     // the grid has been still for a moment: a fling must not start (and then
     // immediately drop) a decoder per row it flies past. The process-wide
@@ -133,54 +135,48 @@ internal fun LibraryScreen(
     val motionWindow = com.hans.aura.ui.common.rememberGridMotionWindow(
         gridState, columns = 5
     )
-    val nearGridEnd by remember {
+    val nearGridEnd by remember(gridState) {
         derivedStateOf {
             val info = gridState.layoutInfo
             (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 10
         }
     }
-    val nearListEnd by remember {
+    val nearListEnd by remember(listState) {
         derivedStateOf {
             val info = listState.layoutInfo
             (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 10
         }
     }
-    LaunchedEffect(nearGridEnd, items.size) {
+    LaunchedEffect(gridState, nearGridEnd, items.size) {
         if (kind != "Tracks" && nearGridEnd && state.initialized && items.isNotEmpty() && hasMoreItems) {
             viewModel.loadNextPage()
         }
     }
     val canLoadLikedPage = !state.likedOnly || (!state.loading && state.error == null)
-    LaunchedEffect(nearListEnd, items.size, canLoadLikedPage) {
+    LaunchedEffect(listState, nearListEnd, items.size, canLoadLikedPage) {
         if (kind == "Tracks" && nearListEnd && canLoadLikedPage &&
             state.initialized && items.isNotEmpty() && hasMoreItems
         ) {
             viewModel.loadNextPage()
         }
     }
-    // A-Z jump lands on the TOP of the new list; a grid still holding the
-    // previous list's deep offset would drop the user in the middle of the
-    // "B"s. BACK restores the same key and is deliberately left alone.
-    LaunchedEffect(state.jumpTick) {
-        if (state.jumpTick == 0) return@LaunchedEffect
-        androidx.compose.runtime.withFrameNanos { }
-        runCatching {
-            if (kind == "Tracks") listState.scrollToItem(0) else gridState.scrollToItem(0)
-        }
-    }
-
     val contentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val azPillFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val railFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
-    var focusedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val backFocusKey = remember(focusTick) { state.cacheKey }
+    val focusKeeper = remember(state.jumpTick) { com.hans.aura.ui.common.FocusKeeper() }
+    var focusedId by androidx.compose.runtime.saveable.rememberSaveable(state.jumpTick) { mutableStateOf<String?>(null) }
+    val viewportKey = state.jumpTick to state.cacheKey
+    val backFocusKey = remember(focusTick) { viewportKey }
     com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedId, focusKeeper,
         ready = items.isNotEmpty(),
-        cancelled = state.cacheKey != backFocusKey ||
+        cancelled = viewportKey != backFocusKey ||
             (state.initialized && !state.loading && items.isEmpty()))
     var pendingGridFocus by remember { mutableStateOf<Pair<Int, String>?>(null) }
-    LibraryGridFocus(pendingGridFocus, state, contentFocus)
+    fun focusNewViewport() {
+        pendingGridFocus = viewModel.state.value.let { it.jumpTick to it.cacheKey }
+    }
+    val firstItemFocus = items.firstOrNull()?.let { focusKeeper.requesterFor(it.id) }
+    LibraryGridFocus(pendingGridFocus, state, firstItemFocus ?: contentFocus)
 
     Column(Modifier.fillMaxSize()) {
         if (likedOnly) {
@@ -240,7 +236,10 @@ internal fun LibraryScreen(
                         else com.hans.aura.R.drawable.ic_arrow_drop_up
                     } else null,
                     selected = active,
-                    onClick = { viewModel.onSortClick(mode) }
+                    onClick = {
+                        viewModel.onSortClick(mode)
+                        focusNewViewport()
+                    }
                 )
             }
             // A-Z jump pill: only where the grid is alphabetical (Albums/Artists).
@@ -278,7 +277,7 @@ internal fun LibraryScreen(
                     onClick = {
                         azOpen = false
                         viewModel.clearLetter(null)
-                        pendingGridFocus = viewModel.state.value.let { it.jumpTick to it.cacheKey }
+                        focusNewViewport()
                     }
                 )
                 AZ_LETTERS.forEach { candidate ->
@@ -292,7 +291,7 @@ internal fun LibraryScreen(
                             azPillFocus.requestFocus()
                             azOpen = false
                             viewModel.selectLetter(candidate)
-                            pendingGridFocus = viewModel.state.value.let { it.jumpTick to it.cacheKey }
+                            focusNewViewport()
                         }
                     )
                 }
@@ -303,7 +302,7 @@ internal fun LibraryScreen(
                 }
             }
         }
-        Box(Modifier.fillMaxSize().weight(1f)) {
+        val viewport: @Composable BoxScope.() -> Unit = {
             when {
                 state.error != null && items.isEmpty() -> ErrorPane(
                     message = "Couldn't load from server",
@@ -440,6 +439,9 @@ internal fun LibraryScreen(
                     }
                 }
             }
+        }
+        key(state.jumpTick) {
+            Box(Modifier.fillMaxSize().weight(1f), content = viewport)
         }
     }
 }

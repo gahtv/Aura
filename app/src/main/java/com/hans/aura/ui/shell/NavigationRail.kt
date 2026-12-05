@@ -135,12 +135,14 @@ internal fun NavigationRailLayout(
     playback: RailPlayback?,
     onSelect: (RailDestination) -> Unit,
     insetContent: Boolean = true,
+    backFocusesRail: Boolean = false,
     artworkTransition: SharedTransitionScope? = null,
     shareRailArtwork: Boolean = false,
     nowPlayingFocusTick: Int = 0,
     content: @Composable () -> Unit
 ) {
     val contentFocus = remember { FocusRequester() }
+    val selectedFocus = remember { FocusRequester() }
     val nowPlayingFocus = remember { FocusRequester() }
     var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
     LaunchedEffect(nowPlayingFocusTick, showRail) {
@@ -154,6 +156,7 @@ internal fun NavigationRailLayout(
         AuraMotion.scheme.fastEffectsSpec(),
         label = "Rail visibility"
     )
+    BackHandler(enabled = showRail && backFocusesRail) { selectedFocus.requestFocus() }
     Box(Modifier.fillMaxSize()) {
         // Reserve only the icon column. Expansion overlays the page so it
         // doesn't remeasure the lists or move the focused content under the cursor.
@@ -179,6 +182,7 @@ internal fun NavigationRailLayout(
                     selected = selected,
                     playback = playback,
                     nowPlayingFocus = nowPlayingFocus,
+                    selectedFocus = selectedFocus,
                     onSelect = onSelect,
                     onReturnToContent = { contentFocus.requestFocus() }
                 )
@@ -195,10 +199,10 @@ private fun NavigationRail(
     playback: RailPlayback?,
     nowPlayingFocus: FocusRequester,
     onSelect: (RailDestination) -> Unit,
+    selectedFocus: FocusRequester,
     onReturnToContent: () -> Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val expansion by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,

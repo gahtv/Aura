@@ -33,8 +33,10 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.hans.aura.model.Track
 import com.hans.aura.data.MusicSource
+import com.hans.aura.data.Prefs
 import com.hans.aura.data.ProviderLyricMatch
 import com.hans.aura.data.ProviderLyricsResult
+import com.hans.aura.ui.common.formatDuration
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
@@ -60,9 +62,15 @@ internal fun ProviderLyricsDialog(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    LaunchedEffect(source, track.id) { search = source.searchProviderLyrics(track.id) }
+    var searchWeb by remember { mutableStateOf(Prefs.lyricsWebFallback) }
+
+    LaunchedEffect(source, track.id, searchWeb) {
+        search = null
+        search = source.searchProviderLyrics(track.id, searchWeb)
+    }
 
     val results = (search as? ProviderLyricsResult.Success)?.value.orEmpty()
+    val askWeb = !searchWeb && search is ProviderLyricsResult.Success && results.isEmpty()
     val preview = if (previewOpen) results.getOrNull(selectedIndex) else null
     val back = {
         if (preview == null) onDismiss() else {
@@ -76,8 +84,13 @@ internal fun ProviderLyricsDialog(
     ) {
         val backFocus = remember { FocusRequester() }
         val matchFocus = remember { FocusRequester() }
+        val webFocus = remember { FocusRequester() }
         LaunchedEffect(search, preview, saving) {
             if (!saving) {
+                if (askWeb) {
+                    webFocus.requestFocus()
+                    return@LaunchedEffect
+                }
                 if (preview == null && results.isNotEmpty()) {
                     withFrameNanos { }
                     if (runCatching { matchFocus.requestFocus() }.isSuccess) {
@@ -107,7 +120,7 @@ internal fun ProviderLyricsDialog(
             )
 
             if (preview != null) {
-                Text(preview.label(), fontSize = AuraTypography.bodySmall, color = TextSecondary)
+                Text(preview.label(track.name), fontSize = AuraTypography.bodySmall, color = TextSecondary)
                 Text(
                     preview.preview.joinToString("\n"),
                     fontSize = AuraTypography.body, color = TextPrimary,
@@ -120,11 +133,15 @@ internal fun ProviderLyricsDialog(
             } else if (results.isEmpty()) {
                 Text(
                     when (search) {
-                        null -> "Searching server lyric providers…"
+                        null -> if (searchWeb) "Searching server lyric providers and LRCLIB…"
+                        else "Searching server lyric providers…"
                         ProviderLyricsResult.Forbidden -> "Your account doesn't have permission to manage lyrics."
                         ProviderLyricsResult.Unavailable -> "Lyric search isn't available for this track on this server."
                         ProviderLyricsResult.Failed -> "Couldn't search for lyrics. Close and try again."
-                        is ProviderLyricsResult.Success -> "No matches from server lyric providers."
+                        is ProviderLyricsResult.Success ->
+                            if (searchWeb) "No matches from server lyric providers or LRCLIB."
+                            else "No matches from server lyric providers. Search LRCLIB? " +
+                                "This sends the track title and artist to lrclib.net."
                     },
                     fontSize = AuraTypography.bodySmall, color = TextSecondary
                 )
@@ -146,7 +163,7 @@ internal fun ProviderLyricsDialog(
                             )
                         ) {
                             Column {
-                                Text(match.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(match.label(track.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     match.preview.first(), fontSize = AuraTypography.bodySmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -163,6 +180,13 @@ internal fun ProviderLyricsDialog(
                     enabled = !saving,
                     modifier = Modifier.focusRequester(backFocus)
                 ) { Text(if (preview == null) "Close" else "Back") }
+
+                if (askWeb) {
+                    Button(
+                        onClick = { searchWeb = true },
+                        modifier = Modifier.focusRequester(webFocus)
+                    ) { Text("Search LRCLIB") }
+                }
 
                 if (preview != null) {
                     Button(
@@ -192,5 +216,12 @@ internal fun ProviderLyricsDialog(
     }
 }
 
-private fun ProviderLyricMatch.label(): String =
-    "$providerName · ${if (isSynced) "Synced" else "Plain text"}"
+/** [title] only when it differs from the playing track, so a near-miss search result is visible. */
+private fun ProviderLyricMatch.label(playingTitle: String): String =
+    listOfNotNull(
+        providerName,
+        if (isSynced) "Synced" else "Plain text",
+        title?.takeUnless { it.equals(playingTitle, ignoreCase = true) },
+        album?.takeIf { it.isNotBlank() },
+        durationMs?.let(::formatDuration)
+    ).joinToString(" · ")

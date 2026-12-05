@@ -195,6 +195,8 @@ class FakeJellyfinApi(
     override suspend fun getLyrics(itemId: String): LyricsResponse = lyricsResponse ?: nope("getLyrics")
     override suspend fun searchRemoteLyrics(itemId: String): List<RemoteLyricDto> = nope("searchRemoteLyrics")
     override suspend fun downloadRemoteLyrics(itemId: String, lyricId: String): LyricsResponse = nope("downloadRemoteLyrics")
+    override suspend fun uploadLyrics(itemId: String, fileName: String, lyrics: okhttp3.RequestBody): LyricsResponse =
+        nope("uploadLyrics")
     override suspend fun reportPlaybackStart(body: PlaybackStartInfo): retrofit2.Response<Unit> =
         nope("reportPlaybackStart")
 

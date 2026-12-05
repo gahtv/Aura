@@ -37,6 +37,7 @@ import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.theme.AuraTheme
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,7 +93,7 @@ class BackFocusRestoreTest {
 
     private val app = ApplicationProvider.getApplicationContext<AuraApp>()
 
-    private fun installFakeSource(): FakeCounts {
+    private fun installFakeSource(artistAlbumsGate: CompletableDeferred<Unit>? = null): FakeCounts {
         val counts = FakeCounts()
         val base = requireNotNull(MusicSources.current)
         fun album(id: String) = JellyfinItem(
@@ -135,7 +136,19 @@ class BackFocusRestoreTest {
                 if (itemId in ALBUM_IDS) album(itemId) else null
 
             override suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int) =
-                ItemsResponse()
+                if (artistAlbumsGate != null) ItemsResponse(
+                    items = listOf(JellyfinItem(id = "artist-x", name = "Artist X", type = "MusicArtist")),
+                    totalRecordCount = 1
+                ) else ItemsResponse()
+
+            override suspend fun similarArtists(artistId: String, limit: Int) = emptyList<JellyfinItem>()
+
+            override suspend fun artistAlbums(artistId: String, limit: Int): List<JellyfinItem> {
+                artistAlbumsGate?.await()
+                return albums.take(1)
+            }
+
+            override suspend fun artistTopTracks(artistId: String, limit: Int) = emptyList<JellyfinItem>()
 
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()
         })
@@ -174,6 +187,31 @@ class BackFocusRestoreTest {
     // ------------------------------------------------------------------
 
     @Test
+    fun openingUncachedArtistKeepsFocusInDetailWhileDiscographyLoads() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        val artistAlbumsGate = CompletableDeferred<Unit>()
+        installFakeSource(artistAlbumsGate)
+        renderApp()
+
+        railTo("Library", "Title")
+        compose.onNodeWithText("Artists").performClick()
+        waitForText("Artist X")
+        val artist = compose.onNodeWithText("Artist X")
+        artist.requestFocus()
+        artist.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        waitForText("Discography")
+
+        compose.onNodeWithText("Radio").assertIsFocused()
+        compose.onNodeWithContentDescription("Home").assertIsNotFocused()
+        compose.onNodeWithContentDescription("Library").assertIsNotFocused()
+
+        artistAlbumsGate.complete(Unit)
+        waitForText("Album a01")
+        compose.onNodeWithText("Album a01").assertIsFocused()
+    }
+
+    @Test
     fun backFromSearchAlbumRestoresDpadFocusAndShelfScroll() {
         setUpTestEnv()
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
@@ -205,6 +243,54 @@ class BackFocusRestoreTest {
         result.assertIsFocused().assertIsDisplayed()
         compose.onNodeWithText("Album").assertIsNotFocused()
         assertEquals(visibleBefore, visibleAlbumRows())
+    }
+
+    @Test
+    fun backFromLibraryFocusesSelectedRailItemWithoutLeavingLibrary() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Library", "Title")
+        waitForText("Album a01")
+        val album = compose.onNodeWithText("Album a01")
+        album.requestFocus()
+        album.assertIsFocused()
+
+        goBack()
+
+        compose.onNodeWithContentDescription("Library").assertIsFocused()
+        compose.onNodeWithText("Title").assertIsDisplayed()
+
+        goBack()
+
+        album.assertIsFocused()
+        compose.onNodeWithText("Title").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromRailRestoresFocusToPlaylistsTab() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Library", "Title")
+        val playlists = compose.onNodeWithText("Playlists")
+        playlists.performClick()
+        waitForText("Nothing here")
+        playlists.requestFocus()
+        playlists.assertIsFocused()
+
+        goBack()
+
+        compose.onNodeWithContentDescription("Library").assertIsFocused()
+
+        goBack()
+
+        playlists.assertIsFocused()
+        compose.onNodeWithText("Nothing here").assertIsDisplayed()
     }
 
     @Test

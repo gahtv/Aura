@@ -119,32 +119,56 @@ fun GenresScreen(
             genres.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 androidx.tv.material3.Text("No genres", color = TextSecondary, fontSize = 16.sp)
             }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                state = rememberLazyGridState(),
+            else -> GenreGrid(
+                genres = genres,
+                serverUrl = serverUrl,
+                focusKeeper = focusKeeper,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 32.dp)
                     .focusRequester(contentFocus)
                     .focusRestorer(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                items(genres, key = { "genre_${it.id}" }) { genre ->
-                    val artUrl = genre.artwork?.url(serverUrl, maxWidth = 200)
-                    GenreTile(
-                        name = genre.name,
-                        id = genre.id,
-                        artworkUrl = artUrl,
-                        focusKeeper = focusKeeper,
-                        onFocused = { focusedId = it },
-                        onClick = { onOpenGenre(genre.name) }
-                    )
-                }
-                item {
-                    Spacer(Modifier.height(140.dp))
-                }
-            }
+                onFocused = { focusedId = it },
+                onOpenGenre = onOpenGenre
+            )
+        }
+    }
+}
+
+private val GenreTileHeight = 128.dp
+
+/** The Genres tab's tile grid. */
+@Composable
+internal fun GenreGrid(
+    genres: List<Genre>,
+    serverUrl: String,
+    focusKeeper: com.hans.aura.ui.common.FocusKeeper,
+    modifier: Modifier = Modifier,
+    onFocused: (String) -> Unit,
+    onOpenGenre: (String) -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        state = rememberLazyGridState(),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = 32.dp,
+            vertical = AuraMotion.artworkFocusInset(GenreTileHeight)
+        ),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(genres, key = { "genre_${it.id}" }) { genre ->
+            val artUrl = genre.artwork?.url(serverUrl, maxWidth = 200)
+            GenreTile(
+                name = genre.name,
+                id = genre.id,
+                artworkUrl = artUrl,
+                focusKeeper = focusKeeper,
+                onFocused = onFocused,
+                onClick = { onOpenGenre(genre.name) }
+            )
+        }
+        item {
+            Spacer(Modifier.height(140.dp))
         }
     }
 }
@@ -342,7 +366,7 @@ private fun GenreTile(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
+        targetValue = if (focused) AuraMotion.artworkFocusedScale else 1f,
         animationSpec = AuraMotion.scheme.fastSpatialSpec(),
         label = "genreScale"
     )
@@ -350,12 +374,8 @@ private fun GenreTile(
     val shape = AuraShapes.cardHero
     Box(
         Modifier
-            .height(128.dp)
+            .height(GenreTileHeight)
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .focusRequester(focusKeeper.requesterFor(id))
             // onFocusChanged BEFORE clickable, or the flag never flips.
             .onFocusChanged {
@@ -363,6 +383,11 @@ private fun GenreTile(
                 if (it.isFocused) onFocused(id)
             }
             .clickable { onClick() }
+            // Scale inside the focus target so bring-into-view sees stable bounds.
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(
                 Brush.linearGradient(

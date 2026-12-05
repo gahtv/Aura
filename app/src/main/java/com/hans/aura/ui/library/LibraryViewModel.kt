@@ -84,7 +84,7 @@ data class LibraryUiState(
     val letter: String? = null,
     val atmosAlbumIds: Set<String> = emptySet(),
     val cacheKey: String = "",
-    /** Bumped when an A-Z jump lands on the TOP of a new list (not on BACK). */
+    /** Bumped when a sort or A-Z jump starts a new viewport (not on BACK). */
     val jumpTick: Int = 0
 ) {
     val atmosCapable: Boolean get() = kind == "Albums" || kind == "Tracks"
@@ -179,7 +179,7 @@ class LibraryViewModel(
         } else {
             _state.update { it.copy(letter = null) }
         }
-        reload()
+        reload(resetViewport = true)
     }
 
     fun toggleAtmos() {
@@ -194,7 +194,7 @@ class LibraryViewModel(
 
     /**
      * A-Z jump. The paged query for a letter pins SortName+Ascending, so the
-     * sort is pinned too; jumpTick asks the screen to scroll to the top.
+     * sort is pinned too; jumpTick resets the viewport.
      */
     fun selectLetter(letter: String) {
         Log.d("AURA_AZ", "letter=$letter kind=$kind")
@@ -218,7 +218,7 @@ class LibraryViewModel(
 
     // ---- loading -----------------------------------------------------------
 
-    private fun reload() {
+    private fun reload(resetViewport: Boolean = false) {
         val generation = ++loadGeneration
         playlistRevisionSeen = currentPlaylistRevision()
         loadJob?.cancel()
@@ -233,7 +233,8 @@ class LibraryViewModel(
                 loading = false,
                 error = null,
                 atmosEffective = effective,
-                cacheKey = key
+                cacheKey = key,
+                jumpTick = if (resetViewport) it.jumpTick + 1 else it.jumpTick
             )
         }
         scanAtmos(generation)

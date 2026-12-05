@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -57,13 +58,20 @@ internal fun artworkRequest(url: String?, placeholderKey: String? = url): ImageR
 }
 
 @Composable
-internal fun DestinationFocusGate(active: Boolean, content: @Composable () -> Unit) {
+internal fun DestinationFocusGate(
+    active: Boolean,
+    restoreFocus: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val focusPolicy = when {
+        !active -> Modifier.focusProperties { onEnter = { cancelFocusChange() } }
+        restoreFocus -> Modifier.focusRestorer()
+        else -> Modifier
+    }
     Box(
         Modifier.fillMaxSize()
             .onPreviewKeyEvent { !active }
-            .focusProperties {
-                onEnter = { if (!active) cancelFocusChange() }
-            }
+            .then(focusPolicy)
             .focusGroup()
     ) { content() }
 }

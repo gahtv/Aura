@@ -41,7 +41,7 @@ import com.hans.aura.ui.theme.TextSecondary
 
 /**
  * Now Playing chrome above the fold: Back on the left, Atmos badge centred,
- * then Queue / Add to playlist / Save queue / Lyrics(Track) on the right.
+ * then Queue / Add to playlist / Lyrics(Track) on the right.
  *
  * [visible] is driven by the lyrics auto-hide. [lyricsMode] switches the
  * last button's label and insets the row itself (the lyrics branch has no
@@ -52,7 +52,6 @@ internal fun NowPlayingTopRow(
     visible: Boolean,
     lyricsMode: Boolean,
     item: Track?,
-    queue: List<Track>,
     onBack: () -> Unit,
     onOpenQueue: () -> Unit,
     onFindLyrics: (() -> Unit)?,
@@ -86,12 +85,6 @@ internal fun NowPlayingTopRow(
             label = "Add to playlist",
             enabled = item != null,
             onClick = { item?.let { ContextMenuHost.openPicker(listOf(it)) } }
-        )
-        Spacer(Modifier.width(AuraSpacing.sm))
-        NpControlButton(
-            label = "Save queue as playlist",
-            enabled = queue.isNotEmpty(),
-            onClick = { ContextMenuHost.openPicker(queue) }
         )
         Spacer(Modifier.width(AuraSpacing.sm))
         if (onFindLyrics != null) {

@@ -520,6 +520,15 @@ picking any other sort or filter clears the letter first.
   explicit `onPreviewKeyEvent` mapping.
 - `.onFocusChanged {}` must precede `.clickable {}` / `.focusable()` in the modifier chain,
   or the focus flag never flips and focused styling never renders.
+- Focus scale on any grid or shelf tile (`ArtworkCard`, `GenreTile`) uses
+  `AuraMotion.artworkFocusedScale` and goes in a `graphicsLayer` **after** `.clickable {}`, so
+  the focus target keeps its layout bounds. Scaling the focus target itself makes
+  bring-into-view chase the growing edge and the whole grid bounces a few pixels on every
+  sideways D-pad move.
+- A lazy grid or row of scaling tiles reserves the growth in `contentPadding`, never in
+  `Modifier.padding`: `AuraMotion.artworkFocusInset(tileSize)` on the axis the list scrolls
+  (vertical for grids), so the focused tile at an edge is not clipped. The Genres grid uses
+  32 dp horizontal plus `artworkFocusInset(128.dp)` vertical, the same as the artwork grids.
 - A control nested inside a focusable card/row is unreachable by D-pad (focus search does not
   descend into a clickable parent). Make such a control an indicator and put the action in
   the context menu or in a real button row.

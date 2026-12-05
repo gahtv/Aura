@@ -228,6 +228,13 @@ interface JellyfinApi {
         @retrofit2.http.Path("lyricId") lyricId: String
     ): LyricsResponse
 
+    @POST("Audio/{itemId}/Lyrics")
+    suspend fun uploadLyrics(
+        @retrofit2.http.Path("itemId") itemId: String,
+        @Query("fileName") fileName: String,
+        @Body lyrics: okhttp3.RequestBody
+    ): LyricsResponse
+
     // ---- Playback reporting ----
 
     @POST("Sessions/Playing")

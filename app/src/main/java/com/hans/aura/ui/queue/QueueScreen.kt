@@ -72,6 +72,7 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
 
     val empty = queue.isEmpty()
     val contentFocus = remember { FocusRequester() }
+    val saveFocus = remember { FocusRequester() }
     val focusKeeper = remember { FocusKeeper() }
     InitialFocusOnPush(
         initialFocus, contentFocus,
@@ -137,6 +138,14 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
             // on when you decide how much longer the music should run, and Now
             // Playing stays transport-only.
             SleepChip(player)
+            if (!empty) {
+                Spacer(Modifier.width(AuraSpacing.xs))
+                HeaderActionButton(
+                    label = "Save queue as playlist",
+                    modifier = Modifier.focusRequester(saveFocus),
+                    onClick = { ContextMenuHost.openPicker(queue, saveFocus) }
+                )
+            }
             Spacer(Modifier.width(AuraSpacing.sm))
             HeaderActionButton(
                 label = "Back",

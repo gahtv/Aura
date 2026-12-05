@@ -75,7 +75,9 @@ class JellyfinSource(
             val synced = lines.any { it.isSynced }
             val id = "lrclib:${candidate.id}"
             webLyricMatches[id] = WebLyricMatch(candidate.lrc, if (synced) "lyrics.lrc" else "lyrics.txt")
-            providerMatch(id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() })
+            providerMatch(
+                id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() }, candidate.title
+            )
         })
     }
 
@@ -84,11 +86,12 @@ class JellyfinSource(
         providerName: String,
         lines: List<LyricLine>,
         album: String? = null,
-        durationMs: Long? = null
+        durationMs: Long? = null,
+        title: String? = null
     ): ProviderLyricMatch? {
         val preview = lines.asSequence().map { it.text }.filter { it.isNotBlank() }.take(4).toList()
         return if (preview.isEmpty()) null
-        else ProviderLyricMatch(id, providerName, lines.any { it.isSynced }, preview, album, durationMs)
+        else ProviderLyricMatch(id, providerName, lines.any { it.isSynced }, preview, album, durationMs, title)
     }
 
     override suspend fun saveProviderLyrics(itemId: String, matchId: String): ProviderLyricsResult<Unit> =

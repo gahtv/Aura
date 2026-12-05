@@ -63,8 +63,8 @@ class LrclibTest {
         val candidates = Lrclib.parseCandidates(
             """
             [
-              {"id":1,"albumName":"Live","duration":300,"plainLyrics":"Plain line"},
-              {"id":2,"albumName":"Hits","duration":180,"syncedLyrics":"[00:01.00]Close"},
+              {"id":1,"trackName":"Song (Live)","albumName":"Live","duration":300,"plainLyrics":"Plain line"},
+              {"id":2,"trackName":"Song","albumName":"Hits","duration":180,"syncedLyrics":"[00:01.00]Close"},
               {"id":3,"instrumental":true},
               {"id":4,"albumName":"Copy","duration":180,"syncedLyrics":"[00:01.00]Close"},
               {"id":5,"albumName":"Remaster","duration":240,"syncedLyrics":"[00:02.00]Far"},
@@ -75,9 +75,9 @@ class LrclibTest {
         )
         assertEquals(
             listOf(
-                Lrclib.Candidate(2, "Hits", 180.0, "[00:01.00]Close"),
-                Lrclib.Candidate(5, "Remaster", 240.0, "[00:02.00]Far"),
-                Lrclib.Candidate(1, "Live", 300.0, "Plain line")
+                Lrclib.Candidate(2, "Song", "Hits", 180.0, "[00:01.00]Close"),
+                Lrclib.Candidate(5, null, "Remaster", 240.0, "[00:02.00]Far"),
+                Lrclib.Candidate(1, "Song (Live)", "Live", 300.0, "Plain line")
             ),
             candidates
         )

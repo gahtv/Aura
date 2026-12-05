@@ -9,7 +9,8 @@ data class ProviderLyricMatch(
     val isSynced: Boolean,
     val preview: List<String>,
     val album: String? = null,
-    val durationMs: Long? = null
+    val durationMs: Long? = null,
+    val title: String? = null
 )
 
 sealed interface ProviderLyricsResult<out T> {

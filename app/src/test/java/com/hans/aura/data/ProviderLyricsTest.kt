@@ -194,14 +194,14 @@ class ProviderLyricsTest {
         val fallback = JellyfinSource(client, MediaRepository(client, { client.auth.session }),
             searchWebLyrics = {
                 searched = it
-                listOf(Lrclib.Candidate(7, "Hits", 180.0, "[00:01.23]Web line"))
+                listOf(Lrclib.Candidate(7, "Song", "Hits", 180.0, "[00:01.23]Web line"))
             })
         reply(200, "[]")
         reply(200, """{"Id":"song","Name":"Song","Type":"Audio"}""")
 
         assertEquals(
             ProviderLyricsResult.Success(
-                listOf(ProviderLyricMatch("lrclib:7", "LRCLIB", true, listOf("Web line"), "Hits", 180_000L))
+                listOf(ProviderLyricMatch("lrclib:7", "LRCLIB", true, listOf("Web line"), "Hits", 180_000L, "Song"))
             ),
             fallback.searchProviderLyrics("song")
         )

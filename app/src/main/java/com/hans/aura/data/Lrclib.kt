@@ -95,7 +95,7 @@ object Lrclib {
     }
 
     /** One recording the user can pick in Find lyrics; [lrc] is the text uploaded to the server. */
-    data class Candidate(val id: Long, val album: String?, val durationSec: Double?, val lrc: String)
+    data class Candidate(val id: Long, val title: String?, val album: String?, val durationSec: Double?, val lrc: String)
 
     /** Every LRCLIB recording of [item] with lyrics, best match first. Empty on any failure. */
     suspend fun search(item: MediaTrack): List<Candidate> = withContext(Dispatchers.IO) {
@@ -117,7 +117,7 @@ object Lrclib {
             .sortedBy { rank(it, targetSec) }
             .mapNotNull { t ->
                 val lrc = t.syncedLyrics?.takeIf { it.isNotBlank() } ?: t.plainLyrics?.takeIf { it.isNotBlank() }
-                lrc?.let { Candidate(t.id, t.albumName, t.duration, it) }
+                lrc?.let { Candidate(t.id, t.trackName, t.albumName, t.duration, it) }
             }
             .distinctBy { it.lrc }
 

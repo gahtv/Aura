@@ -108,7 +108,7 @@ internal fun ProviderLyricsDialog(
             )
 
             if (preview != null) {
-                Text(preview.label(), fontSize = AuraTypography.bodySmall, color = TextSecondary)
+                Text(preview.label(track.name), fontSize = AuraTypography.bodySmall, color = TextSecondary)
                 Text(
                     preview.preview.joinToString("\n"),
                     fontSize = AuraTypography.body, color = TextPrimary,
@@ -147,7 +147,7 @@ internal fun ProviderLyricsDialog(
                             )
                         ) {
                             Column {
-                                Text(match.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(match.label(track.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     match.preview.first(), fontSize = AuraTypography.bodySmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -193,10 +193,12 @@ internal fun ProviderLyricsDialog(
     }
 }
 
-private fun ProviderLyricMatch.label(): String =
+/** [title] only when it differs from the playing track, so a near-miss search result is visible. */
+private fun ProviderLyricMatch.label(playingTitle: String): String =
     listOfNotNull(
         providerName,
         if (isSynced) "Synced" else "Plain text",
+        title?.takeUnless { it.equals(playingTitle, ignoreCase = true) },
         album?.takeIf { it.isNotBlank() },
         durationMs?.let(::formatDuration)
     ).joinToString(" · ")

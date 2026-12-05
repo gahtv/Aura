@@ -235,8 +235,8 @@ fun AppRoot() {
                 insetContent = false,
                 selected = RailDestination.forStack(nav.stack),
                 playback = rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl),
-                artworkTransition = this@SharedTransitionLayout.takeIf { nav.shareRailArtwork },
-                artworkCorners = artworkCorners,
+                artworkTransition = this@SharedTransitionLayout,
+                shareRailArtwork = nav.shareRailArtwork,
                 nowPlayingFocusTick = nav.railFocusTick,
                 onSelect = { destination ->
                     when (destination) {
@@ -274,10 +274,10 @@ fun AppRoot() {
                         ) {
                             val screen = entry.screen
                             val active = entry == nav.topEntry
-                            var entryFocusTick by remember { mutableIntStateOf(nav.focusTick) }
+                            var entryFocusTick by remember { mutableIntStateOf(nav.contentFocusTick) }
                             var entryPendingFocus by remember { mutableStateOf(nav.pendingFocus) }
                             if (active) {
-                                entryFocusTick = nav.focusTick
+                                entryFocusTick = nav.contentFocusTick
                                 entryPendingFocus = nav.pendingFocus
                             }
                             val renderDestination: @Composable () -> Unit = {
@@ -298,7 +298,7 @@ fun AppRoot() {
                                                 top = screen,
                                                 focusTick = entryFocusTick,
                                                 pendingFocus = entryPendingFocus,
-                                                nowPlayingFromRail = entry.openedFromRail,
+                                                nowPlayingFromRail = entry.openedFromRail && nav.shareRailArtwork,
                                                 endSession = exitSession,
                                                 onSwitchProfile = onSwitchProfile,
                                                 refreshKey = sessionViewModels.refreshKey,

@@ -95,6 +95,10 @@ internal class NavState(
     var railFocusTick by mutableStateOf(0)
         private set
 
+    private var restoreContentFocus by mutableStateOf(true)
+
+    val contentFocusTick: Int get() = if (restoreContentFocus) focusTick else 0
+
     var shareRailArtwork by mutableStateOf(false)
         private set
 
@@ -136,6 +140,8 @@ internal class NavState(
         if (backing.size > 1) {
             val popped = backing.removeAt(backing.lastIndex) as StackEntry
             shareRailArtwork = popped.openedFromRail
+            // A re-created destination must not replay the previous content handoff.
+            restoreContentFocus = !popped.openedFromRail
             if (popped.openedFromRail) railFocusTick++ else focusTick++
             pendingFocus = false
         }
@@ -188,7 +194,10 @@ internal class NavState(
     fun jumpTo(screen: Screen, bumpFocus: Boolean = false) {
         pendingFocus = true
         if (screen == Screen.Home) replaceStack(screen) else replaceStack(Screen.Home, screen)
-        if (bumpFocus) focusTick++
+        if (bumpFocus) {
+            restoreContentFocus = true
+            focusTick++
+        }
     }
 
     /** BACK on a root tab other than Home: go Home instead of exiting. */

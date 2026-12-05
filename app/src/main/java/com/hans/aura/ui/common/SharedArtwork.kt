@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.request.ImageRequest
 import com.hans.aura.ui.theme.AuraMotion
+import com.hans.aura.ui.theme.AuraShapes
 
 /** Shared artwork host, absent outside destination navigation. */
 internal val LocalArtworkTransition = compositionLocalOf<SharedTransitionScope?> { null }
@@ -103,6 +104,18 @@ internal fun Modifier.sharedArtistPortrait(artistId: String): Modifier =
 internal fun artistArtworkKey(artistId: String): String = "artist:$artistId"
 
 internal fun railArtworkKey(trackId: String): String = "now-playing-rail:$trackId"
+
+@Composable
+internal fun Modifier.sharedRailThumbnail(trackId: String, visible: Boolean): Modifier {
+    val scope = LocalArtworkTransition.current ?: return clip(AuraShapes.control)
+    return with(scope) {
+        sharedElementWithCallerManagedVisibility(
+            sharedContentState = rememberSharedContentState(railArtworkKey(trackId)),
+            visible = visible,
+            boundsTransform = { _, _ -> AuraMotion.scheme.defaultSpatialSpec() }
+        )
+    }.clip(AuraShapes.card)
+}
 
 @Composable
 internal fun Modifier.sharedArtwork(key: String, visibility: AnimatedVisibilityScope?): Modifier {

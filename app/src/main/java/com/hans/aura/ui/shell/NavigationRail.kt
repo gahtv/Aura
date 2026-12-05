@@ -1,11 +1,8 @@
 package com.hans.aura.ui.shell
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -62,14 +59,10 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.hans.aura.R
-import com.hans.aura.ui.common.ArtworkCorners
-import com.hans.aura.ui.common.LocalArtworkCorners
 import com.hans.aura.ui.common.LocalArtworkTransition
-import com.hans.aura.ui.common.LocalArtworkVisibility
 import com.hans.aura.ui.common.artworkRequest
-import com.hans.aura.ui.common.railArtworkKey
 import com.hans.aura.ui.common.requestFocusOnFrame
-import com.hans.aura.ui.common.sharedArtwork
+import com.hans.aura.ui.common.sharedRailThumbnail
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.Screen
@@ -143,15 +136,24 @@ internal fun NavigationRailLayout(
     onSelect: (RailDestination) -> Unit,
     insetContent: Boolean = true,
     artworkTransition: SharedTransitionScope? = null,
-    artworkCorners: MutableMap<String, ArtworkCorners>? = null,
+    shareRailArtwork: Boolean = false,
     nowPlayingFocusTick: Int = 0,
     content: @Composable () -> Unit
 ) {
     val contentFocus = remember { FocusRequester() }
     val nowPlayingFocus = remember { FocusRequester() }
-    LaunchedEffect(nowPlayingFocusTick) {
-        if (nowPlayingFocusTick > 0 && showRail) nowPlayingFocus.requestFocusOnFrame()
+    var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
+    LaunchedEffect(nowPlayingFocusTick, showRail) {
+        if (showRail && nowPlayingFocusTick != restoredFocusTick) {
+            nowPlayingFocus.requestFocusOnFrame()
+            restoredFocusTick = nowPlayingFocusTick
+        }
     }
+    val railAlpha by animateFloatAsState(
+        if (showRail) 1f else 0f,
+        AuraMotion.scheme.fastEffectsSpec(),
+        label = "Rail visibility"
+    )
     Box(Modifier.fillMaxSize()) {
         // Reserve only the icon column. Expansion overlays the page so it
         // doesn't remeasure the lists or move the focused content under the cursor.
@@ -164,18 +166,16 @@ internal fun NavigationRailLayout(
                 .focusGroup()
         ) { content() }
 
-        AnimatedVisibility(
-            visible = showRail,
-            enter = fadeIn(AuraMotion.scheme.fastEffectsSpec()),
-            exit = fadeOut(AuraMotion.scheme.fastEffectsSpec())
+        // The thumbnail must remain measured after the rail chrome has faded:
+        // the fullscreen cover uses it as the other endpoint of the glide.
+        Box(
+            Modifier.graphicsLayer { alpha = railAlpha }
+                .then(if (showRail) Modifier else Modifier.clearAndSetSemantics {})
         ) {
-            CompositionLocalProvider(
-                LocalArtworkTransition provides artworkTransition,
-                LocalArtworkVisibility provides this,
-                LocalArtworkCorners provides artworkCorners
-            ) {
+            CompositionLocalProvider(LocalArtworkTransition provides artworkTransition) {
                 NavigationRail(
                     active = showRail,
+                    thumbnailVisible = showRail || !shareRailArtwork,
                     selected = selected,
                     playback = playback,
                     nowPlayingFocus = nowPlayingFocus,
@@ -190,6 +190,7 @@ internal fun NavigationRailLayout(
 @Composable
 private fun NavigationRail(
     active: Boolean,
+    thumbnailVisible: Boolean,
     selected: RailDestination,
     playback: RailPlayback?,
     nowPlayingFocus: FocusRequester,
@@ -266,6 +267,7 @@ private fun NavigationRail(
             RailDestination.mainEntries.forEach { destination ->
                 RailItem(
                     destination = destination,
+                    active = active,
                     selected = selected == destination,
                     labelAlpha = labelAlpha,
                     modifier = Modifier
@@ -281,6 +283,8 @@ private fun NavigationRail(
         )
         RailItem(
             destination = RailDestination.NowPlaying,
+            active = active,
+            thumbnailVisible = thumbnailVisible,
             selected = selected == RailDestination.NowPlaying,
             labelAlpha = labelAlpha,
             modifier = Modifier
@@ -296,10 +300,12 @@ private fun NavigationRail(
 @Composable
 private fun RailItem(
     destination: RailDestination,
+    active: Boolean,
     selected: Boolean,
     labelAlpha: Float,
     modifier: Modifier = Modifier,
     playback: RailPlayback? = null,
+    thumbnailVisible: Boolean = true,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -326,8 +332,11 @@ private fun RailItem(
             .background(fill)
             .then(outline)
             .onFocusChanged { focused = it.isFocused }
-            .semantics { contentDescription = description }
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+            .then(
+                if (active) Modifier.semantics { contentDescription = description }
+                    .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                else Modifier
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -344,11 +353,7 @@ private fun RailItem(
                         model = artworkRequest(playback.artworkUrl),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().then(
-                            if (LocalArtworkTransition.current != null) {
-                                Modifier.sharedArtwork(railArtworkKey(playback.trackId), AuraShapes.cardRadius)
-                            } else Modifier.clip(AuraShapes.control)
-                        )
+                        modifier = Modifier.fillMaxSize().sharedRailThumbnail(playback.trackId, visible = thumbnailVisible)
                     )
                     Box(
                         Modifier.align(Alignment.BottomEnd).size(18.dp)

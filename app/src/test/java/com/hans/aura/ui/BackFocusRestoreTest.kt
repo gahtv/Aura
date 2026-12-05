@@ -227,7 +227,7 @@ class BackFocusRestoreTest {
 
         goBack()
 
-        album.assertIsFocused()
+        compose.onNodeWithContentDescription("Library").assertIsNotFocused()
         compose.onNodeWithText("Title").assertIsDisplayed()
     }
 

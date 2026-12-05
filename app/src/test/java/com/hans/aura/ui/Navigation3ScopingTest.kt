@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -420,11 +421,11 @@ class Navigation3ScopingTest {
     }
 
     /**
-     * BACK on a single-entry root tab goes Home, and Home -> Library -> Home
+     * BACK on a single-entry root tab focuses the rail, and Home -> Library -> Home
      * keeps the HomeViewModel (no shelf reload after the first load).
      */
     @Test
-    fun backOnRootTabGoesHomeAndRailSwitchesRetainTheHomeViewModel() {
+    fun backOnRootTabFocusesRailAndRailSwitchesRetainTheHomeViewModel() {
         setUpTestEnv()
         app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val counts = installFakeSource()
@@ -432,7 +433,8 @@ class Navigation3ScopingTest {
 
         railTo("Settings", "Signed in as")
         goBack()
-        waitForText("Album album-a")
+        compose.onNodeWithContentDescription("Settings").assertIsFocused()
+        railTo("Home", "Album album-a")
 
         val shelvesBefore = counts.homeShelfLoads.get()
         railTo("Library", "Album album-a")

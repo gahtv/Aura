@@ -126,9 +126,12 @@ internal fun NavigationRailLayout(
     playback: RailPlayback?,
     onSelect: (RailDestination) -> Unit,
     insetContent: Boolean = true,
+    backFocusesRail: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val contentFocus = remember { FocusRequester() }
+    val selectedFocus = remember { FocusRequester() }
+    BackHandler(enabled = showRail && backFocusesRail) { selectedFocus.requestFocus() }
     Box(Modifier.fillMaxSize()) {
         // Reserve only the icon column. Expansion overlays the page so it
         // doesn't remeasure the lists or move the focused content under the cursor.
@@ -146,6 +149,7 @@ internal fun NavigationRailLayout(
                 selected = selected,
                 playback = playback,
                 onSelect = onSelect,
+                selectedFocus = selectedFocus,
                 onReturnToContent = { contentFocus.requestFocus() }
             )
         }
@@ -157,10 +161,10 @@ private fun NavigationRail(
     selected: RailDestination,
     playback: RailPlayback?,
     onSelect: (RailDestination) -> Unit,
+    selectedFocus: FocusRequester,
     onReturnToContent: () -> Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val expansion by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,

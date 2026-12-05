@@ -57,4 +57,29 @@ class LrclibTest {
             Lrclib.parseResponse("""{"instrumental":true}""")
         })
     }
+
+    @Test
+    fun `find lyrics candidates rank the playing recording first and drop unusable copies`() {
+        val candidates = Lrclib.parseCandidates(
+            """
+            [
+              {"id":1,"albumName":"Live","duration":300,"plainLyrics":"Plain line"},
+              {"id":2,"albumName":"Hits","duration":180,"syncedLyrics":"[00:01.00]Close"},
+              {"id":3,"instrumental":true},
+              {"id":4,"albumName":"Copy","duration":180,"syncedLyrics":"[00:01.00]Close"},
+              {"id":5,"albumName":"Remaster","duration":240,"syncedLyrics":"[00:02.00]Far"},
+              {"id":6,"albumName":"Empty","duration":180}
+            ]
+            """.trimIndent(),
+            targetSec = 180
+        )
+        assertEquals(
+            listOf(
+                Lrclib.Candidate(2, "Hits", 180.0, "[00:01.00]Close"),
+                Lrclib.Candidate(5, "Remaster", 240.0, "[00:02.00]Far"),
+                Lrclib.Candidate(1, "Live", 300.0, "Plain line")
+            ),
+            candidates
+        )
+    }
 }

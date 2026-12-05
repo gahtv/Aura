@@ -1,5 +1,9 @@
 package com.hans.aura.ui.login
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -57,6 +61,27 @@ class LoginKeyboardTest {
             .performKeyInput { pressKey(Key.NumPadEnter) }
         compose.onNodeWithText("Password").assertIsFocused()
         compose.runOnIdle { assertEquals("Numpad Enter must not start the IME", 0, inputSessions) }
+    }
+
+    @Test
+    fun enterFromADpadStartsTheOnScreenKeyboard() {
+        showLogin()
+        compose.onNodeWithText("Username")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
+
+        compose.runOnIdle {
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                compose.activity.dispatchKeyEvent(
+                    KeyEvent(now, now, action, KeyEvent.KEYCODE_ENTER, 0, 0,
+                        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_DPAD)
+                )
+            }
+        }
+
+        compose.onNodeWithText("Username").assertIsFocused()
+        compose.runOnIdle { assertEquals("D-pad Enter must start the IME", 1, inputSessions) }
     }
 
     @Test

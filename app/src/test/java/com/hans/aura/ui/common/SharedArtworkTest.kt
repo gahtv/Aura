@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,12 @@ class SharedArtworkTest {
         assertEquals(7.dp, corners.otherRadius(header, 29.dp))
         corners.endpoints.remove(card)
         assertEquals(29.dp, corners.otherRadius(header, 29.dp))
+    }
+
+    @Test
+    fun cornerSpringCanOvershootAFlatHeroWithoutCreatingANegativeCorner() {
+        assertEquals(RoundedCornerShape(0.dp), artworkCornerShape((-0.01).dp))
+        assertEquals(RoundedCornerShape(8.dp), artworkCornerShape(8.dp))
     }
 
     @Test
@@ -156,6 +163,19 @@ class SharedArtworkTest {
     @Test
     fun artistPortraitDoesNotMatchAnAlbumWithTheSameId() = checkMatch("same", false) {
         Modifier.sharedArtistPortrait("same")
+    }
+
+    @Test
+    fun rectangularArtistPreviewMatchesTheArtistPortrait() = checkMatch("artist:same", true) {
+        Modifier.sharedArtwork(artistArtworkKey("same"), 0.dp)
+    }
+
+    @Test
+    fun railCoverMatchesNowPlayingWithoutCompetingWithAlbumArtwork() {
+        assertNotEquals("same", railArtworkKey("same"))
+        checkMatch("now-playing-rail:same", true) {
+            Modifier.sharedArtwork(railArtworkKey("same"), 12.dp)
+        }
     }
 
     @Test

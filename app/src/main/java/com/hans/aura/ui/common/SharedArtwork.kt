@@ -23,8 +23,10 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import coil.request.ImageRequest
 import com.hans.aura.ui.theme.AuraMotion
+import com.hans.aura.ui.theme.AuraShapes
 
 /** Shared artwork host, absent outside destination navigation. */
 internal val LocalArtworkTransition = compositionLocalOf<SharedTransitionScope?> { null }
@@ -97,12 +99,31 @@ fun Modifier.sharedArtwork(key: String, cornerRadius: Dp): Modifier {
     ) { state ->
         if (state == EnterExitState.Visible) cornerRadius else otherRadius
     }
-    return shared.artworkElement(this, key, visibility).clip(RoundedCornerShape(radius))
+    return shared.artworkElement(this, key, visibility).clip(artworkCornerShape(radius))
 }
+
+internal fun artworkCornerShape(animatedRadius: Dp): RoundedCornerShape =
+    RoundedCornerShape(animatedRadius.coerceAtLeast(0.dp))
 
 @Composable
 internal fun Modifier.sharedArtistPortrait(artistId: String): Modifier =
-    sharedArtwork("artist:$artistId", LocalArtworkVisibility.current).clip(CircleShape)
+    sharedArtwork(artistArtworkKey(artistId), LocalArtworkVisibility.current).clip(CircleShape)
+
+internal fun artistArtworkKey(artistId: String): String = "artist:$artistId"
+
+internal fun railArtworkKey(trackId: String): String = "now-playing-rail:$trackId"
+
+@Composable
+internal fun Modifier.sharedRailThumbnail(trackId: String, visible: Boolean): Modifier {
+    val scope = LocalArtworkTransition.current ?: return clip(AuraShapes.control)
+    return with(scope) {
+        sharedElementWithCallerManagedVisibility(
+            sharedContentState = rememberSharedContentState(railArtworkKey(trackId)),
+            visible = visible,
+            boundsTransform = { _, _ -> AuraMotion.scheme.defaultSpatialSpec() }
+        )
+    }.clip(AuraShapes.card)
+}
 
 @Composable
 internal fun Modifier.sharedArtwork(key: String, visibility: AnimatedVisibilityScope?): Modifier {

@@ -228,22 +228,25 @@ fun AppRoot() {
         val showRail = nav.top != Screen.NowPlaying
         fun destinationInset(screen: Screen) =
             if (screen == Screen.NowPlaying) 0.dp else collapsedRailWidth
-        NavigationRailLayout(
-            showRail = showRail,
-            insetContent = false,
-            backFocusesRail = backFocusesRail,
-            selected = RailDestination.forStack(nav.stack),
-            playback = if (showRail) rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl) else null,
-            onSelect = { destination ->
-                when (destination) {
-                    RailDestination.Search -> nav.openSearch()
-                    RailDestination.NowPlaying -> nav.openNowPlaying()
-                    else -> nav.selectTab(destination.screen)
+        SharedTransitionLayout {
+            val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
+            NavigationRailLayout(
+                showRail = showRail,
+                insetContent = false,
+                backFocusesRail = backFocusesRail,
+                selected = RailDestination.forStack(nav.stack),
+                playback = rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl),
+                artworkTransition = this@SharedTransitionLayout,
+                shareRailArtwork = nav.shareRailArtwork,
+                nowPlayingFocusTick = nav.railFocusTick,
+                onSelect = { destination ->
+                    when (destination) {
+                        RailDestination.Search -> nav.openSearch()
+                        RailDestination.NowPlaying -> nav.openNowPlaying(fromRail = true)
+                        else -> nav.selectTab(destination.screen)
+                    }
                 }
-            }
-        ) {
-            SharedTransitionLayout {
-                val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
+            ) {
                 val navTransition = {
                     fadeIn(AuraMotion.scheme.fastEffectsSpec()) togetherWith
                         fadeOut(AuraMotion.scheme.fastEffectsSpec())
@@ -273,10 +276,10 @@ fun AppRoot() {
                             val screen = entry.screen
                             val active = entry == nav.topEntry
                             val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
-                            var entryFocusTick by remember { mutableIntStateOf(nav.focusTick) }
+                            var entryFocusTick by remember { mutableIntStateOf(nav.contentFocusTick) }
                             var entryPendingFocus by remember { mutableStateOf(nav.pendingFocus) }
                             if (active) {
-                                entryFocusTick = nav.focusTick
+                                entryFocusTick = nav.contentFocusTick
                                 entryPendingFocus = nav.pendingFocus
                             }
                             val renderDestination: @Composable () -> Unit = {
@@ -297,6 +300,7 @@ fun AppRoot() {
                                                 top = screen,
                                                 focusTick = entryFocusTick,
                                                 pendingFocus = entryPendingFocus,
+                                                nowPlayingFromRail = entry.openedFromRail && nav.shareRailArtwork,
                                                 endSession = exitSession,
                                                 onSwitchProfile = onSwitchProfile,
                                                 refreshKey = sessionViewModels.refreshKey,
@@ -406,6 +410,7 @@ private fun DestinationHost(
     top: Screen,
     focusTick: Int,
     pendingFocus: Boolean,
+    nowPlayingFromRail: Boolean,
     endSession: (String, Boolean) -> Unit,
     onSwitchProfile: (com.hans.aura.data.Session) -> Unit,
     refreshKey: Int,
@@ -469,7 +474,8 @@ private fun DestinationHost(
             onBack = actions::onBack,
             onOpenQueue = actions::onOpenQueue,
             onOpenAlbum = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist
+            onOpenArtist = actions::onOpenArtist,
+            fromRail = nowPlayingFromRail
         )
 
         Screen.Queue -> QueueScreen(player = player, onBack = actions::onBack, initialFocus = pendingFocus)

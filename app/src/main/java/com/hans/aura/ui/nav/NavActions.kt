@@ -27,7 +27,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class StackEntry(
     val id: Long,
-    val screen: Screen
+    val screen: Screen,
+    val openedFromRail: Boolean = false
 ) : NavKey
 
 /**
@@ -91,6 +92,16 @@ internal class NavState(
     var focusTick by mutableStateOf(0)
         private set
 
+    var railFocusTick by mutableStateOf(0)
+        private set
+
+    private var restoreContentFocus by mutableStateOf(true)
+
+    val contentFocusTick: Int get() = if (restoreContentFocus) focusTick else 0
+
+    var shareRailArtwork by mutableStateOf(false)
+        private set
+
     var lastLibraryTab: Screen = Screen.Albums
         private set
 
@@ -107,25 +118,31 @@ internal class NavState(
         pendingFocus = backing.size > 1
     }
 
-    private fun newEntry(screen: Screen) = StackEntry(nextEntryId++, screen)
+    private fun newEntry(screen: Screen, openedFromRail: Boolean = false) =
+        StackEntry(nextEntryId++, screen, openedFromRail)
 
     private fun replaceStack(vararg screens: Screen) {
         require(screens.isNotEmpty())
         Snapshot.withMutableSnapshot {
+            shareRailArtwork = false
             backing.clear()
             screens.forEach { backing.add(newEntry(it)) }
         }
     }
 
     fun push(screen: Screen) {
+        shareRailArtwork = false
         pendingFocus = true
         backing.add(newEntry(screen))
     }
 
     fun pop() {
         if (backing.size > 1) {
-            backing.removeAt(backing.lastIndex)
-            focusTick++
+            val popped = backing.removeAt(backing.lastIndex) as StackEntry
+            shareRailArtwork = popped.openedFromRail
+            // A re-created destination must not replay the previous content handoff.
+            restoreContentFocus = !popped.openedFromRail
+            if (popped.openedFromRail) railFocusTick++ else focusTick++
             pendingFocus = false
         }
     }
@@ -161,10 +178,11 @@ internal class NavState(
         }
     }
 
-    fun openNowPlaying() {
+    fun openNowPlaying(fromRail: Boolean = false) {
         if (top != Screen.NowPlaying) {
             pendingFocus = true
-            backing.add(newEntry(Screen.NowPlaying))
+            shareRailArtwork = fromRail
+            backing.add(newEntry(Screen.NowPlaying, openedFromRail = fromRail))
         }
     }
 
@@ -176,7 +194,10 @@ internal class NavState(
     fun jumpTo(screen: Screen, bumpFocus: Boolean = false) {
         pendingFocus = true
         if (screen == Screen.Home) replaceStack(screen) else replaceStack(Screen.Home, screen)
-        if (bumpFocus) focusTick++
+        if (bumpFocus) {
+            restoreContentFocus = true
+            focusTick++
+        }
     }
 
     /** BACK on a root tab other than Home: go Home instead of exiting. */

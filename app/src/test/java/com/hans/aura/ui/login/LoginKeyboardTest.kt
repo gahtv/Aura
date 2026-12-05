@@ -4,14 +4,18 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -33,6 +37,7 @@ class LoginKeyboardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var inputSessions = 0
+    private lateinit var composeView: View
 
     @Test
     fun focusAndPhysicalTypingDoNotStartTheOnScreenKeyboard() {
@@ -111,9 +116,36 @@ class LoginKeyboardTest {
         compose.runOnIdle { assertEquals("Tap must start the IME", 1, inputSessions) }
     }
 
+    @Test
+    fun imeNextKeepsTheKeyboardOpenUntilItIsDismissed() {
+        showLogin()
+        val username = compose.onNodeWithText("Username")
+        username.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        username.performKeyInput { pressKey(Key.DirectionCenter) }
+        setImeVisibility(visible = true)
+        val sessionsBeforeNext = compose.runOnIdle { inputSessions }
+
+        username.performImeAction()
+        compose.onNodeWithText("Password").assertIsFocused()
+        compose.runOnIdle { assertEquals("IME Next must start input on Password", sessionsBeforeNext + 1, inputSessions) }
+
+        setImeVisibility(visible = false)
+        username.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.runOnIdle { assertEquals("Focus must not reopen a dismissed IME", sessionsBeforeNext + 1, inputSessions) }
+    }
+
+    private fun setImeVisibility(visible: Boolean) {
+        compose.runOnIdle {
+            composeView.dispatchApplyWindowInsets(
+                WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), visible).build()
+            )
+        }
+    }
+
     private fun showLogin() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         compose.setContent {
+            composeView = LocalView.current
             InterceptPlatformTextInput(interceptor = { _, _ ->
                 inputSessions++
                 awaitCancellation()

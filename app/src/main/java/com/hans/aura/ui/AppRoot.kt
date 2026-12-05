@@ -272,6 +272,7 @@ fun AppRoot() {
                         ) {
                             val screen = entry.screen
                             val active = entry == nav.topEntry
+                            val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
                             var entryFocusTick by remember { mutableIntStateOf(nav.focusTick) }
                             var entryPendingFocus by remember { mutableStateOf(nav.pendingFocus) }
                             if (active) {
@@ -288,7 +289,7 @@ fun AppRoot() {
                                     LocalArtworkCorners provides artworkCorners
                                 ) {
                                     Box(Modifier.fillMaxSize().padding(start = destinationInset(screen))) {
-                                        DestinationFocusGate(active) {
+                                        DestinationFocusGate(active, restoreFocus = isTabRoot && screen != Screen.Home) {
                                             DestinationHost(
                                                 app = app,
                                                 player = player,
@@ -305,7 +306,7 @@ fun AppRoot() {
                                     }
                                 }
                             }
-                            if (NavSpec.isSessionScopedTabRoot(screen)) {
+                            if (isTabRoot) {
                                 tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
                                     CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
                                         renderDestination()

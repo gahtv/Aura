@@ -246,6 +246,54 @@ class BackFocusRestoreTest {
     }
 
     @Test
+    fun backFromLibraryFocusesSelectedRailItemWithoutLeavingLibrary() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Library", "Title")
+        waitForText("Album a01")
+        val album = compose.onNodeWithText("Album a01")
+        album.requestFocus()
+        album.assertIsFocused()
+
+        goBack()
+
+        compose.onNodeWithContentDescription("Library").assertIsFocused()
+        compose.onNodeWithText("Title").assertIsDisplayed()
+
+        goBack()
+
+        album.assertIsFocused()
+        compose.onNodeWithText("Title").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromRailRestoresFocusToPlaylistsTab() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Library", "Title")
+        val playlists = compose.onNodeWithText("Playlists")
+        playlists.performClick()
+        waitForText("Nothing here")
+        playlists.requestFocus()
+        playlists.assertIsFocused()
+
+        goBack()
+
+        compose.onNodeWithContentDescription("Library").assertIsFocused()
+
+        goBack()
+
+        playlists.assertIsFocused()
+        compose.onNodeWithText("Nothing here").assertIsDisplayed()
+    }
+
+    @Test
     fun backFromOpenedAlbumRestoresFocusToSameCardWithGridStillScrolled() {
         setUpTestEnv()
         app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))

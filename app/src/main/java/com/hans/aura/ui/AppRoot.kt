@@ -175,9 +175,9 @@ fun AppRoot() {
         )
     }
 
-    // NavDisplay handles BACK whenever entries.size > 1 (pop). On a single-entry
-    // root tab other than Home, BACK returns to Home instead of exiting the app.
-    BackHandler(enabled = nav.entries.size == 1 && nav.top != Screen.Home, onBack = nav::resetToHome)
+    val isNonHomeRoot = nav.entries.size == 1 && nav.top != Screen.Home
+    val backFocusesRail = isNonHomeRoot && NavSpec.isSessionScopedTabRoot(nav.top)
+    BackHandler(enabled = isNonHomeRoot && !backFocusesRail, onBack = nav::resetToHome)
 
     // First playback of a session auto-opens Now Playing; BACK returns to
     // whatever screen started it. Later track changes don't re-push.
@@ -231,6 +231,7 @@ fun AppRoot() {
         NavigationRailLayout(
             showRail = showRail,
             insetContent = false,
+            backFocusesRail = backFocusesRail,
             selected = RailDestination.forStack(nav.stack),
             playback = if (showRail) rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl) else null,
             onSelect = { destination ->
@@ -271,6 +272,7 @@ fun AppRoot() {
                         ) {
                             val screen = entry.screen
                             val active = entry == nav.topEntry
+                            val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
                             var entryFocusTick by remember { mutableIntStateOf(nav.focusTick) }
                             var entryPendingFocus by remember { mutableStateOf(nav.pendingFocus) }
                             if (active) {
@@ -287,7 +289,7 @@ fun AppRoot() {
                                     LocalArtworkCorners provides artworkCorners
                                 ) {
                                     Box(Modifier.fillMaxSize().padding(start = destinationInset(screen))) {
-                                        DestinationFocusGate(active) {
+                                        DestinationFocusGate(active, restoreFocus = isTabRoot && screen != Screen.Home) {
                                             DestinationHost(
                                                 app = app,
                                                 player = player,
@@ -304,7 +306,7 @@ fun AppRoot() {
                                     }
                                 }
                             }
-                            if (NavSpec.isSessionScopedTabRoot(screen)) {
+                            if (isTabRoot) {
                                 tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
                                     CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
                                         renderDestination()

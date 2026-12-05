@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.hans.aura.ui.login
 
+import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent.FLAG_SOFT_KEYBOARD
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -38,6 +40,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -433,8 +436,7 @@ private fun LoginTextField(
             .focusRequester(focusRequester)
             .onFocusChanged { if (!it.isFocused) keyboardActivated = false }
             .onPreviewKeyEvent { event ->
-                if (event.key != Key.DirectionCenter) return@onPreviewKeyEvent false
-                if (event.nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD != 0) return@onPreviewKeyEvent false
+                if (!event.isLoginActivationKey()) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyUp) activateKeyboard()
                 true
             }
@@ -449,4 +451,19 @@ private fun LoginTextField(
         keyboardOptions = KeyboardOptions(imeAction = imeAction, showKeyboardOnFocus = keyboardActivated),
         onKeyboardAction = onKeyboardAction
     )
+}
+
+private fun KeyEvent.isLoginActivationKey(): Boolean {
+    if (nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD != 0) return false
+    return when (key) {
+        Key.DirectionCenter -> true
+        Key.Enter, Key.NumPadEnter -> {
+            val event = nativeKeyEvent
+            val isAlphabeticKeyboard = event.device?.let {
+                it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            } ?: (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD)
+            event.isFromSource(InputDevice.SOURCE_DPAD) || !isAlphabeticKeyboard
+        }
+        else -> false
+    }
 }

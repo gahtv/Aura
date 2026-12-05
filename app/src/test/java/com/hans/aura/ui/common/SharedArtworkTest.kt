@@ -159,6 +159,19 @@ class SharedArtworkTest {
     }
 
     @Test
+    fun rectangularArtistPreviewMatchesTheArtistPortrait() = checkMatch("artist:same", true) {
+        Modifier.sharedArtwork(artistArtworkKey("same"), 0.dp)
+    }
+
+    @Test
+    fun railCoverMatchesNowPlayingWithoutCompetingWithAlbumArtwork() {
+        assertNotEquals("same", railArtworkKey("same"))
+        checkMatch("now-playing-rail:same", true) {
+            Modifier.sharedArtwork(railArtworkKey("same"), 12.dp)
+        }
+    }
+
+    @Test
     fun artworkCanShareUsingTheFaceVisibilityInsteadOfDestinationVisibility() =
         checkMatch("lyrics:cover", true, provideDestinationVisibility = false) {
             Modifier.sharedArtwork("lyrics:cover", this)

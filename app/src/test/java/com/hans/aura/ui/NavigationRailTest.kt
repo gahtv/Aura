@@ -34,6 +34,8 @@ import androidx.tv.material3.Text
 import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.InitialFocusOnPush
+import com.hans.aura.ui.nav.NavState
+import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.shell.RailDestination
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Assert.assertEquals
@@ -113,6 +115,32 @@ class NavigationRailTest {
         assertEquals(collapsedWidth, home.width())
         compose.runOnIdle { ready = true }
         compose.onNodeWithText("Loaded card").assertIsFocused()
+    }
+
+    @Test
+    fun returningFromRailNowPlayingRestoresItsFocus() {
+        val nav = NavState()
+        compose.setContent {
+            AuraTheme {
+                NavigationRailLayout(
+                    showRail = nav.top != Screen.NowPlaying,
+                    selected = RailDestination.forStack(nav.stack),
+                    playback = null,
+                    onSelect = { nav.openNowPlaying(fromRail = true) },
+                    nowPlayingFocusTick = nav.railFocusTick
+                ) { }
+            }
+        }
+        val nowPlaying = compose.onNodeWithContentDescription("Now Playing")
+        nowPlaying.performSemanticsAction(SemanticsActions.RequestFocus)
+        nowPlaying.performKeyInput { pressKey(Key.DirectionCenter) }
+        nowPlaying.assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(nav.topEntry.openedFromRail)
+            nav.pop()
+            assertEquals(0, nav.focusTick)
+        }
+        nowPlaying.assertIsFocused()
     }
 
     @Test

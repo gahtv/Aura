@@ -36,8 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,10 +74,15 @@ import com.hans.aura.model.Track
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.ItemShelf
+import com.hans.aura.ui.common.LocalArtworkSource
 import com.hans.aura.ui.common.RestoreFocusOnBack
+import com.hans.aura.ui.common.artistArtworkKey
+import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.common.rememberAtmosAlbumIds
 import com.hans.aura.ui.common.listMotionWindow
+import com.hans.aura.ui.common.sharedArtistPortrait
+import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.nowplaying.AtmosBadge
 import com.hans.aura.ui.player.PlayerConnection
@@ -150,14 +157,13 @@ fun HomeScreen(
             }
         }
     }
-    var previewItem by remember { mutableStateOf<MediaItem?>(null) }
-    val activePreview = previewItem ?: quickAccessItems.firstOrNull() ?: state.recentAlbums?.firstOrNull()
-
     val contentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val focusKeepers = remember { mutableMapOf<String, FocusKeeper>() }
     fun keeperForShelf(key: String) = focusKeepers.getOrPut(key) { FocusKeeper() }
     var focusedCardId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var focusedShelfKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val activePreview = focusedCardId?.removePrefix("qa:")?.let(itemsById::get)
+        ?: quickAccessItems.firstOrNull() ?: state.recentAlbums?.firstOrNull()
     val listState = rememberLazyListState()
     val motionWindow by remember(listState) {
         derivedStateOf { listMotionWindow(listState.layoutInfo) }
@@ -166,6 +172,8 @@ fun HomeScreen(
     // been focused yet). Selecting the home-screen rows collapses it upward
     // and fades it out; highlighting any quick tile brings it right back.
     val heroShown = focusedShelfKey == null || focusedShelfKey == "quickAccess"
+    val artworkSource = LocalArtworkSource.current
+    val heroToken = currentCompositeKeyHashCode
 
     fun trackMenu(track: MediaItem) {
         if (track !is Track) return
@@ -203,8 +211,6 @@ fun HomeScreen(
     fun onItemFocused(id: String, shelf: String) {
         focusedCardId = id
         focusedShelfKey = shelf
-        // Live preview: every highlighted quick tile re-targets the hero.
-        itemsById[id.removePrefix("qa:")]?.let { previewItem = it }
     }
 
     Column(
@@ -251,7 +257,14 @@ fun HomeScreen(
                         atmosAlbumIds = atmosAlbumIds,
                         focusKeeper = focusKeeper,
                         onFocused = { onItemFocused(it, "quickAccess") },
-                        onOpen = { item -> openItem(item, listOf(item), 0) },
+                        onOpen = { item, tileToken ->
+                            artworkSource?.value = if (heroShown && activePreview?.id == item.id) {
+                                heroToken
+                            } else {
+                                tileToken
+                            }
+                            openItem(item, listOf(item), 0)
+                        },
                         onLongPress = { item ->
                             when (item) {
                                 is Artist -> Unit
@@ -394,7 +407,8 @@ fun HomeScreen(
                     HomeLivePreviewHero(
                         item = activePreview,
                         serverUrl = serverUrl,
-                        isAtmos = activePreview.id in atmosAlbumIds || (activePreview as? Track)?.albumId in atmosAlbumIds
+                        isAtmos = activePreview.id in atmosAlbumIds || (activePreview as? Track)?.albumId in atmosAlbumIds,
+                        shareArtwork = artworkSource?.value == heroToken
                     )
                     Spacer(Modifier.height(AuraSpacing.md))
                 }
@@ -454,10 +468,10 @@ internal fun homeShelfReady(
 private fun HomeLivePreviewHero(
     item: MediaItem,
     serverUrl: String,
-    isAtmos: Boolean
+    isAtmos: Boolean,
+    shareArtwork: Boolean
 ) {
     val art = item.artwork
-    val artUrl = art?.url(serverUrl, maxWidth = 720)
     AuraDynamicTheme(art?.url(serverUrl, maxWidth = 240)) {
         val colors = MaterialTheme.colorScheme
         val wash = colors.artworkWash
@@ -476,7 +490,7 @@ private fun HomeLivePreviewHero(
                 .border(AuraSizes.hairline, AuraColors.FocusedFillSubtle, AuraShapes.cardHero)
         ) {
             AnimatedContent(
-                targetState = artUrl,
+                targetState = item,
                 transitionSpec = {
                     fadeIn(AuraMotion.scheme.defaultEffectsSpec()) togetherWith
                         fadeOut(AuraMotion.scheme.defaultEffectsSpec())
@@ -486,13 +500,18 @@ private fun HomeLivePreviewHero(
                     .align(Alignment.CenterEnd)
                     .fillMaxWidth(0.55f)
                     .fillMaxHeight()
-            ) { url ->
+            ) { preview ->
+                val url = preview.artwork?.url(serverUrl, maxWidth = 720)
                 if (url != null) {
+                    val glide = if (shareArtwork && preview == item && preview !is Track) {
+                        val artworkKey = if (preview is Artist) artistArtworkKey(preview.id) else preview.id
+                        Modifier.sharedArtwork(artworkKey, 0.dp)
+                    } else Modifier
                     AsyncImage(
-                        model = url,
+                        model = artworkRequest(url),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().then(glide)
                     )
                 }
             }
@@ -573,7 +592,7 @@ private fun QuickAccessGrid(
     atmosAlbumIds: Set<String>,
     focusKeeper: FocusKeeper,
     onFocused: (String) -> Unit,
-    onOpen: (MediaItem) -> Unit,
+    onOpen: (MediaItem, Long) -> Unit,
     onLongPress: (MediaItem) -> Unit
 ) {
     val rows = items.take(8).chunked(4)
@@ -589,16 +608,18 @@ private fun QuickAccessGrid(
                 horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
             ) {
                 rowItems.forEach { item ->
-                    QuickAccessTile(
-                        item = item,
-                        serverUrl = serverUrl,
-                        isAtmos = item.id in atmosAlbumIds || (item as? Track)?.albumId in atmosAlbumIds,
-                        focusKeeper = focusKeeper,
-                        onFocused = { onFocused("qa:${item.id}") },
-                        onLongPress = { onLongPress(item) },
-                        onClick = { onOpen(item) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    key(item.id) {
+                        QuickAccessTile(
+                            item = item,
+                            serverUrl = serverUrl,
+                            isAtmos = item.id in atmosAlbumIds || (item as? Track)?.albumId in atmosAlbumIds,
+                            focusKeeper = focusKeeper,
+                            onFocused = { onFocused("qa:${item.id}") },
+                            onLongPress = { onLongPress(item) },
+                            onClick = { token -> onOpen(item, token) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 repeat(4 - rowItems.size) {
                     Spacer(Modifier.weight(1f))
@@ -616,7 +637,7 @@ private fun QuickAccessTile(
     focusKeeper: FocusKeeper,
     onFocused: () -> Unit,
     onLongPress: () -> Unit,
-    onClick: () -> Unit,
+    onClick: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -631,7 +652,9 @@ private fun QuickAccessTile(
         label = "quickTileBg"
     )
     val thumbShape = if (item is Artist) CircleShape else RoundedCornerShape(8.dp)
-    val artUrl = item.artwork?.url(serverUrl, maxWidth = 160)
+    val artworkToken = currentCompositeKeyHashCode
+    val shareArtwork = LocalArtworkSource.current?.value == artworkToken
+    val artUrl = item.artwork?.url(serverUrl, maxWidth = 480)
 
     Row(
         modifier = modifier
@@ -656,18 +679,23 @@ private fun QuickAccessTile(
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
             }
-            .clickable { onClick() }
+            .clickable { onClick(artworkToken) }
             .padding(AuraSpacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (artUrl != null) {
+            val artworkModifier = when {
+                !shareArtwork || item is Track -> Modifier.clip(thumbShape)
+                item is Artist -> Modifier.sharedArtistPortrait(item.id)
+                else -> Modifier.sharedArtwork(item.id, 8.dp)
+            }
             AsyncImage(
-                model = artUrl,
+                model = artworkRequest(artUrl),
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(thumbShape)
+                    .then(artworkModifier)
                     .background(SurfaceHigh)
             )
         } else {

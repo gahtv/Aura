@@ -69,6 +69,7 @@ import com.hans.aura.ui.common.MotionArtwork
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.railArtworkKey
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.common.url
@@ -95,13 +96,14 @@ fun NowPlayingScreen(
     onBack: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenAlbum: (Album) -> Unit = {},
-    onOpenArtist: (Artist) -> Unit = {}
+    onOpenArtist: (Artist) -> Unit = {},
+    fromRail: Boolean = false
 ) {
     val session = app.jellyfin.auth.session ?: return
     val item by player.current.collectAsState()
     val artUrl = item?.albumArtwork?.url(session.serverUrl, maxWidth = 480)
     AuraDynamicTheme(artUrl) {
-        NowPlayingContent(app, player, onBack, onOpenQueue, onOpenAlbum, onOpenArtist, item)
+        NowPlayingContent(app, player, onBack, onOpenQueue, onOpenAlbum, onOpenArtist, item, fromRail)
     }
 }
 
@@ -113,7 +115,8 @@ private fun NowPlayingContent(
     onOpenQueue: () -> Unit,
     onOpenAlbum: (Album) -> Unit,
     onOpenArtist: (Artist) -> Unit,
-    item: Track?
+    item: Track?,
+    fromRail: Boolean
 ) {
     val session = app.jellyfin.auth.session ?: return
     val isPlaying by player.isPlaying.collectAsState()
@@ -418,9 +421,14 @@ private fun NowPlayingContent(
                                                     } ?: Modifier
                                                 )
                                                 .then(
-                                                    if (LocalArtworkTransition.current != null && artwork.itemId == currentItem?.albumId) {
-                                                        Modifier.sharedArtwork(artwork.itemId, AuraShapes.cardRadius)
-                                                    } else Modifier.clip(AuraShapes.card)
+                                                    when {
+                                                        LocalArtworkTransition.current == null -> Modifier.clip(AuraShapes.card)
+                                                        fromRail ->
+                                                            Modifier.sharedArtwork(railArtworkKey(currentItem.id), AuraShapes.cardRadius)
+                                                        artwork.itemId == currentItem?.albumId ->
+                                                            Modifier.sharedArtwork(artwork.itemId, AuraShapes.cardRadius)
+                                                        else -> Modifier.clip(AuraShapes.card)
+                                                    }
                                                 )
                                                 .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
                                         )

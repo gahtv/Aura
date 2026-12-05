@@ -228,21 +228,24 @@ fun AppRoot() {
         val showRail = nav.top != Screen.NowPlaying
         fun destinationInset(screen: Screen) =
             if (screen == Screen.NowPlaying) 0.dp else collapsedRailWidth
-        NavigationRailLayout(
-            showRail = showRail,
-            insetContent = false,
-            selected = RailDestination.forStack(nav.stack),
-            playback = if (showRail) rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl) else null,
-            onSelect = { destination ->
-                when (destination) {
-                    RailDestination.Search -> nav.openSearch()
-                    RailDestination.NowPlaying -> nav.openNowPlaying()
-                    else -> nav.selectTab(destination.screen)
+        SharedTransitionLayout {
+            val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
+            NavigationRailLayout(
+                showRail = showRail,
+                insetContent = false,
+                selected = RailDestination.forStack(nav.stack),
+                playback = rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl),
+                artworkTransition = this@SharedTransitionLayout.takeIf { nav.shareRailArtwork },
+                artworkCorners = artworkCorners,
+                nowPlayingFocusTick = nav.railFocusTick,
+                onSelect = { destination ->
+                    when (destination) {
+                        RailDestination.Search -> nav.openSearch()
+                        RailDestination.NowPlaying -> nav.openNowPlaying(fromRail = true)
+                        else -> nav.selectTab(destination.screen)
+                    }
                 }
-            }
-        ) {
-            SharedTransitionLayout {
-                val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
+            ) {
                 val navTransition = {
                     fadeIn(AuraMotion.scheme.fastEffectsSpec()) togetherWith
                         fadeOut(AuraMotion.scheme.fastEffectsSpec())
@@ -295,6 +298,7 @@ fun AppRoot() {
                                                 top = screen,
                                                 focusTick = entryFocusTick,
                                                 pendingFocus = entryPendingFocus,
+                                                nowPlayingFromRail = entry.openedFromRail,
                                                 endSession = exitSession,
                                                 onSwitchProfile = onSwitchProfile,
                                                 refreshKey = sessionViewModels.refreshKey,
@@ -404,6 +408,7 @@ private fun DestinationHost(
     top: Screen,
     focusTick: Int,
     pendingFocus: Boolean,
+    nowPlayingFromRail: Boolean,
     endSession: (String, Boolean) -> Unit,
     onSwitchProfile: (com.hans.aura.data.Session) -> Unit,
     refreshKey: Int,
@@ -467,7 +472,8 @@ private fun DestinationHost(
             onBack = actions::onBack,
             onOpenQueue = actions::onOpenQueue,
             onOpenAlbum = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist
+            onOpenArtist = actions::onOpenArtist,
+            fromRail = nowPlayingFromRail
         )
 
         Screen.Queue -> QueueScreen(player = player, onBack = actions::onBack, initialFocus = pendingFocus)

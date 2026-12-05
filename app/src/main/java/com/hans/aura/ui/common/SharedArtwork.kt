@@ -94,7 +94,11 @@ fun Modifier.sharedArtwork(key: String, cornerRadius: Dp): Modifier {
 
 @Composable
 internal fun Modifier.sharedArtistPortrait(artistId: String): Modifier =
-    sharedArtwork("artist:$artistId", LocalArtworkVisibility.current).clip(CircleShape)
+    sharedArtwork(artistArtworkKey(artistId), LocalArtworkVisibility.current).clip(CircleShape)
+
+internal fun artistArtworkKey(artistId: String): String = "artist:$artistId"
+
+internal fun railArtworkKey(trackId: String): String = "now-playing-rail:$trackId"
 
 @Composable
 internal fun Modifier.sharedArtwork(key: String, visibility: AnimatedVisibilityScope?): Modifier {

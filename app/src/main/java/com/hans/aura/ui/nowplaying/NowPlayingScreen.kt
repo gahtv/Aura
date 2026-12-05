@@ -128,7 +128,6 @@ private fun NowPlayingContent(
     DisposableEffect(Unit) {
         onDispose { MirrorServer.publishLyrics(false) }
     }
-    val queueState by player.queue.collectAsState()
 
     // One stable local for the current track so nothing below has to force-unwrap.
     val currentItem = item
@@ -320,7 +319,6 @@ private fun NowPlayingContent(
                     visible = controlsVisible || !showLyrics,
                     lyricsMode = showLyrics,
                     item = currentItem,
-                    queue = queueState,
                     onBack = onBack,
                     onOpenQueue = onOpenQueue,
                     onFindLyrics = if (providerSource != null && currentItem != null) {

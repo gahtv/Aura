@@ -60,15 +60,18 @@ class JellyfinSource(
 
     override val supportsProviderLyrics: Boolean = true
 
-    override suspend fun searchProviderLyrics(itemId: String): ProviderLyricsResult<List<ProviderLyricMatch>> {
+    override suspend fun searchProviderLyrics(
+        itemId: String,
+        searchWeb: Boolean
+    ): ProviderLyricsResult<List<ProviderLyricMatch>> {
         val server = providerLyricsRequest {
             client.api.searchRemoteLyrics(itemId).mapNotNull { result ->
                 providerMatch(result.id, result.providerName, LyricsStore.parseResponseOffMain(result.lyrics))
             }
         }
         // Server lyric providers are optional plugins (and LrcLib's is often rate limited),
-        // so an empty search asks LRCLIB directly and uploads the pick instead.
-        if ((server as? ProviderLyricsResult.Success)?.value?.isEmpty() != true) return server
+        // so an empty search can ask LRCLIB directly and upload the pick instead.
+        if (!searchWeb || (server as? ProviderLyricsResult.Success)?.value?.isEmpty() != true) return server
         val track = item(itemId)?.toDomainItem() as? MediaTrack ?: return server
         return ProviderLyricsResult.Success(searchWebLyrics(track).mapNotNull { candidate ->
             val lines = LyricsStore.parseLyricsText(candidate.lrc)

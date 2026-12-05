@@ -138,8 +138,11 @@ interface MusicSource {
 
     val supportsProviderLyrics: Boolean get() = false
 
-    suspend fun searchProviderLyrics(itemId: String): ProviderLyricsResult<List<ProviderLyricMatch>> =
-        ProviderLyricsResult.Unavailable
+    /** [searchWeb] also asks LRCLIB when the server's providers find nothing; it sends the title and artist there. */
+    suspend fun searchProviderLyrics(
+        itemId: String,
+        searchWeb: Boolean = false
+    ): ProviderLyricsResult<List<ProviderLyricMatch>> = ProviderLyricsResult.Unavailable
 
     suspend fun saveProviderLyrics(itemId: String, matchId: String): ProviderLyricsResult<Unit> =
         ProviderLyricsResult.Unavailable

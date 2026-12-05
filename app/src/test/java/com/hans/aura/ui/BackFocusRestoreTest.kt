@@ -227,8 +227,32 @@ class BackFocusRestoreTest {
 
         goBack()
 
-        compose.onNodeWithContentDescription("Library").assertIsNotFocused()
+        album.assertIsFocused()
         compose.onNodeWithText("Title").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromRailRestoresFocusToPlaylistsTab() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Library", "Title")
+        val playlists = compose.onNodeWithText("Playlists")
+        playlists.performClick()
+        waitForText("Nothing here")
+        playlists.requestFocus()
+        playlists.assertIsFocused()
+
+        goBack()
+
+        compose.onNodeWithContentDescription("Library").assertIsFocused()
+
+        goBack()
+
+        playlists.assertIsFocused()
+        compose.onNodeWithText("Nothing here").assertIsDisplayed()
     }
 
     @Test

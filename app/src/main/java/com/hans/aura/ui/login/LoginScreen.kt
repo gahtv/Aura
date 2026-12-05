@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.hans.aura.ui.login
 
+import android.view.KeyEvent.FLAG_SOFT_KEYBOARD
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -33,7 +36,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -280,30 +291,28 @@ fun LoginScreen(
                 Spacer(Modifier.height(AuraSpacing.xxl))
             }
 
-            AuraTextField(
+            LoginTextField(
                 value = serverUrl,
                 onValueChange = { serverUrl = it },
                 placeholder = "http://server:8096",
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.width(AuraSizes.loginFormWidth)
+                imeAction = ImeAction.Next
             )
             Spacer(Modifier.height(AuraSpacing.md))
-            AuraTextField(
+            LoginTextField(
                 value = username,
                 onValueChange = { username = it },
                 placeholder = "Username",
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.width(AuraSizes.loginFormWidth).focusRequester(usernameFocus)
+                imeAction = ImeAction.Next,
+                modifier = Modifier.focusRequester(usernameFocus)
             )
             Spacer(Modifier.height(AuraSpacing.md))
-            AuraTextField(
+            LoginTextField(
                 value = password,
                 onValueChange = { password = it },
                 placeholder = "Password",
                 secure = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                onKeyboardAction = { submitPassword() },
-                modifier = Modifier.width(AuraSizes.loginFormWidth)
+                imeAction = ImeAction.Done,
+                onKeyboardAction = { submitPassword() }
             )
             Spacer(Modifier.height(AuraSpacing.lg))
 
@@ -395,4 +404,53 @@ fun LoginScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LoginTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    imeAction: ImeAction,
+    modifier: Modifier = Modifier,
+    secure: Boolean = false,
+    onKeyboardAction: KeyboardActionHandler? = null
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var keyboardActivated by remember { mutableStateOf(false) }
+
+    fun activateKeyboard() {
+        if (keyboardActivated) keyboard?.show() else keyboardActivated = true
+    }
+
+    AuraTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = placeholder,
+        modifier = modifier
+            .width(AuraSizes.loginFormWidth)
+            .focusRequester(focusRequester)
+            .onFocusChanged { if (!it.isFocused) keyboardActivated = false }
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD != 0) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (event.type == KeyEventType.KeyUp) activateKeyboard()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .semantics {
+                onClick {
+                    if (!focusRequester.requestFocus()) return@onClick false
+                    activateKeyboard()
+                    true
+                }
+            },
+        secure = secure,
+        keyboardOptions = KeyboardOptions(imeAction = imeAction, showKeyboardOnFocus = keyboardActivated),
+        onKeyboardAction = onKeyboardAction
+    )
 }

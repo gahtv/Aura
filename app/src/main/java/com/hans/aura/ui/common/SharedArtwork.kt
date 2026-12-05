@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import coil.request.ImageRequest
 import com.hans.aura.ui.theme.AuraMotion
 
@@ -89,8 +90,11 @@ fun Modifier.sharedArtwork(key: String, cornerRadius: Dp): Modifier {
     ) { state ->
         if (state == EnterExitState.Visible) cornerRadius else otherRadius
     }
-    return shared.artworkElement(this, key, visibility).clip(RoundedCornerShape(radius))
+    return shared.artworkElement(this, key, visibility).clip(artworkCornerShape(radius))
 }
+
+internal fun artworkCornerShape(animatedRadius: Dp): RoundedCornerShape =
+    RoundedCornerShape(animatedRadius.coerceAtLeast(0.dp))
 
 @Composable
 internal fun Modifier.sharedArtistPortrait(artistId: String): Modifier =

@@ -433,14 +433,10 @@ private fun LoginTextField(
             .focusRequester(focusRequester)
             .onFocusChanged { if (!it.isFocused) keyboardActivated = false }
             .onPreviewKeyEvent { event ->
+                if (event.key != Key.DirectionCenter) return@onPreviewKeyEvent false
                 if (event.nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD != 0) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (event.type == KeyEventType.KeyUp) activateKeyboard()
-                        true
-                    }
-                    else -> false
-                }
+                if (event.type == KeyEventType.KeyUp) activateKeyboard()
+                true
             }
             .semantics {
                 onClick {

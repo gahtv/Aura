@@ -4,6 +4,7 @@ package com.hans.aura.ui.login
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent.FLAG_SOFT_KEYBOARD
+import android.view.ViewTreeObserver
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,11 +48,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.hans.aura.AuraApp
 import com.hans.aura.ui.common.AuraTextField
 import com.hans.aura.ui.common.requestFocusOnFrame
@@ -93,6 +98,12 @@ fun LoginScreen(
     var qcJob by remember { mutableStateOf<Job?>(null) }
     val cancelFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    val imeVisible = loginImeVisible()
+    var fieldsFocused by remember { mutableStateOf(false) }
+    var keepKeyboardOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        keepKeyboardOpen = imeVisible && fieldsFocused
+    }
 
     // With the URL already provided, send the cursor straight to the username
     // field — otherwise the user has to tab past a field they don't need.
@@ -294,29 +305,38 @@ fun LoginScreen(
                 Spacer(Modifier.height(AuraSpacing.xxl))
             }
 
-            LoginTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                placeholder = "http://server:8096",
-                imeAction = ImeAction.Next
-            )
-            Spacer(Modifier.height(AuraSpacing.md))
-            LoginTextField(
-                value = username,
-                onValueChange = { username = it },
-                placeholder = "Username",
-                imeAction = ImeAction.Next,
-                modifier = Modifier.focusRequester(usernameFocus)
-            )
-            Spacer(Modifier.height(AuraSpacing.md))
-            LoginTextField(
-                value = password,
-                onValueChange = { password = it },
-                placeholder = "Password",
-                secure = true,
-                imeAction = ImeAction.Done,
-                onKeyboardAction = { submitPassword() }
-            )
+            Column(
+                modifier = Modifier.onFocusChanged {
+                    fieldsFocused = it.hasFocus
+                    if (!it.hasFocus) keepKeyboardOpen = false
+                }.focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(AuraSpacing.md)
+            ) {
+                LoginTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    placeholder = "http://server:8096",
+                    imeAction = ImeAction.Next,
+                    keepKeyboardOpen = keepKeyboardOpen
+                )
+                LoginTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    placeholder = "Username",
+                    imeAction = ImeAction.Next,
+                    keepKeyboardOpen = keepKeyboardOpen,
+                    modifier = Modifier.focusRequester(usernameFocus)
+                )
+                LoginTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    placeholder = "Password",
+                    secure = true,
+                    imeAction = ImeAction.Done,
+                    keepKeyboardOpen = keepKeyboardOpen,
+                    onKeyboardAction = { submitPassword() }
+                )
+            }
             Spacer(Modifier.height(AuraSpacing.lg))
 
             error?.let {
@@ -410,11 +430,27 @@ fun LoginScreen(
 }
 
 @Composable
+private fun loginImeVisible(): Boolean {
+    val view = LocalView.current
+    var visible by remember(view) { mutableStateOf(false) }
+    DisposableEffect(view) {
+        val updateVisibility = ViewTreeObserver.OnGlobalLayoutListener {
+            visible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        updateVisibility.onGlobalLayout()
+        view.viewTreeObserver.addOnGlobalLayoutListener(updateVisibility)
+        onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(updateVisibility) }
+    }
+    return visible
+}
+
+@Composable
 private fun LoginTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
     imeAction: ImeAction,
+    keepKeyboardOpen: Boolean,
     modifier: Modifier = Modifier,
     secure: Boolean = false,
     onKeyboardAction: KeyboardActionHandler? = null
@@ -422,9 +458,12 @@ private fun LoginTextField(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var keyboardActivated by remember { mutableStateOf(false) }
+    LaunchedEffect(keepKeyboardOpen) {
+        if (!keepKeyboardOpen) keyboardActivated = false
+    }
 
     fun activateKeyboard() {
-        if (keyboardActivated) keyboard?.show() else keyboardActivated = true
+        if (keyboardActivated || keepKeyboardOpen) keyboard?.show() else keyboardActivated = true
     }
 
     AuraTextField(
@@ -448,7 +487,10 @@ private fun LoginTextField(
                 }
             },
         secure = secure,
-        keyboardOptions = KeyboardOptions(imeAction = imeAction, showKeyboardOnFocus = keyboardActivated),
+        keyboardOptions = KeyboardOptions(
+            imeAction = imeAction,
+            showKeyboardOnFocus = keyboardActivated || keepKeyboardOpen
+        ),
         onKeyboardAction = onKeyboardAction
     )
 }

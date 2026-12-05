@@ -46,6 +46,20 @@ class LoginKeyboardTest {
     }
 
     @Test
+    fun physicalEnterAdvancesLoginWithoutStartingTheOnScreenKeyboard() {
+        showLogin()
+        val server = compose.onNodeWithText("http://server:8096")
+        server.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        server.performKeyInput { pressKey(Key.Enter) }
+        compose.runOnIdle { assertEquals("Enter must not start the IME", 0, inputSessions) }
+
+        compose.onNodeWithText("Username").assertIsFocused()
+            .performKeyInput { pressKey(Key.NumPadEnter) }
+        compose.onNodeWithText("Password").assertIsFocused()
+        compose.runOnIdle { assertEquals("Numpad Enter must not start the IME", 0, inputSessions) }
+    }
+
+    @Test
     fun remoteClickStartsTheOnScreenKeyboard() {
         showLogin()
         val username = compose.onNodeWithText("Username")

@@ -6,6 +6,7 @@ import com.hans.aura.data.AuthStore
 import com.hans.aura.model.Track
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
+import com.hans.aura.playback.setLoudness
 import kotlin.math.roundToInt
 
 /**
@@ -279,6 +280,7 @@ fun toMediaItem(
                 .setTitle(item.name)
                 .setArtist(item.artistNames.ifBlank { "Unknown artist" })
                 .setAlbumTitle(item.album)
+                .setLoudness(item)
                 .build()
         )
         .build()

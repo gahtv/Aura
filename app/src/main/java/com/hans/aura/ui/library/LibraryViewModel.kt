@@ -170,7 +170,14 @@ class LibraryViewModel(
         // The screen calls again when the load in progress ends.
         if (!current.initialized || current.loading) return
         libraryRevisionSeen = revision
-        if (current.sort == SortMode.RANDOM || current.error != null) return
+        if (current.error != null) return
+        if (current.sort == SortMode.RANDOM) {
+            // Only deleted items have left the stored page.
+            app.container.media.cachedPage(current.cacheKey)?.let { page ->
+                _state.update { it.copy(items = page.items, total = page.total) }
+            }
+            return
+        }
         val generation = ++loadGeneration
         loadJob?.cancel()
         loadJob = viewModelScope.launch {

@@ -132,6 +132,29 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `an index change only takes deleted items out of a Random list`() = runBlocking {
+        val model = model()
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse())
+        withTimeout(5000) { model.state.first { !it.loading } }
+        try {
+            // Another test may have left the sort on Random, with that empty page stored.
+            PagedLibrary.clear()
+            model.onSortClick(SortMode.RANDOM)
+            val drawn = listOf("3", "1", "2").map { JellyfinItem(id = it, type = "MusicAlbum") }
+            withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = drawn, totalRecordCount = 3))
+            withTimeout(5000) { model.state.first { !it.loading && it.items.size == 3 } }
+            PagedLibrary.removeItems(setOf("1"))
+            model.onLibraryRevision(1)
+            assertEquals(listOf("3", "2"), model.state.value.items.map { it.id })
+            assertEquals(2, model.state.value.total)
+            assertTrue("nothing is drawn again", requests.tryReceive().isFailure)
+        } finally {
+            // The chosen sort outlives the model.
+            model.onSortClick(SortMode.TITLE)
+        }
+    }
+
+    @Test
     fun `changing sort during load starts a new request and ignores stale response`() = runBlocking {
         val model = model()
         val first = withTimeout(5000) { requests.receive() }

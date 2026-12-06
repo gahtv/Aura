@@ -105,7 +105,8 @@ fun SearchScreen(
     // Voice input and recent-chip removal keep the editor as their focus target.
     var focusFieldTick by remember { mutableIntStateOf(0) }
     var pendingRecentQuery by remember { mutableStateOf<String?>(null) }
-    var voiceMessage by remember { mutableStateOf<String?>(null) }
+    var voiceUnavailable by remember { mutableStateOf(false) }
+    val voicePrompt = stringResource(R.string.search_voice_prompt)
     val current by player.current.collectAsState()
     val atmosAlbumIds = rememberAtmosAlbumIds(session.userId)
     val focusKeeper = remember { FocusKeeper() }
@@ -151,7 +152,7 @@ fun SearchScreen(
             viewModel.submit()
         } else {
             Log.d("AURA_SEARCH", "voice=unavailable")
-            voiceMessage = "Voice search unavailable on this device"
+            voiceUnavailable = true
         }
     }
 
@@ -159,7 +160,7 @@ fun SearchScreen(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
         }
         // Feature detection: resolve first (emulators have no speech service),
         // then still guard launch, because resolution can succeed on packages
@@ -169,20 +170,20 @@ fun SearchScreen(
         }.getOrNull()
         if (resolvable == null) {
             Log.d("AURA_SEARCH", "voice=unavailable")
-            voiceMessage = "Voice search unavailable on this device"
+            voiceUnavailable = true
             return
         }
         runCatching { voiceLauncher.launch(intent) }.onFailure { e ->
             Log.d("AURA_SEARCH", "voice=unavailable (${e::class.java.simpleName})")
-            voiceMessage = "Voice search unavailable on this device"
+            voiceUnavailable = true
         }
     }
 
     // The one-line note clears itself so the screen never sits in a state.
-    LaunchedEffect(voiceMessage) {
-        if (voiceMessage != null) {
+    LaunchedEffect(voiceUnavailable) {
+        if (voiceUnavailable) {
             delay(4000)
-            voiceMessage = null
+            voiceUnavailable = false
         }
     }
 
@@ -201,9 +202,9 @@ fun SearchScreen(
 
     Column(Modifier.fillMaxSize().padding(vertical = 32.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Search", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
+            Text(stringResource(R.string.search_title), style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
             Spacer(Modifier.weight(1f))
-            Button(onClick = onBack, modifier = Modifier.focusRequester(backFocus)) { Text("Back") }
+            Button(onClick = onBack, modifier = Modifier.focusRequester(backFocus)) { Text(stringResource(R.string.action_back)) }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -236,7 +237,7 @@ fun SearchScreen(
             AuraTextField(
                 value = query,
                 onValueChange = { viewModel.onQueryChange(it) },
-                placeholder = "Artists, albums, tracks, playlists",
+                placeholder = stringResource(R.string.search_hint),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { viewModel.submit() },
                 modifier = Modifier
@@ -265,9 +266,9 @@ fun SearchScreen(
             VoiceSearchButton(onClick = { startVoiceSearch() })
         }
 
-        voiceMessage?.let { msg ->
+        if (voiceUnavailable) {
             Text(
-                msg, color = TextSecondary, fontSize = 13.sp,
+                stringResource(R.string.search_voice_unavailable), color = TextSecondary, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 56.dp, vertical = 6.dp)
             )
         }
@@ -286,7 +287,7 @@ fun SearchScreen(
         // compete with live results. OK re-runs, long-press removes.
         if (showRecent) {
             Text(
-                "Recent searches", style = MaterialTheme.typography.labelLarge, color = TextSecondary,
+                stringResource(R.string.search_recent), style = MaterialTheme.typography.labelLarge, color = TextSecondary,
                 modifier = Modifier.padding(horizontal = 56.dp)
             )
             Spacer(Modifier.height(8.dp))
@@ -315,7 +316,7 @@ fun SearchScreen(
                 Spacer(Modifier.width(56.dp))
             }
             Text(
-                "Hold OK to remove a recent search", fontSize = 12.sp, color = TextSecondary,
+                stringResource(R.string.search_recent_hint), fontSize = 12.sp, color = TextSecondary,
                 modifier = Modifier.padding(horizontal = 56.dp, vertical = 6.dp)
             )
         }
@@ -330,13 +331,13 @@ fun SearchScreen(
                         onRetry = { viewModel.retry() }
                     )
                 q.length >= 2 && !state.searching && state.nothingAnywhere -> Text(
-                    "No results for \u201C$q\u201D", color = TextSecondary, fontSize = 15.sp,
+                    stringResource(R.string.search_no_results, q), color = TextSecondary, fontSize = 15.sp,
                     modifier = Modifier.padding(horizontal = 56.dp, vertical = 8.dp)
                 )
             }
 
             ItemShelf(
-                title = "Artists",
+                title = stringResource(R.string.kinds_artists),
                 items = state.artists,
                 keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
@@ -346,7 +347,7 @@ fun SearchScreen(
             )
 
             ItemShelf(
-                title = "Albums & playlists",
+                title = stringResource(R.string.search_albums_playlists),
                 items = state.albums,
                 keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
@@ -366,7 +367,7 @@ fun SearchScreen(
             )
 
             ItemShelf(
-                title = "Tracks",
+                title = stringResource(R.string.kinds_tracks),
                 items = state.tracks,
                 keepRightFocusAtEnd = true,
                 serverUrl = session.serverUrl,
@@ -458,7 +459,7 @@ internal fun RemoteSearchTipBanner(onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Tip: Search faster from your phone with Aura Remote",
+            text = stringResource(R.string.search_remote_tip),
             color = TextSecondary,
             fontSize = 13.sp,
             modifier = Modifier.weight(1f)
@@ -477,7 +478,7 @@ internal fun RemoteSearchTipBanner(onDismiss: () -> Unit) {
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             Text(
-                text = "Dismiss",
+                text = stringResource(R.string.search_remote_tip_dismiss),
                 color = if (dismissFocused) com.hans.aura.ui.theme.AuraColors.OnAccent else TextPrimary,
                 fontSize = 12.sp
             )
@@ -499,6 +500,6 @@ private fun VoiceSearchButton(onClick: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text("Voice", color = if (focused) TextPrimary else TextSecondary, fontSize = 14.sp)
+        Text(stringResource(R.string.search_voice), color = if (focused) TextPrimary else TextSecondary, fontSize = 14.sp)
     }
 }

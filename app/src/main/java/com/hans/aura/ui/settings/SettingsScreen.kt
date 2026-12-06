@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,11 +165,11 @@ fun SettingsScreen(
                 val lastManual = remember(refreshTick) { LibraryCache.lastManualRefreshAtMs }
                 val lastLoaded = remember(refreshTick) { LibraryCache.lastLoadedAtMs }
                 androidx.tv.material3.Text(
-                    "Last manual refresh: " + com.hans.aura.ui.common.relativeTime(lastManual),
+                    "Last manual refresh: " + com.hans.aura.ui.common.relativeTime(LocalResources.current, lastManual),
                     fontSize = 14.sp, color = TextPrimary
                 )
                 androidx.tv.material3.Text(
-                    "Data loaded: " + com.hans.aura.ui.common.relativeTime(lastLoaded),
+                    "Data loaded: " + com.hans.aura.ui.common.relativeTime(LocalResources.current, lastLoaded),
                     fontSize = 14.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))

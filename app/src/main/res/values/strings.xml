@@ -155,4 +155,100 @@
     <string name="artist_tab_discography">Discography</string>
     <string name="artist_tab_popular">Popular</string>
     <string name="artist_tab_similar">Similar Artists</string>
+
+    <!-- Now Playing: the top row holds every control on one line -->
+    <string name="np_nothing_playing">Nothing playing</string>
+    <string name="np_queue">Queue</string>
+    <string name="np_find_lyrics">Find lyrics</string>
+    <string name="np_show_lyrics">Lyrics</string>
+    <!-- Replaces "Lyrics" while lyrics are shown: back to the cover and transport -->
+    <string name="np_show_track">Track</string>
+    <string name="np_previous">Previous</string>
+    <string name="np_next">Next</string>
+    <string name="np_back_10">Back 10 seconds</string>
+    <string name="np_forward_10">Forward 10 seconds</string>
+    <string name="np_pause">Pause</string>
+    <!-- Spoken description of the shuffle icon -->
+    <string name="np_shuffle">Shuffle</string>
+    <string name="np_dim_mode">Dim mode</string>
+    <string name="np_position">Playback position</string>
+    <string name="repeat_off">Repeat off</string>
+    <string name="repeat_all">Repeat all</string>
+    <string name="repeat_one">Repeat one</string>
+    <string name="peek_title">Up next</string>
+    <plurals name="peek_queued">
+        <item quantity="one">%1$d queued</item>
+        <item quantity="other">%1$d queued</item>
+    </plurals>
+    <!-- DOWN is the remote's D-pad key -->
+    <plurals name="peek_queued_more">
+        <item quantity="one">%1$d queued · DOWN for more</item>
+        <item quantity="other">%1$d queued · DOWN for more</item>
+    </plurals>
+    <string name="peek_jump_to">Jump to %1$s</string>
+
+    <!-- Lyrics -->
+    <string name="lyrics_loading">Loading lyrics</string>
+    <string name="lyrics_offset_reset">offset reset</string>
+    <!-- %1$s is a signed number of seconds such as +0.5 -->
+    <string name="lyrics_offset">offset %1$ss</string>
+    <string name="lyrics_written_by">Written by: %1$s</string>
+    <string name="lyrics_transcribed_by">Lyrics transcribed by: %1$s</string>
+    <string name="lyrics_nothing_playing_hint">Start a track to view its lyrics.</string>
+    <string name="lyrics_instrumental">Instrumental</string>
+    <string name="lyrics_instrumental_hint">This track has no vocals.</string>
+    <string name="lyrics_none">No synced lyrics for this track</string>
+    <!-- Quotes settings_web_lyrics_title -->
+    <string name="lyrics_none_enable_web">Turn on “Look up lyrics online” in Settings to search LRCLIB for lyrics.</string>
+    <string name="lyrics_none_web">LRCLIB has no lyrics for this track either.</string>
+    <string name="lyrics_searching_web">Looking online…</string>
+
+    <!-- Find lyrics dialog -->
+    <string name="find_lyrics_preview_title">Preview lyrics</string>
+    <string name="find_lyrics_searching">Searching server lyric providers…</string>
+    <string name="find_lyrics_searching_web">Searching server lyric providers and LRCLIB…</string>
+    <string name="find_lyrics_forbidden">Your account doesn\'t have permission to manage lyrics.</string>
+    <string name="find_lyrics_unavailable">Lyric search isn\'t available for this track on this server.</string>
+    <string name="find_lyrics_failed">Couldn\'t search for lyrics. Close and try again.</string>
+    <string name="find_lyrics_none">No matches from server lyric providers or LRCLIB.</string>
+    <string name="find_lyrics_none_ask_web">No matches from server lyric providers. Search LRCLIB? This sends the track title and artist to lrclib.net.</string>
+    <string name="find_lyrics_search_web">Search LRCLIB</string>
+    <string name="find_lyrics_synced">Synced</string>
+    <string name="find_lyrics_plain">Plain text</string>
+    <string name="find_lyrics_save">Save to server</string>
+    <string name="find_lyrics_save_note">Saving changes lyrics for this track on the server.</string>
+    <string name="find_lyrics_saving">Saving lyrics…</string>
+    <string name="find_lyrics_save_gone">This match is no longer available. Search again.</string>
+    <string name="find_lyrics_save_failed">Couldn\'t save lyrics. Try again.</string>
+
+    <!-- Queue: the title and seven actions share one 960dp row, keep every label short -->
+    <string name="queue_title">Queue · %1$d</string>
+    <string name="queue_shuffle_on">Shuffle on</string>
+    <string name="queue_shuffle_off">Shuffle off</string>
+    <!-- Smart shuffle (least played first), and the action that undoes it -->
+    <string name="queue_smart">Smart</string>
+    <string name="queue_normal_order">Normal order</string>
+    <string name="queue_clear">Clear (%1$d)</string>
+    <string name="queue_save">Save queue as playlist</string>
+    <string name="queue_empty">Queue is empty</string>
+    <string name="queue_end">Queue ends here</string>
+    <string name="queue_sleep_off">Sleep off</string>
+    <string name="queue_sleep_minutes">Sleep %1$d min</string>
+    <!-- %1$s is the time left, m:ss -->
+    <string name="queue_sleep_left">Sleep %1$s</string>
+
+    <!-- Playlist picker -->
+    <plurals name="picker_save_tracks">
+        <item quantity="one">Save %1$d track as playlist</item>
+        <item quantity="other">Save %1$d tracks as playlist</item>
+    </plurals>
+    <string name="picker_new_playlist">New playlist…</string>
+    <string name="picker_name_hint">Playlist name</string>
+    <string name="picker_create">Create</string>
+    <string name="picker_creating">Creating…</string>
+    <string name="picker_loading">Loading playlists…</string>
+    <string name="picker_empty">No playlists yet — create one above</string>
+    <string name="picker_create_failed">Could not create playlist: %1$s</string>
+    <string name="picker_create_rejected">Could not create playlist: server rejected it</string>
+    <string name="picker_add_failed">Could not add: %1$s</string>
 </resources>

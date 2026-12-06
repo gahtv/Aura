@@ -9,6 +9,8 @@ import com.hans.aura.data.CatalogHit
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.toUiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,7 +40,7 @@ data class SearchUiState(
     val artists: List<Artist>? = null,
     val searching: Boolean = false,
     val recentSearches: List<String> = emptyList(),
-    val error: String? = null,
+    val error: UiText? = null,
     val catalog: CatalogUiState = CatalogUiState()
 ) {
     val allEmpty: Boolean
@@ -240,7 +242,7 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
                 it.copy(
                     tracks = emptyList(), albums = emptyList(), artists = emptyList(),
                     searching = false,
-                    error = e.message ?: "Couldn't load from server"
+                    error = e.toUiText()
                 )
             }
         }

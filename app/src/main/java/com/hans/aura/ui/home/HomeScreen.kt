@@ -54,6 +54,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import coil.compose.AsyncImage
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
@@ -81,6 +84,7 @@ import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.common.rememberAtmosAlbumIds
 import com.hans.aura.ui.common.listMotionWindow
+import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.sharedArtistPortrait
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.common.url
@@ -222,8 +226,8 @@ fun HomeScreen(
     ) {
         if (!state.loading && state.error != null && state.allShelvesEmpty) {
             ErrorPane(
-                message = "Couldn't load from server",
-                detail = state.error,
+                message = stringResource(R.string.error_load),
+                detail = state.error?.resolve(),
                 onRetry = { viewModel.retry() }
             )
             return@Column
@@ -242,7 +246,7 @@ fun HomeScreen(
             if (!state.loading && state.error != null) {
                 homeItem(key = "partialError", contentType = "error") { _, _ ->
                     ErrorPane(
-                        message = "Some shelves couldn't load",
+                        message = stringResource(R.string.home_partial_error),
                         onRetry = { viewModel.retry() },
                         modifier = Modifier.height(200.dp)
                     )
@@ -284,7 +288,7 @@ fun HomeScreen(
                 homeItem(key = "shelf_recent_played", contentType = "shelf", items = state.recentlyPlayed) { index, focusKeeper ->
                     MotionShelf(
                         animate = index in motionWindow,
-                        title = "Recently played",
+                        title = stringResource(R.string.home_recently_played),
                         items = state.recentlyPlayed,
                         showLoading = state.loading,
                         serverUrl = serverUrl,
@@ -305,7 +309,7 @@ fun HomeScreen(
                 homeItem(key = "shelf_recent_artists", contentType = "shelf", items = state.recentArtists) { index, focusKeeper ->
                     MotionShelf(
                         animate = index in motionWindow,
-                        title = "Recently played artists",
+                        title = stringResource(R.string.home_recent_artists),
                         items = state.recentArtists,
                         showLoading = state.loading,
                         serverUrl = serverUrl,
@@ -318,7 +322,7 @@ fun HomeScreen(
             homeItem(key = "shelf_recent_albums", contentType = "shelf", items = state.recentAlbums) { index, focusKeeper ->
                 MotionShelf(
                     animate = index in motionWindow,
-                    title = "Recently added",
+                    title = stringResource(R.string.home_recently_added),
                     items = state.recentAlbums,
                     showLoading = state.loading,
                     serverUrl = serverUrl,
@@ -331,7 +335,7 @@ fun HomeScreen(
             homeItem(key = "shelf_atmos", contentType = "shelf", items = state.atmosAlbums) { index, focusKeeper ->
                 MotionShelf(
                     animate = index in motionWindow,
-                    title = "Your Atmos",
+                    title = stringResource(R.string.home_your_atmos),
                     items = state.atmosAlbums,
                     showLoading = state.loading,
                     serverUrl = serverUrl,
@@ -345,7 +349,7 @@ fun HomeScreen(
             homeItem(key = "shelf_artists", contentType = "shelf", items = state.artists) { index, focusKeeper ->
                 MotionShelf(
                     animate = index in motionWindow,
-                    title = "Artists",
+                    title = stringResource(R.string.kinds_artists),
                     items = state.artists,
                     showLoading = state.loading,
                     serverUrl = serverUrl,
@@ -358,7 +362,7 @@ fun HomeScreen(
                 homeItem(key = "shelf_playlists", contentType = "shelf", items = state.playlists) { index, focusKeeper ->
                     MotionShelf(
                         animate = index in motionWindow,
-                        title = "Playlists",
+                        title = stringResource(R.string.kinds_playlists),
                         items = state.playlists,
                         showLoading = state.loading,
                         serverUrl = serverUrl,
@@ -540,10 +544,11 @@ private fun HomeLivePreviewHero(
                     horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
                 ) {
                     val typeLabel = when (item) {
-                        is Album -> item.year?.toString()?.let { "ALBUM · $it" } ?: "ALBUM"
-                        is Artist -> "ARTIST"
-                        is Playlist -> "PLAYLIST"
-                        is Track -> "TRACK"
+                        is Album -> item.year?.let { stringResource(R.string.home_hero_album_year, it.toString()) }
+                            ?: stringResource(R.string.home_hero_album)
+                        is Artist -> stringResource(R.string.home_hero_artist)
+                        is Playlist -> stringResource(R.string.home_hero_playlist)
+                        is Track -> stringResource(R.string.home_hero_track)
                         is Genre -> ""
                     }
                     androidx.tv.material3.Text(
@@ -566,7 +571,8 @@ private fun HomeLivePreviewHero(
                 val subtitle = when (item) {
                     is Album -> item.albumArtist ?: item.artistNames
                     is Track -> listOfNotNull(item.artistNames.takeIf { it.isNotBlank() }, item.album).joinToString(" · ")
-                    is Playlist -> item.childCount?.let { "$it tracks" } ?: "Playlist"
+                    is Playlist -> item.childCount?.let { pluralStringResource(R.plurals.home_hero_playlist_tracks, it, it) }
+                        ?: stringResource(R.string.kind_playlist)
                     is Artist -> ""
                     is Genre -> ""
                 }

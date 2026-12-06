@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +56,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
@@ -68,6 +70,7 @@ import com.hans.aura.ui.common.RestoreFocusOnBack
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.common.rememberAtmosAlbumIds
 import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraShapes
@@ -322,8 +325,8 @@ fun SearchScreen(
             when {
                 q.length >= 2 && !state.searching && state.error != null && state.nothingAnywhere ->
                     ErrorPane(
-                        message = "Couldn't load from server",
-                        detail = state.error,
+                        message = stringResource(R.string.error_load),
+                        detail = state.error?.resolve(),
                         onRetry = { viewModel.retry() }
                     )
                 q.length >= 2 && !state.searching && state.nothingAnywhere -> Text(

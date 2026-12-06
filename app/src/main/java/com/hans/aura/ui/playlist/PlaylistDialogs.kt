@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.hans.aura.ui.playlist
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,15 +40,17 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.countLabel
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSpacing
@@ -290,7 +293,7 @@ fun PlaylistPickerDialog(
                                         fontWeight = if (rowFocused) FontWeight.SemiBold
                                         else FontWeight.Normal
                                     )
-                                    playlistCountLabel(pl.childCount)?.let { label ->
+                                    playlistCountLabel(LocalResources.current, pl.childCount)?.let { label ->
                                         Spacer(Modifier.width(12.dp))
                                         androidx.tv.material3.Text(
                                             label,
@@ -312,5 +315,5 @@ fun PlaylistPickerDialog(
     }
 }
 
-internal fun playlistCountLabel(childCount: Int?): String? =
-    childCount?.let { countLabel(it, "track") }
+internal fun playlistCountLabel(resources: Resources, childCount: Int?): String? =
+    childCount?.let { resources.getQuantityString(R.plurals.track_count, it, it) }

@@ -70,4 +70,89 @@
     <string name="rail_state_playing">playing</string>
     <string name="rail_state_paused">paused</string>
     <string name="playback_paused">Paused</string>
+
+    <!-- Counts -->
+    <plurals name="album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="artist_count">
+        <item quantity="one">%1$d artist</item>
+        <item quantity="other">%1$d artists</item>
+    </plurals>
+    <plurals name="playlist_count">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+    <plurals name="song_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="track_count">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <!-- Album with files missing: %1$d present out of %2$d, which also picks the quantity -->
+    <plurals name="song_count_partial">
+        <item quantity="one">%1$d of %2$d song</item>
+        <item quantity="other">%1$d of %2$d songs</item>
+    </plurals>
+
+    <string name="loading">Loading…</string>
+
+    <!-- Home -->
+    <string name="home_partial_error">Some shelves couldn\'t load</string>
+    <string name="home_recently_played">Recently played</string>
+    <string name="home_recent_artists">Recently played artists</string>
+    <string name="home_recently_added">Recently added</string>
+    <string name="home_your_atmos">Your Atmos</string>
+    <!-- Small caps line above the featured item -->
+    <string name="home_hero_album">ALBUM</string>
+    <string name="home_hero_album_year">ALBUM · %1$s</string>
+    <string name="home_hero_artist">ARTIST</string>
+    <string name="home_hero_playlist">PLAYLIST</string>
+    <string name="home_hero_track">TRACK</string>
+    <plurals name="home_hero_playlist_tracks">
+        <item quantity="one">%1$d tracks</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+
+    <!-- Library: all sort labels share one row of pills, keep them short -->
+    <string name="library_liked_title">Liked</string>
+    <string name="library_sort_title">Title</string>
+    <string name="library_sort_album">Album</string>
+    <string name="library_sort_album_artist">Album artist</string>
+    <string name="library_sort_date_added">Date added</string>
+    <string name="library_sort_length">Length</string>
+    <string name="library_sort_most_played">Most played</string>
+    <string name="library_sort_random">Random</string>
+    <!-- First chip of the A–Z rail: no letter filter -->
+    <string name="library_all_letters">All</string>
+    <string name="library_loading">Loading library</string>
+    <string name="library_loading_more_tracks">Loading more tracks</string>
+    <string name="library_loading_more_items">Loading more library items</string>
+    <string name="library_empty">Nothing here</string>
+    <string name="library_empty_liked">No liked songs yet</string>
+    <string name="library_empty_liked_atmos">No liked Atmos content here</string>
+    <string name="library_empty_atmos_tracks">No Atmos tracks here</string>
+    <string name="library_empty_atmos_albums">No Atmos albums here</string>
+
+    <!-- Genres -->
+    <string name="genres_title">Genres</string>
+    <string name="genres_empty">No genres</string>
+    <string name="genres_play_radio">Play genre radio</string>
+    <string name="genres_radio_starting">Starting…</string>
+
+    <!-- Album, playlist and artist pages -->
+    <string name="collection_disc">Disc %1$d</string>
+    <string name="collection_empty">Empty</string>
+    <string name="collection_empty_atmos">No Atmos tracks in this album</string>
+    <string name="collection_edit_pending">Playlist is still updating</string>
+    <string name="collection_remove_unknown">Removal may not have completed — refreshing playlist</string>
+    <string name="collection_remove_failed">Couldn\'t remove from playlist: %1$s</string>
+    <string name="collection_remove_failed_entry_gone">Couldn\'t remove from playlist: Playlist entry no longer exists</string>
+    <string name="collection_remove_failed_hidden_tracks">Couldn\'t remove from playlist: This playlist has tracks you can\'t see, so one copy can\'t be removed safely</string>
+    <string name="artist_tab_discography">Discography</string>
+    <string name="artist_tab_popular">Popular</string>
+    <string name="artist_tab_similar">Similar Artists</string>
 </resources>

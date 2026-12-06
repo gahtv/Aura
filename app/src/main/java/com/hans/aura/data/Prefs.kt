@@ -232,6 +232,28 @@ object Prefs {
         writeRecentSearches(remaining)
         return remaining
     }
+
+    // ---- Visualizer --------------------------------------------------------
+    private const val KEY_VISUALIZER = "visualizer_style"
+
+    /** Settings > Visualizer. Off by default; an unknown stored id reads as off. */
+    var visualizerStyle: VisualizerStyle
+        get() = p()?.getString(KEY_VISUALIZER, null)
+            .let { id -> VisualizerStyle.entries.firstOrNull { it.id == id } }
+            ?: VisualizerStyle.OFF
+        set(value) {
+            p()?.edit()?.putString(KEY_VISUALIZER, value.id)?.apply()
+        }
+}
+
+/** What Now Playing draws along with the music. [id] is the stored value. */
+enum class VisualizerStyle(val id: String) {
+    OFF("off"),
+    SPECTRUM("spectrum"),
+    WAVE("wave"),
+
+    /** The whole track's shape as the seek bar. */
+    WAVEFORM("waveform")
 }
 
 /**

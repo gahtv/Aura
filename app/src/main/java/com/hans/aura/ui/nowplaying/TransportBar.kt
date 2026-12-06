@@ -50,6 +50,7 @@ import androidx.graphics.shapes.Morph
 import androidx.media3.common.Player
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
+import com.hans.aura.playback.TrackWaveform
 import com.hans.aura.ui.common.formatDuration
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.player.rememberPlaybackPosition
@@ -80,7 +81,8 @@ internal fun LiveTransportBar(
     onToggleFavorite: (() -> Unit)? = null,
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
-    onToggleDimMode: (() -> Unit)? = null
+    onToggleDimMode: (() -> Unit)? = null,
+    waveform: TrackWaveform? = null
 ) {
     TransportBarContent(
         player = player,
@@ -95,7 +97,7 @@ internal fun LiveTransportBar(
         seekSection = {
             val position = rememberPlaybackPosition(player)
             val duration by player.durationMs.collectAsState()
-            SeekSection({ position.value }, duration, isPlaying, playPauseFocus, player::seekBy)
+            SeekSection({ position.value }, duration, isPlaying, playPauseFocus, player::seekBy, waveform)
         }
     )
 }
@@ -112,7 +114,8 @@ internal fun TransportBar(
     onToggleFavorite: (() -> Unit)? = null,
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
-    onToggleDimMode: (() -> Unit)? = null
+    onToggleDimMode: (() -> Unit)? = null,
+    waveform: TrackWaveform? = null
 ) {
     TransportBarContent(
         player = player,
@@ -125,7 +128,7 @@ internal fun TransportBar(
         dimMode = dimMode,
         onToggleDimMode = onToggleDimMode,
         seekSection = {
-            SeekSection({ position }, duration, isPlaying, playPauseFocus, player::seekBy)
+            SeekSection({ position }, duration, isPlaying, playPauseFocus, player::seekBy, waveform)
         }
     )
 }
@@ -136,12 +139,14 @@ private fun SeekSection(
     duration: Long,
     isPlaying: Boolean,
     playPauseFocus: FocusRequester,
-    onSeek: (Long) -> Unit
+    onSeek: (Long) -> Unit,
+    waveform: TrackWaveform? = null
 ) {
     WavySeekBar(
         progress = { if (duration > 0) position().toFloat() / duration else 0f },
         isPlaying = isPlaying,
         modifier = Modifier.focusProperties { down = playPauseFocus },
+        waveform = waveform,
         onSeek = onSeek
     )
     Spacer(Modifier.height(AuraSpacing.xs))

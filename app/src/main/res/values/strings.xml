@@ -352,4 +352,16 @@
     <string name="settings_add_account">Add account</string>
     <string name="settings_session">Session</string>
     <string name="settings_sign_out">Sign out</string>
+
+    <!-- Remote pairing prompt: the device's own name is shown between title and message -->
+    <string name="pairing_title">Allow remote control?</string>
+    <string name="pairing_message">wants to control playback, the queue and navigation on this device.</string>
+    <string name="pairing_unknown_device">Unknown device</string>
+    <string name="pairing_allow">Allow</string>
+    <string name="pairing_deny">Deny</string>
+
+    <!-- Android TV home screen and system search -->
+    <string name="channel_name">Aura — Recent &amp; Atmos</string>
+    <string name="searchable_hint">Search Aura music</string>
+    <string name="searchable_description">Artists, albums, and tracks in Aura</string>
 </resources>

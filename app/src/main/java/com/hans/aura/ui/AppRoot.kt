@@ -38,6 +38,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import com.hans.aura.AuraApp
 import com.hans.aura.remote.MirrorPairingHost
+import com.hans.aura.tvchannel.refreshHomeChannel
 import com.hans.aura.ui.collection.ArtistScreen
 import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHosts
@@ -72,6 +73,7 @@ import com.hans.aura.ui.shell.endSession
 import com.hans.aura.ui.shell.rememberRailPlayback
 import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.Canvas
+import com.hans.aura.data.Prefs
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
@@ -105,7 +107,7 @@ fun AppRoot() {
     // user) is recreation-stable, so after process death / Activity recreation
     // with the same profile rememberNavBackStack finds this profile's saved
     // stack again. A switch to another profile changes the key and disposes the
-    // old subtree (nav stack + saveable state): the new profile starts on Home,
+    // old subtree (nav stack + saveable state): the new profile opens the start screen,
     // and signing out drops the old stack so it cannot come back on sign-in.
     val session = app.jellyfin.auth.session
     val sessionKey = remember(sessionGeneration, session) {
@@ -118,7 +120,9 @@ fun AppRoot() {
     key(sessionKey) {
     val sessionOwner = sessionViewModels.owner
     val player = remember { PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session } }
-    val nav = rememberNavState()
+    // Read once per session: changing the setting applies to the next launch.
+    val startScreen = remember { NavSpec.startScreen(Prefs.startScreen) }
+    val nav = rememberNavState(startScreen)
 
     val onSignedOut: () -> Unit = {
         sessionViewModels.reset()
@@ -211,6 +215,11 @@ fun AppRoot() {
                 app.container.media.refreshLibraryList()
             }.onFailure { android.util.Log.w("AURA_LIBS", "library list refresh failed: ${it.message}") }
         }
+    }
+
+    // Home publishes the launcher channel when it loads; other start screens may never open it.
+    LaunchedEffect(Unit) {
+        if (startScreen != Screen.Home) session?.let { refreshHomeChannel(app, it) }
     }
 
     // Keep the screen awake while music plays (no screensaver mid-album).
@@ -338,7 +347,7 @@ fun AppRoot() {
  * Recreation-stable identity of the signed-in session, used as the composition
  * key for the whole signed-in subtree. Both fields survive process death, so
  * the same profile rebuilds the same key (and restores its back stack), while
- * a different profile gets a different key (and a fresh stack on Home).
+ * a different profile gets a different key (and a fresh stack).
  */
 private data class SessionKey(
     val serverUrl: String,
@@ -438,7 +447,8 @@ private fun DestinationHost(
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,
             onSwitchCategory = actions::onSwitchLibraryCategory,
-            likedOnly = top == Screen.Liked
+            likedOnly = top == Screen.Liked,
+            initialFocus = pendingFocus
         )
 
         Screen.Settings -> SettingsScreen(

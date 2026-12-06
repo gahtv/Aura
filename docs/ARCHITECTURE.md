@@ -214,6 +214,9 @@ Consequences that are easy to break:
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
+- A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
+  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
+  `pendingFocus`, so its content claims focus once loaded.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations
@@ -441,7 +444,8 @@ metadata.
 
 - **Home-screen channel** — `HomeChannelPublisher` publishes "Aura — Recent & Atmos"
   through `TvContract` preview programs (needs `WRITE_EPG_DATA`). Calls are wrapped in
-  `runCatching`, so non-TV devices and Robolectric fail silently.
+  `runCatching`, so non-TV devices and Robolectric fail silently. `HomeViewModel` publishes
+  after loading its shelves; with another start screen, `refreshHomeChannel` does it at launch.
 - **Global search** — `AuraSearchProvider` answers the launcher's search with results
   from the active Jellyfin session; with no session it returns nothing.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and

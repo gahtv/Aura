@@ -50,9 +50,10 @@ internal interface NavActions {
 /**
  * Back stack + focus bookkeeping for the whole app.
  *
- *  - [pendingFocus] is set when a screen is PUSHED, or when a restored stack
- *    deeper than Home comes back, so the top entry claims focus on entry
- *    (TV has no automatic initial focus for new content).
+ *  - [pendingFocus] is set when a screen is PUSHED, or when the initial stack
+ *    (restored, or a configured start screen) is anything but Home alone, so
+ *    the top entry claims focus on entry (TV has no automatic initial focus
+ *    for new content).
  *  - [focusTick] is bumped on BACK so the revealed screen pulls focus back into
  *    its content.
  */
@@ -113,9 +114,10 @@ internal class NavState(
             .map { (it as StackEntry).screen }
             .firstOrNull(NavSpec::isLibraryScreen) ?: Screen.Albums
         // A restored stack deeper than Home was a pushed screen, so its top
-        // entry claims content focus like a fresh push would. A single-entry
-        // Home stack keeps cold-start behavior.
-        pendingFocus = backing.size > 1
+        // entry claims content focus like a fresh push would, and so does a
+        // start screen other than Home. A single-entry Home stack keeps
+        // cold-start behavior.
+        pendingFocus = backing.size > 1 || top != Screen.Home
     }
 
     private fun newEntry(screen: Screen, openedFromRail: Boolean = false) =
@@ -236,10 +238,11 @@ internal class NavState(
  * Session back stack, restored across process death by `rememberNavBackStack`.
  * Call this inside AppRoot's recreation-stable session key
  * (`SessionKey(serverUrl, userId)`), never a counter that resets on recreation:
- * the same profile restores its stack, while a profile switch starts fresh.
+ * the same profile restores its stack, while a profile switch starts fresh on
+ * [start]. A restored stack wins over [start].
  */
 @Composable
-internal fun rememberNavState(): NavState {
-    val backStack = rememberNavBackStack(StackEntry(0L, Screen.Home))
+internal fun rememberNavState(start: Screen = Screen.Home): NavState {
+    val backStack = rememberNavBackStack(StackEntry(0L, start))
     return remember(backStack) { NavState(backStack) }
 }

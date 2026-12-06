@@ -198,6 +198,16 @@ internal object NavSpec {
         screen is Screen.Albums || screen is Screen.Artists ||
             screen is Screen.Tracks || screen is Screen.Playlists
 
+    /** Screens offered in Settings > Start screen, in display order. */
+    val startScreens: List<Screen> = listOf(
+        Screen.Home, Screen.Playlists, Screen.Albums, Screen.Artists,
+        Screen.Tracks, Screen.Liked, Screen.Genres
+    )
+
+    /** Screen for a stored start-screen key; Home when unset or unknown. */
+    fun startScreen(storedKey: String?): Screen =
+        startScreens.firstOrNull { key(it) == storedKey } ?: Screen.Home
+
     /** Remote routes that replace the stack instead of pushing onto it. */
     private val rootRoutes = setOf(
         ScreenMeta.HOME, ScreenMeta.ARTISTS, ScreenMeta.ALBUMS, ScreenMeta.TRACKS,

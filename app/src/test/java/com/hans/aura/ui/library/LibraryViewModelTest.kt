@@ -50,6 +50,7 @@ class LibraryViewModelTest {
     private val store = ViewModelStore()
     private val requests = Channel<CompletableDeferred<ItemsResponse>>(Channel.UNLIMITED)
     private val queries = Channel<LibraryFilter.ItemsQuery>(Channel.UNLIMITED)
+    private var atmosScan = CompletableDeferred<Set<String>>(emptySet())
     private lateinit var app: AuraApp
 
     @Before
@@ -62,7 +63,7 @@ class LibraryViewModelTest {
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val id = "test"
-            override suspend fun atmosAlbumIds(): Set<String> = emptySet()
+            override suspend fun atmosAlbumIds(): Set<String> = atmosScan.await()
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 val response = CompletableDeferred<ItemsResponse>()
                 queries.send(query)
@@ -129,6 +130,22 @@ class LibraryViewModelTest {
 
         model.onLibraryRevision(1)
         assertTrue(queries.tryReceive().isFailure)
+    }
+
+    @Test
+    fun `an index change does not discard a running Atmos scan`() = runBlocking {
+        atmosScan = CompletableDeferred()
+        val model = model()
+        val albums = listOf(JellyfinItem(id = "0", type = "MusicAlbum"))
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = albums, totalRecordCount = 1))
+        withTimeout(5000) { model.state.first { !it.loading && it.items.isNotEmpty() } }
+        model.onLibraryRevision(1)
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = albums, totalRecordCount = 1))
+        withTimeout(5000) { model.state.first { !it.loading } }
+
+        atmosScan.complete(setOf("0"))
+        withTimeout(5000) { model.state.first { it.atmosAlbumIds == setOf("0") } }
+        Unit
     }
 
     @Test

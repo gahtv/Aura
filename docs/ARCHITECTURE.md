@@ -214,6 +214,9 @@ Consequences that are easy to break:
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
+- A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
+  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
+  `pendingFocus`, so its content claims focus once loaded.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations

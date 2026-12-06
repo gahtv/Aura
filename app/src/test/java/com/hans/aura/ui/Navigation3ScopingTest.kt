@@ -276,6 +276,24 @@ class Navigation3ScopingTest {
         waitForText("stack=home>col:a>artist:x>col:a>col:b")
     }
 
+    /** The start screen seeds a fresh stack only; a restored stack wins. */
+    @Test
+    fun startScreenSeedsAFreshStackAndARestoredStackWins() {
+        val restoration = StateRestorationTester(compose)
+        var start: Screen = Screen.Playlists
+        var nav: NavState? = null
+        restoration.setContent { nav = rememberNavState(start) }
+        compose.runOnIdle {
+            assertEquals(listOf<Screen>(Screen.Playlists), nav!!.stack)
+            nav!!.push(Screen.Queue)
+            start = Screen.Albums
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(listOf(Screen.Playlists, Screen.Queue), nav!!.stack)
+        }
+    }
+
     /** A restored stack resumes ids above the highest id it brought back. */
     @Test
     fun restoredBackingListContinuesEntryIdsAboveTheRestoredMaximum() {

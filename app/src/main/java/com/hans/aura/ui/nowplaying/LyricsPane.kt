@@ -112,7 +112,9 @@ internal fun LyricsPane(
     headerReturn: FocusId? = null,
     enterOnCurrentLine: Boolean = false,
     onEntryDispatched: () -> Unit = {},
-    onTargets: ((FocusId?, FocusId?) -> Unit)? = null
+    onTargets: ((FocusId?, FocusId?) -> Unit)? = null,
+    // Plain-text lyrics count as unavailable for a host that only follows along.
+    syncedOnly: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val item by player.current.collectAsState()
@@ -130,7 +132,7 @@ internal fun LyricsPane(
     // while a fetch is in flight.
     LaunchedEffect(lines) {
         val loaded = lines ?: return@LaunchedEffect
-        onAvailability?.invoke(loaded.isNotEmpty())
+        onAvailability?.invoke(loaded.isNotEmpty() && (!syncedOnly || loaded.first().isSynced))
     }
 
     // +offset = the highlighted line is one step EARLIER than the audio clock.

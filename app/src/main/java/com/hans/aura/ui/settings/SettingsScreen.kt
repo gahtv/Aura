@@ -391,6 +391,8 @@ fun SettingsScreen(
 
             item { VisualizerSettings() }
 
+            item { ScreensaverSettings() }
+
             item {
                 androidx.tv.material3.Text("Lyrics", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
@@ -547,7 +549,7 @@ private fun startScreenLabel(screen: Screen): String =
         ?: RailDestination.forStack(listOf(screen)).label
 
 /**
- * Generic on/off row for the Playback section. Focus flag wired BEFORE
+ * Generic on/off row. Focus flag wired BEFORE
  * .clickable (the app-wide rule) so the focused border actually renders.
  */
 @Composable

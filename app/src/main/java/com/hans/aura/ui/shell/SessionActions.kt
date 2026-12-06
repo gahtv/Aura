@@ -39,6 +39,7 @@ internal fun endSession(
     val oldUrl = oldSession?.serverUrl ?: app.jellyfin.auth.lastServerUrl
     val oldHost = AuthStore.host(oldUrl)
     val playerItems = player.teardown()
+    app.container.player.value = null
     // Dismiss any open long-press menu or playlist picker before its tracks or
     // focus requesters can leak across sessions.
     ContextMenuHost.close()
@@ -82,6 +83,7 @@ internal fun switchSession(
     // The old profile's in-flight writes must not land in the new profile's
     // library; cancel them before the session changes.
     player.teardown()
+    app.container.player.value = null
     ContextMenuHost.close()
     app.container.mutations.reset()
     app.container.session.reset()

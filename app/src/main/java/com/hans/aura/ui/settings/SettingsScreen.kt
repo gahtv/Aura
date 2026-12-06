@@ -183,6 +183,7 @@ fun SettingsScreen(
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
                 }
+                LibraryIndexSetting(app)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
 
                 androidx.tv.material3.Text("Libraries shown in Aura", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
@@ -384,7 +385,7 @@ fun SettingsScreen(
  * .clickable (the app-wide rule) so the focused border actually renders.
  */
 @Composable
-private fun SettingsToggleRow(
+internal fun SettingsToggleRow(
     title: String,
     subtitle: String?,
     checked: Boolean,

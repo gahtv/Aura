@@ -107,6 +107,8 @@ internal fun LibraryScreen(
 
     LaunchedEffect(refreshKey) { viewModel.onRefreshKey(refreshKey) }
     LaunchedEffect(viewModel) { viewModel.refreshLikedIfEvicted() }
+    val libraryRevision by app.container.media.libraryRevisions.collectAsState()
+    LaunchedEffect(libraryRevision, state.initialized, state.loading) { viewModel.onLibraryRevision(libraryRevision) }
 
     fun trackMenu(track: Track, onRemove: (() -> Unit)? = null) =
         com.hans.aura.ui.common.ContextMenuHost.open(

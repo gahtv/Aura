@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Aura</string>
+
+    <!-- Local library index -->
+    <string name="index_title">Fast library index</string>
+    <string name="index_off">Keeps a copy of your library list on this device, so browsing, sorting and search don\'t wait for the server.</string>
+    <string name="index_starting">Checking the library…</string>
+    <string name="index_building">Building: %1$d of %2$d. Lists come from the server until it is done.</string>
+    <string name="index_updating">Updating: %1$d of %2$d.</string>
+    <plurals name="index_ready">
+        <item quantity="one">Ready: %1$d track. Updated %2$s.</item>
+        <item quantity="other">Ready: %1$d tracks. Updated %2$s.</item>
+    </plurals>
+    <string name="index_refresh_failed">The last update did not finish. Aura uses the previous copy and tries again when you reopen it.</string>
+    <string name="index_build_failed">Could not finish. Lists come from the server; Aura tries again when you reopen it.</string>
 </resources>

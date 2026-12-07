@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hans.aura.data.LibraryRef
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artwork
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -321,6 +322,7 @@ class Navigation3ScopingTest {
         )
         MusicSources.install(object : MusicSource by base {
             override val id = "nav3-scoping-test"
+            override suspend fun refreshLibraryList() = emptyList<LibraryRef>()
             // No play history and nothing cached, so every load is observable
             // and a fresh ViewModel always refetches.
             override val hasPlayHistory = false

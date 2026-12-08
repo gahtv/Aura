@@ -588,6 +588,7 @@ class MediaRepository(
             if (!resp.isSuccessful) throw HttpException(resp)
             LibraryCache.evict("col:$playlistId")
             LibraryCache.evict("home_playlists:$uid")
+            LibraryCache.evictWhere { it.startsWith("home_pinned:$uid:") }
             LibraryCache.clearDiskLists()
         }
     }

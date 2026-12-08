@@ -232,6 +232,16 @@ object Prefs {
         writeRecentSearches(remaining)
         return remaining
     }
+
+    // ---- Local library index -------------------------------------------------
+    private const val KEY_LIBRARY_INDEX = "library_index"
+
+    /** Settings > "Fast library index": browse, sort and search from a local copy. */
+    var libraryIndex: Boolean
+        get() = p()?.getBoolean(KEY_LIBRARY_INDEX, false) ?: false
+        set(value) {
+            p()?.edit()?.putBoolean(KEY_LIBRARY_INDEX, value)?.apply()
+        }
 }
 
 /**

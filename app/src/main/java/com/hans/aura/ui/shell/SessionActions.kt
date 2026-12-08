@@ -43,6 +43,7 @@ internal fun endSession(
     Favorites.clear()
     PagedLibrary.clear()
     AtmosCatalog.clear()
+    app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
     HomeChannelPublisher.clear(app)
     if (forgetServer) app.jellyfin.auth.clearServer() else app.jellyfin.auth.clearSession()
@@ -77,6 +78,7 @@ internal fun switchSession(
     Favorites.clear()
     PagedLibrary.clear()
     AtmosCatalog.clear()
+    app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
     app.jellyfin.auth.save(target)
     android.util.Log.i(

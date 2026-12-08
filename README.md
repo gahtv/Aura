@@ -92,7 +92,8 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
   a browser remote with queue, lyrics and on-screen mirroring.
 - **Fast starts** — library lists and the Atmos catalogue persist in a Room cache
   (24-hour lifetime, refreshable from Settings), and release builds ship a baseline
-  profile.
+  profile. The optional **Fast library index** (Settings > Library) keeps the whole library
+  list on the device, so browsing, sorting and search don't wait for the server.
 
 ## Getting started
 

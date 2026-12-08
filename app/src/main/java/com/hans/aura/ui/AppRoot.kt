@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -209,8 +210,16 @@ fun AppRoot() {
             val session = app.jellyfin.auth.session ?: return@LaunchedEffect
             runCatching {
                 app.container.media.refreshLibraryList()
+                app.container.libraryIndex.refresh()
             }.onFailure { android.util.Log.w("AURA_LIBS", "library list refresh failed: ${it.message}") }
         }
+    }
+
+    // Local library index (opt-in): catch up on launch, on every return to the app and
+    // after the library selection changed. A no-op while the setting is off.
+    LifecycleResumeEffect(sessionViewModels.refreshKey) {
+        app.container.libraryIndex.refresh()
+        onPauseOrDispose { }
     }
 
     // Keep the screen awake while music plays (no screensaver mid-album).

@@ -31,9 +31,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.Headers.Companion.toHeaders
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 /** Loudness of a whole track in [SIZE] equal steps, one unsigned byte each. */
 @Immutable
@@ -206,11 +210,20 @@ private const val MAX_STREAM_BYTES = 400L * 1024 * 1024
 
 private val streamClient by lazy { OkHttpClient.Builder().readTimeout(15, TimeUnit.SECONDS).build() }
 
+/** Enough for an HTTP to HTTPS upgrade behind a proxy or two. */
+private const val MAX_REDIRECTS = 5
+
 /**
  * Downloads [url] into [file]; false when the server refuses it or it exceeds
  * [maxBytes]. MediaExtractor's own HTTP client has no read timeout and cannot be
  * interrupted, so a stalled server would hold the only worker. Here a stall
  * ends with the client's timeout, and cancelling the caller ends it at once.
+ *
+ * Redirects are followed here rather than by OkHttp, which drops `Authorization`
+ * whenever the scheme, host or port changes: a server that upgrades its audio URLs
+ * from HTTP to HTTPS would then refuse the waveform copy while the player, which
+ * keeps its headers on every hop, still plays the track. [keepsCredentials] decides
+ * which hops still get [headers].
  */
 internal suspend fun downloadStream(
     client: OkHttpClient,
@@ -218,33 +231,59 @@ internal suspend fun downloadStream(
     headers: Map<String, String>,
     file: File,
     maxBytes: Long = MAX_STREAM_BYTES
-): Boolean = coroutineScope {
-    val call = client.newCall(Request.Builder().url(url).headers(headers.toHeaders()).build())
+): Boolean {
+    val direct = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    var target = url.toHttpUrlOrNull() ?: return false
+    var sent = headers
+    repeat(MAX_REDIRECTS + 1) {
+        val call = direct.newCall(Request.Builder().url(target).headers(sent.toHeaders()).build())
+        val from = target
+        val next = call.executeCancellable { response ->
+            when {
+                !response.isRedirect -> if (save(response, file, maxBytes)) Hop.Saved else Hop.Refused
+                else -> response.header("Location")?.let(from::resolve)?.let(Hop::Redirect) ?: Hop.Refused
+            }
+        }
+        when (next) {
+            Hop.Saved -> return true
+            Hop.Refused -> return false
+            is Hop.Redirect -> {
+                if (!keepsCredentials(target, next.to)) sent = emptyMap()
+                target = next.to
+            }
+        }
+    }
+    return false
+}
+
+/**
+ * Whether a redirect from [from] to [to] may carry the Jellyfin credentials: only
+ * to the same host, either over HTTPS (an upgrade, or a TLS port change) or on the
+ * same plain HTTP origin. Another host or a downgrade to HTTP gets no headers.
+ */
+internal fun keepsCredentials(from: HttpUrl, to: HttpUrl): Boolean =
+    from.host == to.host && when (to.scheme) {
+        "https" -> true
+        else -> from.scheme == to.scheme && from.port == to.port
+    }
+
+private sealed interface Hop {
+    data object Saved : Hop
+    data object Refused : Hop
+    data class Redirect(val to: HttpUrl) : Hop
+}
+
+/** Runs [block] on the response; cancelling the caller cancels the call at once. */
+private suspend fun <T> Call.executeCancellable(block: (Response) -> T): T = coroutineScope {
     val canceller = launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
         try {
             awaitCancellation()
         } finally {
-            call.cancel()
+            cancel()
         }
     }
     try {
-        call.execute().use { response ->
-            if (!response.isSuccessful) return@coroutineScope false
-            val input = response.body?.byteStream() ?: return@coroutineScope false
-            file.parentFile?.mkdirs()
-            file.outputStream().use { output ->
-                val buffer = ByteArray(64 * 1024)
-                var total = 0L
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > maxBytes) return@coroutineScope false
-                    output.write(buffer, 0, count)
-                }
-            }
-            true
-        }
+        execute().use(block)
     } catch (e: IOException) {
         // A cancelled call fails with an IOException: report the cancellation instead.
         ensureActive()
@@ -252,6 +291,24 @@ internal suspend fun downloadStream(
     } finally {
         canceller.cancel()
     }
+}
+
+private fun save(response: Response, file: File, maxBytes: Long): Boolean {
+    if (!response.isSuccessful) return false
+    val input = response.body?.byteStream() ?: return false
+    file.parentFile?.mkdirs()
+    file.outputStream().use { output ->
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > maxBytes) return false
+            output.write(buffer, 0, count)
+        }
+    }
+    return true
 }
 
 /**

@@ -203,9 +203,9 @@ internal object TtmlLyrics {
                             val offsetSec = attribute("lyricOffset")?.trim()?.toDoubleOrNull()
                             val offsetMs = offsetSec?.takeIf { it.isFinite() }?.times(1000.0)?.roundToLong()
                             if (offsetMs != null) {
-                                val role = attribute("role")
+                                val role = attribute("role")?.trim()
                                 when {
-                                    role.isNullOrBlank() -> generalOffsetMs = offsetMs
+                                    role.isNullOrEmpty() -> generalOffsetMs = offsetMs
                                     role.equals("spatial", ignoreCase = true) -> spatialOffsetMs = offsetMs
                                 }
                             }

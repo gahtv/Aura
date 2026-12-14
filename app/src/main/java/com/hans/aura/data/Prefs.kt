@@ -272,6 +272,19 @@ object Prefs {
     fun homePins(session: Session): List<String> = stringList(homePinsKey(session))
 
     fun setHomePins(session: Session, ids: List<String>) = putStringList(homePinsKey(session), ids)
+
+    // ---- Start screen ------------------------------------------------------
+    private const val KEY_START_SCREEN = "start_screen"
+
+    /**
+     * Saveable-state key of the screen a fresh launch opens on, or null for
+     * Home. `NavSpec.startScreen` resolves it, so an unknown value is harmless.
+     */
+    var startScreen: String?
+        get() = p()?.getString(KEY_START_SCREEN, null)
+        set(value) {
+            p()?.edit()?.putString(KEY_START_SCREEN, value)?.apply()
+        }
 }
 
 /**

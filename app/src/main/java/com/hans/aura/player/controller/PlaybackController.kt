@@ -3,6 +3,8 @@ package com.hans.aura.player.controller
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -19,6 +21,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.hans.aura.playback.PlaybackService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+internal const val DRIFT_CHECK_INTERVAL_MS = 2_500L
+internal const val DRIFT_REANCHOR_THRESHOLD_MS = 150L
 
 /**
  * The Media3 [MediaController] half of PlayerConnection: connect and listen.
@@ -60,6 +65,26 @@ class PlaybackController(
     @Volatile
     private var released = false
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var driftCheckScheduled = false
+    private val driftCheckRunnable = Runnable {
+        driftCheckScheduled = false
+        if (released) return@Runnable
+        val c = _controller.value ?: return@Runnable
+        val current = _clock.value
+        if (!current.playing) return@Runnable
+        if (!c.isPlaying) {
+            reanchor(c)
+            return@Runnable
+        }
+        val actual = c.currentPosition.coerceAtLeast(0L)
+        val predicted = current.positionAt(SystemClock.uptimeMillis())
+        if (kotlin.math.abs(actual - predicted) > DRIFT_REANCHOR_THRESHOLD_MS) {
+            reanchor(c, actual)
+        }
+        syncDriftCheck()
+    }
+
     private val sessionListener = object : MediaController.Listener {
         @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
         override fun onCustomCommand(
@@ -74,6 +99,7 @@ class PlaybackController(
                 ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
             _clock.value = anchor
             _durationMs.value = anchor.durationMs
+            syncDriftCheck()
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }
@@ -93,6 +119,23 @@ class PlaybackController(
             positionMs, SystemClock.uptimeMillis(), c.playbackParameters.speed, c.isPlaying, duration
         )
         _durationMs.value = duration
+        syncDriftCheck()
+    }
+
+    private fun syncDriftCheck() {
+        if (!released && _controller.value != null && _clock.value.playing) {
+            if (!driftCheckScheduled) {
+                driftCheckScheduled = true
+                handler.postDelayed(driftCheckRunnable, DRIFT_CHECK_INTERVAL_MS)
+            }
+        } else {
+            cancelDriftCheck()
+        }
+    }
+
+    private fun cancelDriftCheck() {
+        handler.removeCallbacks(driftCheckRunnable)
+        driftCheckScheduled = false
     }
 
     fun connect() {
@@ -155,6 +198,7 @@ class PlaybackController(
         }
         c.addListener(l)
         reanchor(c)
+        syncDriftCheck()
 
         val sink = listener ?: return
         sink.onAttached(c)
@@ -169,6 +213,8 @@ class PlaybackController(
      */
     fun release() {
         released = true
+        handler.removeCallbacksAndMessages(null)
+        driftCheckScheduled = false
         _controller.value?.let { c -> runCatching { c.release() } }
         _controller.value = null
         _clock.value = PlaybackAnchor(anchorUptimeMs = SystemClock.uptimeMillis())

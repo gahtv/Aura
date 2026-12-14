@@ -37,6 +37,27 @@ import kotlinx.coroutines.launch
 private const val PLAY_REPORT_INTERVAL_MS = 30L * 60L * 1000L
 
 /**
+ * Compressed passthrough bitstreams (E-AC-3 JOC / Dolby Atmos among them) need
+ * a fresh decoder/sink on gapless auto-transition: reusing the previous track's
+ * output leaves the bitstream clock drifted. PCM and other decoded formats keep
+ * gapless playback, and a reset re-seeks the same item to position 0 so the
+ * next encoded track is opened cleanly.
+ */
+internal fun resetPassthroughOnAutoTransition(
+    player: Player,
+    reason: Int,
+    audioMimeType: String?
+): Boolean {
+    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return false
+    if (!shouldReleasePausedAudioOutput(audioMimeType)) return false
+    val index = player.currentMediaItemIndex
+    if (index == C.INDEX_UNSET) return false
+    AuraLog.i(AuraTag.PLAY, "passthrough auto-transition sink reset idx=$index mime=$audioMimeType")
+    player.seekTo(index, 0L)
+    return true
+}
+
+/**
  * Owns the ExoPlayer instance. Direct play only: the container is fetched
  * progressively over HTTP and handed to the platform MediaCodec renderer,
  * which bitstreams E-AC-3 / E-AC-3 JOC (Dolby Digital Plus with Atmos) to
@@ -76,7 +97,11 @@ class PlaybackService : MediaSessionService() {
                 reporter?.onError(error)
             }
 
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null) {
+                    resetPassthroughOnAutoTransition(player, reason, player.audioFormat?.sampleMimeType)
+                }
                 // Media3 1.6 deduplicates identical repeat transitions at the controller.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
                     mediaSession?.broadcastCustomCommand(

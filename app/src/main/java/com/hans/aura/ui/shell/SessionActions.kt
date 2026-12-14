@@ -45,6 +45,7 @@ internal fun endSession(
     AtmosCatalog.clear()
     app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
+    app.container.waveforms.clear()
     HomeChannelPublisher.clear(app)
     if (forgetServer) app.jellyfin.auth.clearServer() else app.jellyfin.auth.clearSession()
     val evicted = "evicted library=$library paged=$paged atmos=$atmos " +
@@ -80,6 +81,7 @@ internal fun switchSession(
     AtmosCatalog.clear()
     app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
+    app.container.waveforms.clear()
     app.jellyfin.auth.save(target)
     android.util.Log.i(
         "AURA_AUTH",

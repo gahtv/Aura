@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hans.aura.data.LibraryRef
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artwork
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -276,6 +277,24 @@ class Navigation3ScopingTest {
         waitForText("stack=home>col:a>artist:x>col:a>col:b")
     }
 
+    /** The start screen seeds a fresh stack only; a restored stack wins. */
+    @Test
+    fun startScreenSeedsAFreshStackAndARestoredStackWins() {
+        val restoration = StateRestorationTester(compose)
+        var start: Screen = Screen.Playlists
+        var nav: NavState? = null
+        restoration.setContent { nav = rememberNavState(start) }
+        compose.runOnIdle {
+            assertEquals(listOf<Screen>(Screen.Playlists), nav!!.stack)
+            nav!!.push(Screen.Queue)
+            start = Screen.Albums
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(listOf(Screen.Playlists, Screen.Queue), nav!!.stack)
+        }
+    }
+
     /** A restored stack resumes ids above the highest id it brought back. */
     @Test
     fun restoredBackingListContinuesEntryIdsAboveTheRestoredMaximum() {
@@ -321,6 +340,7 @@ class Navigation3ScopingTest {
         )
         MusicSources.install(object : MusicSource by base {
             override val id = "nav3-scoping-test"
+            override suspend fun refreshLibraryList() = emptyList<LibraryRef>()
             // No play history and nothing cached, so every load is observable
             // and a fresh ViewModel always refetches.
             override val hasPlayHistory = false

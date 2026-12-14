@@ -100,6 +100,22 @@ class ProviderLyricsTest {
     }
 
     @Test
+    fun `saving spatial lyrics seeds both stereo and spatial caches without refetch`() = runTest {
+        val ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"><head><metadata><iTunesMetadata><audio lyricOffset="-1.300" role="spatial"/></iTunesMetadata></metadata></head><body><div><p begin="2s" end="4s">Lead</p></div></body></tt>"""
+        reply(200, """{"LyricText":"${ttml.replace("\"", "\\\"")}"}""")
+        assertEquals(ProviderLyricsResult.Success(Unit), source.saveProviderLyrics("song", "LrcLib:42="))
+        assertRequest("POST", savePath)
+
+        val spatial = source.lyricsTimed("song", isSpatial = true)?.single()
+        assertEquals(700L, spatial?.startMs)
+        assertEquals(2700L, spatial?.endMs)
+        val stereo = source.lyricsTimed("song", isSpatial = false)?.single()
+        assertEquals(2000L, stereo?.startMs)
+        assertEquals(4000L, stereo?.endMs)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun `cached web lyrics skip the track metadata fetch`() = runTest {
         Prefs.init(ApplicationProvider.getApplicationContext<Context>())
         Prefs.lyricsWebFallback = true

@@ -106,10 +106,12 @@ class JellyfinSource(
             val web = webLyricMatches[matchId]
             val response = if (web == null) client.api.downloadRemoteLyrics(itemId, matchId)
             else client.api.uploadLyrics(itemId, web.fileName, web.text.toRequestBody(PLAIN_TEXT))
-            val lines = LyricsStore.parseResponseOffMain(response)
-            // Jellyfin queues a metadata refresh after saving. Use the returned lyrics now.
+            val stereoLines = LyricsStore.parseResponseOffMain(response, isSpatial = false)
+            val spatialLines = LyricsStore.parseResponseOffMain(response, isSpatial = true)
+            // Jellyfin queues a metadata refresh after saving. Seed both timing modes now.
             serverLyrics.keys.removeIf { it.first == itemId }
-            if (lines.isNotEmpty()) serverLyrics[itemId to false] = lines
+            if (stereoLines.isNotEmpty()) serverLyrics[itemId to false] = stereoLines
+            if (spatialLines.isNotEmpty()) serverLyrics[itemId to true] = spatialLines
             webLyricsFound.remove(itemId)
             Unit
         }

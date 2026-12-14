@@ -698,8 +698,8 @@ class MediaRepository(
         }
     }
 
-    suspend fun preferredLyrics(itemId: String): List<LyricLine> = withContext(Dispatchers.IO) {
-        LyricsStore.fetchPreferred(api(), itemId)
+    suspend fun preferredLyrics(itemId: String, isSpatial: Boolean = false): List<LyricLine> = withContext(Dispatchers.IO) {
+        LyricsStore.fetchPreferred(api(), itemId, isSpatial)
     }
 
     internal suspend fun rawInstantMix(itemId: String, limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {

@@ -83,6 +83,8 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 - **Playlists** — create, add, remove and reorder.
 - **Sign in from your phone** — Quick Connect shows a code to approve in Jellyfin Web
   or a phone app; switch between saved profiles on the same server from Settings.
+- **Choose your start screen** — open on Home, Playlists, Albums, Artists, Tracks,
+  Liked or Genres.
 - **Choose your libraries** — switched-off libraries are never queried, so their
   music never appears on Home, in search or in the caches.
 - **Android TV integration** — a Home-screen channel with recent and Atmos albums,

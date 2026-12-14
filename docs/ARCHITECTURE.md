@@ -135,7 +135,8 @@ and its `CacheDisk` adapter, then wires the long-lived stores in dependency orde
 1. `Prefs` — file-backed settings; everything else reads it.
 2. `LibraryCache` — memory and Room-backed TTL cache whose keys carry the library selection
    `Prefs` owns. `AtmosCatalog` also uses the disk adapter.
-3. `AtmosFilter` — mirrors `Prefs.atmosOnly` as Compose state.
+3. `AtmosFilter` — mirrors `Prefs.atmosOnly` as Compose state; `HomeLayouts` mirrors the
+   Home layout as a `StateFlow`.
 4. `MirrorServer` — device name + stored pairing token (needs the application context).
 5. `JellyfinClient` — session store + Retrofit; needs readable prefs.
 6. `MediaRepository` — main-safe facade over the browse layer, over the client.
@@ -217,6 +218,9 @@ Consequences that are easy to break:
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
+- A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
+  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
+  `pendingFocus`, so its content claims focus once loaded.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations
@@ -396,6 +400,21 @@ Failures reach the user as `UiError` state rendered by `ui/common/ErrorPane.kt` 
 Retry) on Home, Library, Collection, Artist, Genres and Search. The logging stays: a screen
 that fails shows a retry affordance instead of an empty grid.
 
+### Home layout and pins
+
+`data/HomeLayout.kt` owns which Home sections show and in what order. `HomeSection.key` is
+both the persisted name and the lazy-list key, so it must not change. `HomeLayout.merge`
+ignores unknown stored keys and puts a section the stored order lacks after its default
+predecessor: adding a row means adding a `HomeSection` in its default place, its data in
+`HomeUiState.items` and its row in `HomeScreen`. The layout is app-wide; `HomePins` (playlist
+ids in pin order) is per server and user, and a pin whose playlist is gone is kept but not drawn.
+
+`HomeViewModel` follows both while Home is in the background and loads only what
+`HomeLayout.needs`. Quick access keeps recently played, recently added and playlists loaded
+even when those rows are hidden. The launcher channel is built from the loaded recent and
+Atmos albums, so it is not republished while neither is loaded. The hero is not a list row: it
+sits above the list and belongs to the top row.
+
 ## Design tokens
 
 `ui/theme/Tokens.kt` is the 10-foot scale: `AuraColors` (cursor ring, focused fill, scrims,
@@ -472,7 +491,8 @@ metadata.
 
 - **Home-screen channel** — `HomeChannelPublisher` publishes "Aura — Recent & Atmos"
   through `TvContract` preview programs (needs `WRITE_EPG_DATA`). Calls are wrapped in
-  `runCatching`, so non-TV devices and Robolectric fail silently.
+  `runCatching`, so non-TV devices and Robolectric fail silently. `HomeViewModel` publishes
+  after loading its shelves; with another start screen, `refreshHomeChannel` does it at launch.
 - **Global search** — `AuraSearchProvider` answers the launcher's search with results
   from the active Jellyfin session; with no session it returns nothing.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and

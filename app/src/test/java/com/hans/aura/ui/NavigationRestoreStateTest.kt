@@ -3,6 +3,7 @@ package com.hans.aura.ui
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.hans.aura.ui.nav.CollectionKind
+import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.nav.StackEntry
@@ -94,6 +95,27 @@ class NavigationRestoreStateTest {
         val nav = restored(Screen.Home)
         assertFalse(nav.pendingFocus)
         assertEquals(0, nav.focusTick)
+    }
+
+    @Test
+    fun startScreenOtherThanHomeRequestsFocusAndResumesItsLibraryCategory() {
+        val nav = restored(Screen.Playlists)
+        assertTrue(nav.pendingFocus)
+        assertEquals(Screen.Playlists, nav.lastLibraryTab)
+
+        nav.back()
+        assertEquals(Screen.Home, nav.top)
+        assertFalse(nav.pendingFocus)
+    }
+
+    @Test
+    fun startScreenKeysRoundTripAndFallBackToHome() {
+        NavSpec.startScreens.forEach { screen ->
+            assertEquals(screen, NavSpec.startScreen(NavSpec.key(screen)))
+            assertTrue(NavSpec.isSessionScopedTabRoot(screen))
+        }
+        assertEquals(Screen.Home, NavSpec.startScreen(null))
+        assertEquals(Screen.Home, NavSpec.startScreen("col:gone"))
     }
 
     @Test

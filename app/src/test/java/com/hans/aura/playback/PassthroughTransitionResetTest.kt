@@ -13,9 +13,9 @@ import org.junit.Test
 class PassthroughTransitionResetTest {
 
     @Test
-    fun `auto transition resets sink for encoded passthrough formats when playing`() {
+    fun `auto transition seeks to 1ms when at 0ms for encoded passthrough formats`() {
         listOf("audio/eac3-joc", "audio/eac3", "audio/ac3", "audio/true-hd").forEach { mime ->
-            val player = RecordingPlayer(index = 2, playWhenReady = true)
+            val player = RecordingPlayer(index = 2, currentPosition = 0L)
             val reset = resetPassthroughOnAutoTransition(
                 player.proxy,
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
@@ -23,18 +23,14 @@ class PassthroughTransitionResetTest {
                 sinkEncoded = true
             )
             assertTrue(mime, reset)
-            assertEquals(
-                mime,
-                listOf("stop", "seekTo(2, 0)", "prepare", "play"),
-                player.actions
-            )
+            assertEquals(mime, listOf("seekTo(2, 1)"), player.actions)
         }
     }
 
     @Test
-    fun `auto transition resets sink without resuming when paused`() {
+    fun `auto transition seeks to 0ms when past 0ms for encoded passthrough formats`() {
         listOf("audio/eac3-joc", "audio/eac3", "audio/ac3", "audio/true-hd").forEach { mime ->
-            val player = RecordingPlayer(index = 2, playWhenReady = false)
+            val player = RecordingPlayer(index = 2, currentPosition = 42L)
             val reset = resetPassthroughOnAutoTransition(
                 player.proxy,
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
@@ -42,17 +38,13 @@ class PassthroughTransitionResetTest {
                 sinkEncoded = true
             )
             assertTrue(mime, reset)
-            assertEquals(
-                mime,
-                listOf("stop", "seekTo(2, 0)", "prepare"),
-                player.actions
-            )
+            assertEquals(mime, listOf("seekTo(2, 0)"), player.actions)
         }
     }
 
     @Test
     fun `decoded dolby output skips the sink reset`() {
-        val player = RecordingPlayer(index = 2, playWhenReady = true)
+        val player = RecordingPlayer(index = 2, currentPosition = 0L)
         val reset = resetPassthroughOnAutoTransition(
             player.proxy,
             Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
@@ -68,7 +60,7 @@ class PassthroughTransitionResetTest {
     fun `auto transition keeps gapless playback for PCM and decoded formats`() {
         listOf("audio/raw", "audio/flac", "audio/mp4a-latm", "audio/mpeg", null).forEach { mime ->
             listOf(true, false).forEach { encoded ->
-                val player = RecordingPlayer(index = 2, playWhenReady = true)
+                val player = RecordingPlayer(index = 2, currentPosition = 0L)
                 val reset = resetPassthroughOnAutoTransition(
                     player.proxy,
                     Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
@@ -89,7 +81,7 @@ class PassthroughTransitionResetTest {
             Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED,
             Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
         ).forEach { reason ->
-            val player = RecordingPlayer(index = 1, playWhenReady = true)
+            val player = RecordingPlayer(index = 1, currentPosition = 0L)
             val reset = resetPassthroughOnAutoTransition(
                 player.proxy,
                 reason,
@@ -104,7 +96,7 @@ class PassthroughTransitionResetTest {
 
     @Test
     fun `unset index does not reset the sink`() {
-        val player = RecordingPlayer(index = C.INDEX_UNSET, playWhenReady = true)
+        val player = RecordingPlayer(index = C.INDEX_UNSET, currentPosition = 0L)
         val reset = resetPassthroughOnAutoTransition(
             player.proxy,
             Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
@@ -138,7 +130,7 @@ class PassthroughTransitionResetTest {
 
     private class RecordingPlayer(
         private val index: Int,
-        private val playWhenReady: Boolean
+        private val currentPosition: Long
     ) {
         val calls = mutableListOf<String>()
         val actions = mutableListOf<String>()
@@ -149,21 +141,9 @@ class PassthroughTransitionResetTest {
             calls.add(method.name)
             when (method.name) {
                 "getCurrentMediaItemIndex" -> index
-                "getPlayWhenReady" -> playWhenReady
-                "stop" -> {
-                    actions.add("stop")
-                    null
-                }
+                "getCurrentPosition" -> currentPosition
                 "seekTo" -> {
                     actions.add("seekTo(${args[0]}, ${args[1]})")
-                    null
-                }
-                "prepare" -> {
-                    actions.add("prepare")
-                    null
-                }
-                "play" -> {
-                    actions.add("play")
                     null
                 }
                 else -> error("Unexpected call: ${method.name}")

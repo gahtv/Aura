@@ -188,6 +188,7 @@ fun SettingsScreen(
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
                 }
+                LibraryIndexSetting(app)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
 
                 androidx.tv.material3.Text("Libraries shown in Aura", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)

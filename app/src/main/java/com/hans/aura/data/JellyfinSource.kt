@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 class JellyfinSource(
     private val client: JellyfinClient,
     private val media: MediaRepository,
-    private val fetchLyrics: suspend (String) -> List<LyricLine>? = { LyricsStore.fetchCacheable(client.api, it) },
+    private val fetchLyrics: (suspend (String) -> List<LyricLine>?)? = null,
     private val lookupLyrics: suspend (JellyfinItem) -> List<LyricLine> = { Lrclib.lookup(it) },
     private val cachedWebLyrics: (String) -> List<LyricLine>? = { Lrclib.cached(it)?.lines },
     private val searchWebLyrics: suspend (MediaTrack) -> List<Lrclib.Candidate> = { Lrclib.search(it) }
@@ -35,7 +35,7 @@ class JellyfinSource(
     override val playHistoryItemType: String = "Audio"
 
     private val bios = ConcurrentHashMap<String, String>()
-    private val serverLyrics = ConcurrentHashMap<String, List<LyricLine>>()
+    private val serverLyrics = ConcurrentHashMap<Pair<String, Boolean>, List<LyricLine>>()
     private val webLyricsFound = ConcurrentHashMap<String, Boolean>()
     private val webLyricMatches = ConcurrentHashMap<String, WebLyricMatch>()
 
@@ -50,11 +50,15 @@ class JellyfinSource(
         return bios[itemId]?.takeIf { it.isNotBlank() }
     }
 
-    internal suspend fun jellyfinLyrics(itemId: String): List<LyricLine> =
-        serverLyrics[itemId] ?: fetchLyrics(itemId).let { fetched ->
-            if (fetched == null) serverLyrics[itemId].orEmpty()
-            else serverLyrics.putIfAbsent(itemId, fetched) ?: fetched
+    internal suspend fun jellyfinLyrics(itemId: String, isSpatial: Boolean = false): List<LyricLine> {
+        val key = itemId to isSpatial
+        return serverLyrics[key] ?: run {
+            val fetched = if (fetchLyrics != null) fetchLyrics.invoke(itemId)
+                else LyricsStore.fetchCacheable(client.api, itemId, isSpatial)
+            if (fetched == null) serverLyrics[key].orEmpty()
+            else serverLyrics.putIfAbsent(key, fetched) ?: fetched
         }
+    }
 
     fun cachedWebLyricsFound(itemId: String): Boolean? = webLyricsFound[itemId]
 
@@ -102,16 +106,22 @@ class JellyfinSource(
             val web = webLyricMatches[matchId]
             val response = if (web == null) client.api.downloadRemoteLyrics(itemId, matchId)
             else client.api.uploadLyrics(itemId, web.fileName, web.text.toRequestBody(PLAIN_TEXT))
-            val lines = LyricsStore.parseResponseOffMain(response)
-            // Jellyfin queues a metadata refresh after saving. Use the returned lyrics now.
-            if (lines.isEmpty()) serverLyrics.remove(itemId) else serverLyrics[itemId] = lines
+            val stereoLines = LyricsStore.parseResponseOffMain(response, isSpatial = false)
+            val spatialLines = LyricsStore.parseResponseOffMain(response, isSpatial = true)
+            // Jellyfin queues a metadata refresh after saving. Seed both timing modes now.
+            serverLyrics.keys.removeIf { it.first == itemId }
+            if (stereoLines.isNotEmpty()) serverLyrics[itemId to false] = stereoLines
+            if (spatialLines.isNotEmpty()) serverLyrics[itemId to true] = spatialLines
             webLyricsFound.remove(itemId)
             Unit
         }
 
-    override suspend fun lyricsTimed(itemId: String): List<TimedLyricLine>? {
+    override suspend fun lyricsTimed(itemId: String): List<TimedLyricLine>? =
+        lyricsTimed(itemId, isSpatial = false)
+
+    override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean): List<TimedLyricLine>? {
         webLyricsFound.remove(itemId)
-        val local = jellyfinLyrics(itemId)
+        val local = jellyfinLyrics(itemId, isSpatial)
         val lines = if (local.isNotEmpty() || !Prefs.lyricsWebFallback) local else {
             // A cached web result needs no track metadata: skip the item fetch.
             val web = cachedWebLyrics(itemId) ?: lookupLyrics(item(itemId) ?: return null)

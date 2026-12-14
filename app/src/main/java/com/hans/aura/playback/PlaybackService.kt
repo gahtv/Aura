@@ -46,14 +46,19 @@ private const val PLAY_REPORT_INTERVAL_MS = 30L * 60L * 1000L
 internal fun resetPassthroughOnAutoTransition(
     player: Player,
     reason: Int,
-    audioMimeType: String?
+    audioMimeType: String?,
+    sinkEncoded: Boolean
 ): Boolean {
     if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return false
-    if (!shouldReleasePausedAudioOutput(audioMimeType)) return false
+    if (!sinkEncoded || !shouldReleasePausedAudioOutput(audioMimeType)) return false
     val index = player.currentMediaItemIndex
     if (index == C.INDEX_UNSET) return false
+    val wasPlaying = player.playWhenReady
     AuraLog.i(AuraTag.PLAY, "passthrough auto-transition sink reset idx=$index mime=$audioMimeType")
+    player.stop()
     player.seekTo(index, 0L)
+    player.prepare()
+    if (wasPlaying) player.play()
     return true
 }
 
@@ -100,7 +105,12 @@ class PlaybackService : MediaSessionService() {
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem != null) {
-                    resetPassthroughOnAutoTransition(player, reason, player.audioFormat?.sampleMimeType)
+                    resetPassthroughOnAutoTransition(
+                        player,
+                        reason,
+                        player.audioFormat?.sampleMimeType,
+                        sinkEncoded = app.container.audioTap.encoded
+                    )
                 }
                 // Media3 1.6 deduplicates identical repeat transitions at the controller.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {

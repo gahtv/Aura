@@ -510,7 +510,10 @@ Connect runs **before** a session exists, so it goes through
 at localhost.
 
 `AuthStore` also keeps every saved profile per server. Settings > Profiles switches with
-`switchProfile`, which installs that user's saved session on the same server.
+`switchProfile`, which installs that user's saved session on the same server. The three
+exit paths are `SessionExit.SIGN_IN_AGAIN`, `SIGN_OUT` and `CHANGE_SERVER`: signing out
+removes only the current profile's saved session and keeps the server address and the
+other saved profiles; "Change server" is the path that clears everything.
 
 Every exit path funnels through `ui/shell/SessionActions.endSession`, in this order: stop
 playback and release the controller (which stops `PlaybackService`), clear the player
@@ -525,8 +528,9 @@ metadata.
   through `TvContract` preview programs (needs `WRITE_EPG_DATA`). Calls are wrapped in
   `runCatching`, so non-TV devices and Robolectric fail silently. `HomeViewModel` publishes
   after loading its shelves; with another start screen, `refreshHomeChannel` does it at launch.
-- **Global search** — `AuraSearchProvider` answers the launcher's search with results
-  from the active Jellyfin session; with no session it returns nothing.
+- **Global search** — `AuraSearchProvider` answers the launcher's search through
+  `SourceQueries.searchLibrary`, so it respects the library selection, hidden libraries
+  and the installed source; with no session it returns nothing.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and
   `ACTION_VIEW` (`aura://item/...`, search-result content URIs) into an item route.
   Channel programs and search results open through these.
@@ -571,9 +575,10 @@ picking any other sort or filter clears the letter first.
   `:app:compileDebugKotlin --rerun-tasks` (without `--rerun-tasks` Gradle can report
   UP-TO-DATE and not compile the edit at all), then `:app:lintDebug`, then
   `:app:testDebugUnitTest`. Never installs, never touches a device. It sources
-  `scripts/common.sh`, whose hardcoded macOS JDK/SDK paths must be adapted elsewhere;
-  the README provides equivalent direct Gradle commands.
-- JVM tests (`app/src/test/`, ~80 files) cover the data layer (`LibraryFilter`,
+  `scripts/common.sh`, whose macOS JDK/SDK paths and device serials are defaults and can
+  be overridden through the environment; the README provides equivalent direct Gradle
+  commands.
+- JVM tests (`app/src/test/`, ~120 files) cover the data layer (`LibraryFilter`,
   `LibraryCache` + Room persistence and migrations, `LibraryIndex`, `AtmosCatalog`/`AtmosFilter`, `DomainMapping`,
   `AuthStore`, `Prefs`, source routing), lyrics (LRC, TTML, word timing, breaks, LRCLIB),
   playback (`PlaybackAnchor`, `PausedAudioOutput`, queue loading and ordering), focus and

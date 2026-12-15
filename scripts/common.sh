@@ -1,8 +1,11 @@
 #!/bin/bash
 # Shared env for Aura install scripts. Source this, don't run it.
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home
-export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
-ADB="$ANDROID_HOME/platform-tools/adb"
+# The defaults match the author's macOS setup; override JAVA_HOME, ANDROID_HOME,
+# ADB, EMULATOR_SERIAL or STREAMER_SERIAL from the environment on other machines.
+export JAVA_HOME="${JAVA_HOME:-/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home}"
+export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
+ADB="${ADB:-$ANDROID_HOME/platform-tools/adb}"
+export ADB
 
 EMULATOR_SERIAL="${EMULATOR_SERIAL:-emulator-5554}"
 # Streamer auto-registers via mDNS after pairing; the IP:port pairing trick fails.

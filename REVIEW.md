@@ -13,7 +13,7 @@ Report correctness bugs before style issues.
 ## How to verify
 
 - The required checks are `scripts/check.sh`, or these commands on non-macOS machines
-  (`scripts/common.sh` hardcodes macOS paths):
+  (`scripts/common.sh` defaults to macOS paths; override `JAVA_HOME` / `ANDROID_HOME`):
   `./gradlew :app:compileDebugKotlin --rerun-tasks`, `./gradlew :app:lintDebug`, then
   `./gradlew :app:testDebugUnitTest`.
   Without `--rerun-tasks`, a compile can report UP-TO-DATE without building the edit.
@@ -180,6 +180,6 @@ build on new ones. Shrinking the baseline is fine. Flag a PR that grows it or ad
 - `gradle/wrapper/`, `gradlew`, `gradlew.bat`: skip unless the Gradle version changes.
 - `docs/images/`, `docs/release-notes-*.md`: skip, except to check facts against the
   code.
-- `scripts/common.sh` hardcodes the author's macOS paths and device serials on
-  purpose. Don't flag that.
+- `scripts/common.sh` defaults to the author's macOS paths and device serials on
+  purpose; environment overrides are supported. Don't flag the defaults.
 - Release builds signed with the debug key are intentional. Don't flag them.

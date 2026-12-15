@@ -1,10 +1,38 @@
-# Aura 0.7.0-alpha.1 and development notes
+# Aura 0.8.0-alpha.1 and development notes
 
-The rewrite source declares **0.7.0-alpha.1**, version code **9**. This is a prerelease
-source version, not an APK publication announcement. The earlier release notes remain
-a record of their original releases, including the checks reported at the time.
+The source declares **0.8.0-alpha.1**, version code **10**. This is a prerelease source
+version, not an APK publication announcement. The earlier release notes remain a record
+of their original releases, including the checks reported at the time.
 
-## Material 3 Expressive rewrite
+## New in 0.8.0-alpha.1
+
+### Home and navigation
+
+- **Arrange Home your way** — show, hide and reorder Home rows in Settings > Home screen;
+  hold OK on a playlist to pin it to a row of its own.
+- **Start screen** — choose which screen a fresh launch opens on.
+- Home opens at its first row even when shelves load out of order.
+- **Fast library index** — an opt-in local copy of the library (Settings > Library) so
+  browsing, sorting and search no longer wait for the server, with background catch-up.
+
+### Now Playing and playback
+
+- **Visualizer** — optional Spectrum, Wave or Track waveform styles, off by default; the
+  live styles work from a read-only tap that leaves Dolby passthrough untouched.
+- Fixes: media and volume keys act on the first press in ambient mode; favorite playlists
+  stay first in the Playlists tab; playlists edited elsewhere are reconciled before a
+  removal or move; waveform downloads keep credentials only on safe redirects; an
+  auto-transition between passthrough tracks resets the sink cleanly.
+
+### Lyrics and system integration
+
+- Spatial and stereo TTML lyrics honour their `audio` role and `lyricOffset` metadata.
+- Android TV search suggestions now go through the same library selection as in-app
+  search, so hidden libraries stay hidden.
+- Settings shows the installed Aura version, asks before signing out, and signing out
+  keeps your other saved profiles and the server address on the TV.
+
+## Also in the 0.7 rewrite
 
 - A side navigation rail replaces the top bar. It expands on D-pad focus and puts Home,
   Library, Genres, Liked, Search, Settings and Now Playing within reach.

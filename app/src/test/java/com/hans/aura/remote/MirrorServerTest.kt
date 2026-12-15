@@ -1,6 +1,13 @@
 package com.hans.aura.remote
 
+import android.content.Context
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
+import com.hans.aura.data.DeviceNames
 import java.net.Socket
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +20,10 @@ import org.robolectric.annotation.Config
 class MirrorServerTest {
     @Test
     fun `half sent header does not block health and is eventually closed`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val specialName = "Living \"Room\" TV"
+        Settings.Global.putString(context.contentResolver, Settings.Global.DEVICE_NAME, specialName)
+        MirrorServer.init(context)
         MirrorServer.start()
         val deadline = System.nanoTime() + 5_000_000_000L
         var stalled: Socket? = null
@@ -69,7 +80,10 @@ class MirrorServerTest {
             pairing.soTimeout = 750
             val response = pairing.getInputStream().bufferedReader().readText()
             assertTrue(response.startsWith("HTTP/1.0 200\r\n"))
-            assertTrue(response.contains("\"token\":"))
+            val body = Json.parseToJsonElement(response.substringAfter("\r\n\r\n")).jsonObject
+            assertTrue(body.getValue("token").jsonPrimitive.content.isNotBlank())
+            assertEquals(specialName, body.getValue("device").jsonPrimitive.content)
         }
+        assertEquals(specialName, DeviceNames.get())
     }
 }

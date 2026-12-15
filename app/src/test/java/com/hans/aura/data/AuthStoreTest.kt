@@ -127,6 +127,20 @@ class AuthStoreTest {
     }
 
     @Test
+    fun `signing out removes only the current saved profile`() {
+        val sam = session.copy(userId = "user-2", userName = "sam", accessToken = "tok-456")
+        store.save(session)
+        store.save(sam)
+
+        store.removeProfile(session.serverUrl, session.userId)
+        store.clearSession()
+
+        assertNull(store.session)
+        assertEquals(session.serverUrl, store.lastServerUrl)
+        assertEquals(listOf("user-2"), store.profilesForServer(session.serverUrl).map { it.userId })
+    }
+
+    @Test
     fun `changing server drops the address too`() {
         store.save(session)
 

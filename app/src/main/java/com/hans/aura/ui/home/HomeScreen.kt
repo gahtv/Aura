@@ -122,7 +122,6 @@ internal fun collectionMenuTarget(item: MediaItem): CollectionItem? = item as? C
 fun HomeScreen(
     app: AuraApp,
     player: PlayerConnection,
-    onSignOut: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCollection: (CollectionItem) -> Unit,
     onOpenArtist: (Artist) -> Unit,
@@ -359,7 +358,7 @@ fun HomeScreen(
                 homeItem(key = "shelf_recent_played", contentType = "shelf", items = state.recentlyPlayed) { index, focusKeeper ->
                     MotionShelf(
                         animate = index in motionWindow,
-                        title = "Recently played",
+                        title = stringResource(R.string.home_row_recently_played),
                         items = state.recentlyPlayed,
                         showLoading = state.loading,
                         serverUrl = serverUrl,
@@ -380,7 +379,7 @@ fun HomeScreen(
                 homeItem(key = "shelf_recent_artists", contentType = "shelf", items = state.recentArtists) { index, focusKeeper ->
                     MotionShelf(
                         animate = index in motionWindow,
-                        title = "Recently played artists",
+                        title = stringResource(R.string.home_row_recent_artists),
                         items = state.recentArtists,
                         showLoading = state.loading,
                         serverUrl = serverUrl,
@@ -393,7 +392,7 @@ fun HomeScreen(
             homeItem(key = "shelf_recent_albums", contentType = "shelf", items = state.recentAlbums) { index, focusKeeper ->
                 MotionShelf(
                     animate = index in motionWindow,
-                    title = "Recently added",
+                    title = stringResource(R.string.home_row_recent_albums),
                     items = state.recentAlbums,
                     showLoading = state.loading,
                     serverUrl = serverUrl,
@@ -406,7 +405,7 @@ fun HomeScreen(
             homeItem(key = "shelf_atmos", contentType = "shelf", items = state.atmosAlbums) { index, focusKeeper ->
                 MotionShelf(
                     animate = index in motionWindow,
-                    title = "Your Atmos",
+                    title = stringResource(R.string.home_row_atmos),
                     items = state.atmosAlbums,
                     showLoading = state.loading,
                     serverUrl = serverUrl,
@@ -420,7 +419,7 @@ fun HomeScreen(
             homeItem(key = "shelf_artists", contentType = "shelf", items = state.artists) { index, focusKeeper ->
                 MotionShelf(
                     animate = index in motionWindow,
-                    title = "Artists",
+                    title = stringResource(R.string.home_row_artists),
                     items = state.artists,
                     showLoading = state.loading,
                     serverUrl = serverUrl,
@@ -433,7 +432,7 @@ fun HomeScreen(
                 homeItem(key = "shelf_playlists", contentType = "shelf", items = state.playlists) { index, focusKeeper ->
                     MotionShelf(
                         animate = index in motionWindow,
-                        title = "Playlists",
+                        title = stringResource(R.string.home_row_playlists),
                         items = state.playlists,
                         showLoading = state.loading,
                         serverUrl = serverUrl,

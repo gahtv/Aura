@@ -71,7 +71,7 @@ class HomeDuplicateFocusTest {
                 AuraTheme {
                     if (away.value) Box(Modifier.size(40.dp).focusRequester(detailFocus).focusable())
                     else holder.SaveableStateProvider("home") {
-                        HomeScreen(app, player, onSignOut = {}, onOpenSearch = {},
+                        HomeScreen(app, player, onOpenSearch = {},
                             onOpenCollection = { away.value = true }, onOpenArtist = {},
                             onPlayTrack = { _, _, _ -> }, focusTick = tick.value, viewModel = model)
                     }

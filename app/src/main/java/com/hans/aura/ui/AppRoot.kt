@@ -129,8 +129,8 @@ fun AppRoot() {
         sessionViewModels.reset()
         signedIn = false
     }
-    val exitSession: (String, Boolean) -> Unit = { action, forgetServer ->
-        endSession(app, player, action, forgetServer, onSignedOut)
+    val exitSession: (com.hans.aura.ui.shell.SessionExit) -> Unit = { exit ->
+        endSession(app, player, exit, onSignedOut)
     }
     val onSwitchProfile: (com.hans.aura.data.Session) -> Unit = { target ->
         switchSession(app, player, target) {
@@ -429,7 +429,7 @@ private fun DestinationHost(
     focusTick: Int,
     pendingFocus: Boolean,
     nowPlayingFromRail: Boolean,
-    endSession: (String, Boolean) -> Unit,
+    endSession: (com.hans.aura.ui.shell.SessionExit) -> Unit,
     onSwitchProfile: (com.hans.aura.data.Session) -> Unit,
     refreshKey: Int,
     onRefreshKey: () -> Unit
@@ -440,7 +440,6 @@ private fun DestinationHost(
         Screen.Home -> HomeScreen(
             app = app,
             player = player,
-            onSignOut = { endSession("sign out", true) },
             onOpenSearch = actions::onOpenSearch,
             onOpenSettings = { nav.selectTab(Screen.Settings) },
             onOpenCollection = actions::onOpenCollection,
@@ -470,9 +469,9 @@ private fun DestinationHost(
                     onRefreshKey()
                 }
             },
-            onSignInAgain = { endSession("sign in again", false) },
-            onChangeServer = { endSession("change server", true) },
-            onSignOut = { endSession("sign out", true) },
+            onSignInAgain = { endSession(com.hans.aura.ui.shell.SessionExit.SIGN_IN_AGAIN) },
+            onChangeServer = { endSession(com.hans.aura.ui.shell.SessionExit.CHANGE_SERVER) },
+            onSignOut = { endSession(com.hans.aura.ui.shell.SessionExit.SIGN_OUT) },
             onLibrariesChanged = onRefreshKey,
             onSwitchProfile = onSwitchProfile
         )

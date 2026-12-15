@@ -1,6 +1,9 @@
 package com.hans.aura.data
 
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -138,6 +141,48 @@ class AuthStoreTest {
         assertNull(store.session)
         assertEquals(session.serverUrl, store.lastServerUrl)
         assertEquals(listOf("user-2"), store.profilesForServer(session.serverUrl).map { it.userId })
+    }
+
+    @Test
+    fun `profile lookup and removal normalize whitespace on saved server urls`() {
+        val padded = session.copy(serverUrl = " http://192.168.2.166:8096/ ")
+        val sam = session.copy(userId = "user-2", userName = "sam", accessToken = "tok-456")
+        store.save(padded)
+        store.save(sam)
+
+        assertEquals(
+            listOf("user-1", "user-2"),
+            store.profilesForServer(session.serverUrl).map { it.userId }
+        )
+
+        store.removeProfile(padded.serverUrl, padded.userId)
+
+        assertEquals(listOf("user-2"), store.savedSessions.map { it.userId })
+    }
+
+    @Test
+    fun `password sign-in trims surrounding whitespace from server url before saving`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"AccessToken":"tok-789","User":{"Id":"user-9","Name":"hans"}}""")
+        )
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val client = JellyfinClient(ApplicationProvider.getApplicationContext())
+            client.auth.clear()
+
+            val signedIn = client.signIn("  $baseUrl/  ", "hans", "secret")
+
+            assertEquals(baseUrl, signedIn.serverUrl)
+            assertEquals(baseUrl, client.auth.lastServerUrl)
+            client.auth.removeProfile(signedIn.serverUrl, signedIn.userId)
+            assertTrue(client.auth.savedSessions.isEmpty())
+        } finally {
+            server.shutdown()
+        }
     }
 
     @Test

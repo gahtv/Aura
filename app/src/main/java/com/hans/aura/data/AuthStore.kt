@@ -88,9 +88,9 @@ class AuthStore(context: Context) {
         }
 
     fun profilesForServer(serverUrl: String): List<Session> {
-        val norm = serverUrl.trim().trimEnd('/')
+        val norm = normalizeServerUrl(serverUrl)
         if (norm.isBlank()) return emptyList()
-        return savedSessions.filter { it.serverUrl.trimEnd('/') == norm }
+        return savedSessions.filter { normalizeServerUrl(it.serverUrl) == norm }
     }
 
     fun switchProfile(serverUrl: String, userId: String): Session? {
@@ -100,20 +100,23 @@ class AuthStore(context: Context) {
     }
 
     fun removeProfile(serverUrl: String, userId: String) {
-        val norm = serverUrl.trim().trimEnd('/')
+        val norm = normalizeServerUrl(serverUrl)
         val remaining = savedSessions.filterNot {
-            it.serverUrl.trimEnd('/') == norm && it.userId == userId
+            normalizeServerUrl(it.serverUrl) == norm && it.userId == userId
         }
         prefs.edit().putString(KEY_SAVED_SESSIONS, json.encodeToString(sessionsSerializer, remaining)).apply()
     }
 
     private fun upsertSavedSession(session: Session) {
-        val norm = session.serverUrl.trimEnd('/')
+        val norm = normalizeServerUrl(session.serverUrl)
         val updated = savedSessions.filterNot {
-            it.serverUrl.trimEnd('/') == norm && it.userId == session.userId
+            normalizeServerUrl(it.serverUrl) == norm && it.userId == session.userId
         } + session
         prefs.edit().putString(KEY_SAVED_SESSIONS, json.encodeToString(sessionsSerializer, updated)).apply()
     }
+
+    private fun normalizeServerUrl(serverUrl: String): String =
+        serverUrl.trim().trimEnd('/')
 
     /**
      * Sign out of THIS server, keeping its address: the token (and the cached

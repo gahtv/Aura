@@ -204,6 +204,20 @@ class PrefsTest {
     }
 
     @Test
+    fun `clearing recent searches removes the whole history`() {
+        Prefs.addRecentSearch("daft punk")
+        Prefs.addRecentSearch("boygenius")
+
+        Prefs.clearRecentSearches()
+
+        assertEquals(emptyList<String>(), Prefs.recentSearches())
+        assertTrue(
+            "the stored key is removed, not left as an empty array",
+            Prefs.file()!!.all.none { (k, _) -> k == "search_recent_terms" }
+        )
+    }
+
+    @Test
     fun `terms containing commas survive the round trip`() {
         Prefs.addRecentSearch("AC/DC, live")
 

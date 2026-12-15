@@ -233,6 +233,11 @@ object Prefs {
         return remaining
     }
 
+    /** Wipe the whole recent-search history. */
+    fun clearRecentSearches() {
+        p()?.edit()?.remove(KEY_SEARCH_RECENT)?.apply()
+    }
+
     // ---- Home layout -------------------------------------------------------
     // Raw keys only: HomeLayout owns what they mean and how they merge with the
     // sections this version knows.

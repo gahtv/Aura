@@ -152,6 +152,9 @@ class ScreensaverScreenTest {
         MusicSources.install(object : MusicSource by original {
             override suspend fun lyricsTimed(itemId: String) =
                 if (itemId == "Sung") listOf(TimedLyricLine(0, "First line")) else awaitCancellation()
+
+            // The pane asks with the track's spatial flag; delegation would skip the override above.
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) = lyricsTimed(itemId)
         })
         try {
             show()

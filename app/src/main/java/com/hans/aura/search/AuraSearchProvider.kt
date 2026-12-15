@@ -9,7 +9,14 @@ import android.net.Uri
 import android.provider.BaseColumns
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AuthStore
-import com.hans.aura.data.JellyfinItem
+import com.hans.aura.data.MusicSources
+import com.hans.aura.data.SourceQueries
+import com.hans.aura.model.Album
+import com.hans.aura.model.Artist
+import com.hans.aura.model.MediaItem
+import com.hans.aura.model.MediaPage
+import com.hans.aura.model.Playlist
+import com.hans.aura.model.Track
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -32,20 +39,14 @@ class AuraSearchProvider : ContentProvider() {
             ?: return emptyCursor()
 
         val app = context?.applicationContext as? AuraApp ?: return emptyCursor()
-        val session = app.container.jellyfin.auth.session ?: return emptyCursor()
-        val items = runCatching {
-            runBlocking {
-                app.container.jellyfin.api.getItems(
-                    userId = session.userId,
-                    searchTerm = rawQuery.trim(),
-                    includeItemTypes = "Audio,MusicAlbum,MusicArtist",
-                    recursive = true,
-                    limit = 15
-                ).items
-            }
-        }.getOrDefault(emptyList())
+        val session = app.jellyfin.auth.session ?: return emptyCursor()
+        // Go through the same browse path as in-app search: it respects the
+        // library selection, hidden libraries and the installed source.
+        val page = runCatching {
+            runBlocking { SourceQueries.searchLibrary(rawQuery.trim(), limit = 15) }
+        }.getOrElse { MediaPage(emptyList(), 0) }
 
-        return buildCursor(items, session.serverUrl)
+        return buildCursor(page.items, session.serverUrl)
     }
 
     override fun getType(uri: Uri): String = SearchManager.SUGGEST_MIME_TYPE
@@ -66,20 +67,30 @@ class AuraSearchProvider : ContentProvider() {
 
         fun emptyCursor(): MatrixCursor = MatrixCursor(COLUMNS)
 
-        fun buildCursor(items: List<JellyfinItem>, serverUrl: String): MatrixCursor {
+        fun buildCursor(items: List<MediaItem>, serverUrl: String): MatrixCursor {
             val cursor = MatrixCursor(COLUMNS)
             items.forEachIndexed { index, item ->
-                val subtitle = when (item.type) {
-                    "MusicAlbum" -> item.albumArtist ?: item.artistNames.ifBlank { "Album" }
-                    "MusicArtist" -> "Artist"
-                    "Audio" -> listOfNotNull(item.artistNames.takeIf { it.isNotBlank() }, item.album)
-                        .joinToString(" \u00B7 ").ifBlank { "Track" }
-                    else -> item.type
+                val type = when (item) {
+                    is Album -> "MusicAlbum"
+                    is Artist -> "MusicArtist"
+                    is Track -> "Audio"
+                    is Playlist -> "Playlist"
+                    else -> return@forEachIndexed
                 }
-                val artId = item.albumId?.takeIf { item.primaryImageTag == null } ?: item.id
-                val artTag = item.primaryImageTag ?: item.albumPrimaryImageTag
-                val imageUrl = if (artTag != null && serverUrl.isNotBlank()) {
-                    AuthStore.imageUrl(serverUrl, artId, artTag, maxWidth = 300)
+                val subtitle = when (item) {
+                    is Album -> item.albumArtist ?: item.artistNames.ifBlank { "Album" }
+                    is Artist -> "Artist"
+                    is Track -> listOfNotNull(item.artistNames.takeIf { it.isNotBlank() }, item.album)
+                        .joinToString(" \u00B7 ").ifBlank { "Track" }
+                    is Playlist -> "Playlist"
+                    else -> ""
+                }
+                val artwork = item.artwork
+                val sourceServesArtwork = MusicSources.current?.servesArtwork == true
+                val imageUrl = if (artwork != null &&
+                    (sourceServesArtwork || (artwork.tag != null && serverUrl.isNotBlank()))
+                ) {
+                    AuthStore.imageUrl(serverUrl, artwork.itemId, artwork.tag, maxWidth = 300)
                 } else null
                 cursor.addRow(
                     arrayOf<Any?>(
@@ -92,7 +103,7 @@ class AuraSearchProvider : ContentProvider() {
                             .scheme("content")
                             .authority("com.hans.aura.search")
                             .appendPath("item")
-                            .appendPath(item.type)
+                            .appendPath(type)
                             .appendPath(item.id)
                             .build()
                             .toString()

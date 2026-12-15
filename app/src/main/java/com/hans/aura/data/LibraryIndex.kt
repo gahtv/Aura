@@ -210,7 +210,10 @@ class LibraryIndex(
             else -> return null
         }
         val byLetter = letter != null && !atmos && !likedOnly
-        return page(type, if (byLetter) "SortName" else sortBy, desc && !byLetter, startIndex, limit) {
+        // As the server sorts them (IsFavoriteOrLiked first), so the grid does not change order
+        // when the index takes over from the server.
+        return page(type, if (byLetter) "SortName" else sortBy, desc && !byLetter, startIndex, limit,
+            favoritesFirst = type == IndexKind.PLAYLIST) {
             if (likedOnly) and("favorite = 1")
             if (atmos && type == IndexKind.TRACK) and("atmos = 1")
             if (atmos && type == IndexKind.ALBUM) {
@@ -317,6 +320,7 @@ class LibraryIndex(
         desc: Boolean,
         startIndex: Int,
         limit: Int,
+        favoritesFirst: Boolean = false,
         where: Filter.() -> Unit
     ): ItemsResponse? {
         val random = sortBy == "Random"
@@ -339,7 +343,8 @@ class LibraryIndex(
             // The server ties SortName on Name in the same direction, every other field on
             // SortName ascending (OrderMapper). pk only makes paging over exact ties stable.
             val dir = if (desc) "DESC" else "ASC"
-            val order = if (sortBy == "SortName") "sortName $dir, name $dir, pk $dir" else "$column $dir, sortName, pk"
+            val order = (if (favoritesFirst) "favorite DESC, " else "") +
+                if (sortBy == "SortName") "sortName $dir, name $dir, pk $dir" else "$column $dir, sortName, pk"
             val pks = dao.selectPks(SimpleSQLiteQuery(
                 "SELECT pk ${filter.sql} ORDER BY $order LIMIT ? OFFSET ?", arrayOf(*args, limit, startIndex)
             ))

@@ -122,6 +122,11 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
         _state.update { it.copy(recentSearches = Prefs.removeRecentSearch(term)) }
     }
 
+    fun clearRecent() {
+        Prefs.clearRecentSearches()
+        _state.update { it.copy(recentSearches = emptyList()) }
+    }
+
     /**
      * Starts the import for [hit] and polls its job every [JOB_POLL_MS].
      *

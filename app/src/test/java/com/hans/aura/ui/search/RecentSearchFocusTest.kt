@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,50 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w960dp-h540dp-land")
 class RecentSearchFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun setUp() {
+        Prefs.clearRecentSearches()
+    }
+
+    @Test
+    fun clearingHistoryChipWipesRecentsAndReturnsFocusToSearchField() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.jellyfin.auth.installSession(Session("http://127.0.0.1:9/", "user", "Test", "token", "device"))
+        Prefs.clearRecentSearches()
+        Prefs.addRecentSearch("Daft Punk")
+        Prefs.addRecentSearch("Aurora")
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        try {
+            compose.setContent {
+                InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
+                    AuraTheme {
+                        SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                    }
+                }
+            }
+            compose.onNodeWithText("Artists, albums, tracks, playlists")
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithText("Aurora").assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionRight) }
+            compose.onNodeWithText("Daft Punk").assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionRight) }
+            compose.onNodeWithText("Clear history").assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionCenter) }
+
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Clear history")).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(emptyList<String>(), Prefs.recentSearches())
+            compose.onNodeWithText("Artists, albums, tracks, playlists").assertIsFocused()
+        } finally {
+            compose.runOnIdle { player.disconnect() }
+            Prefs.clearRecentSearches()
+            app.jellyfin.auth.clear()
+        }
+    }
 
     @Test
     fun selectingRecentSearchFocusesFirstResultWithoutRestartingTextInput() {

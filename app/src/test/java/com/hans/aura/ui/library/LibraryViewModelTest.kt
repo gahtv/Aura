@@ -51,6 +51,7 @@ class LibraryViewModelTest {
     private val store = ViewModelStore()
     private val requests = Channel<CompletableDeferred<ItemsResponse>>(Channel.UNLIMITED)
     private val queries = Channel<LibraryFilter.ItemsQuery>(Channel.UNLIMITED)
+    private var atmosScan = CompletableDeferred<Set<String>>(emptySet())
     private lateinit var app: AuraApp
 
     @Before
@@ -63,7 +64,7 @@ class LibraryViewModelTest {
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val id = "test"
-            override suspend fun atmosAlbumIds(): Set<String> = emptySet()
+            override suspend fun atmosAlbumIds(): Set<String> = atmosScan.await()
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 val response = CompletableDeferred<ItemsResponse>()
                 queries.send(query)
@@ -109,6 +110,66 @@ class LibraryViewModelTest {
         assertEquals(restored.state.value.total, restored.state.value.items.size)
         assertFalse(restored.state.value.loading)
         assertEquals(live, PagedLibrary.get(key)?.items)
+    }
+
+    @Test
+    fun `an index change reads the loaded range again once`() = runBlocking {
+        val model = model()
+        val before = (0 until 60).map { JellyfinItem(id = "$it", type = "MusicAlbum") }
+        withTimeout(5000) { queries.receive() }
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = before, totalRecordCount = 60))
+        withTimeout(5000) { model.state.first { !it.loading && it.items.isNotEmpty() } }
+
+        model.onLibraryRevision(1)
+        val query = withTimeout(5000) { queries.receive() }
+        assertEquals(0 to 60, query.startIndex to query.limit)
+        assertEquals("rows stay on screen meanwhile", 60, model.state.value.items.size)
+        val after = listOf(JellyfinItem(id = "new", type = "MusicAlbum")) + before.dropLast(1)
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = after, totalRecordCount = 61))
+        withTimeout(5000) { model.state.first { it.total == 61 } }
+        assertEquals(after.map { it.id }, model.state.value.items.map { it.id })
+
+        model.onLibraryRevision(1)
+        assertTrue(queries.tryReceive().isFailure)
+    }
+
+    @Test
+    fun `an index change does not discard a running Atmos scan`() = runBlocking {
+        atmosScan = CompletableDeferred()
+        val model = model()
+        val albums = listOf(JellyfinItem(id = "0", type = "MusicAlbum"))
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = albums, totalRecordCount = 1))
+        withTimeout(5000) { model.state.first { !it.loading && it.items.isNotEmpty() } }
+        model.onLibraryRevision(1)
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = albums, totalRecordCount = 1))
+        withTimeout(5000) { model.state.first { !it.loading } }
+
+        atmosScan.complete(setOf("0"))
+        withTimeout(5000) { model.state.first { it.atmosAlbumIds == setOf("0") } }
+        Unit
+    }
+
+    @Test
+    fun `an index change only takes deleted items out of a Random list`() = runBlocking {
+        val model = model()
+        withTimeout(5000) { requests.receive() }.complete(ItemsResponse())
+        withTimeout(5000) { model.state.first { !it.loading } }
+        try {
+            // Another test may have left the sort on Random, with that empty page stored.
+            PagedLibrary.clear()
+            model.onSortClick(SortMode.RANDOM)
+            val drawn = listOf("3", "1", "2").map { JellyfinItem(id = it, type = "MusicAlbum") }
+            withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = drawn, totalRecordCount = 3))
+            withTimeout(5000) { model.state.first { !it.loading && it.items.size == 3 } }
+            PagedLibrary.removeItems(setOf("1"))
+            model.onLibraryRevision(1)
+            assertEquals(listOf("3", "2"), model.state.value.items.map { it.id })
+            assertEquals(2, model.state.value.total)
+            assertTrue("nothing is drawn again", requests.tryReceive().isFailure)
+        } finally {
+            // The chosen sort outlives the model.
+            model.onSortClick(SortMode.TITLE)
+        }
     }
 
     @Test
@@ -271,9 +332,54 @@ class LibraryViewModelTest {
             assertNull(PagedLibrary.get(key))
 
             server.enqueue(MockResponse().setBody("""{"Items":[],"TotalRecordCount":0}"""))
-            model.refreshLikedIfEvicted()
+            model.refreshIfEvicted()
             val refreshed = withTimeout(5000) { model.state.first { !it.loading && it.total == 0 } }
             assertTrue(refreshed.items.isEmpty())
+        }
+    }
+
+    @Test
+    fun `playlists list favorites first in either direction, except at random`() = runBlocking {
+        val model = model("Playlists")
+        suspend fun nextSort(): Pair<String, String> {
+            val query = withTimeout(5000) { queries.receive() }
+            withTimeout(5000) { requests.receive() }.complete(ItemsResponse())
+            return query.sortBy to query.sortOrder
+        }
+        assertEquals("IsFavoriteOrLiked,SortName" to "Descending,Ascending", nextSort())
+        model.onSortClick(SortMode.TITLE)
+        assertEquals("IsFavoriteOrLiked,SortName" to "Descending,Descending", nextSort())
+        model.onSortClick(SortMode.RANDOM)
+        assertEquals("Random" to "Ascending", nextSort())
+        // The chosen sort outlives the model.
+        model.onSortClick(SortMode.TITLE)
+        assertEquals("Descending,Ascending", nextSort().second)
+    }
+
+    @Test
+    fun `returning to Playlists after a favorite change fetches the new order`() = runBlocking {
+        MockWebServer().use { server ->
+            val userId = server.signIn()
+            val a = JellyfinItem(id = "a", type = "Playlist")
+            val b = JellyfinItem(id = "b", type = "Playlist")
+            val key = "lib_playlists:$userId:SortName:false"
+            val randomKey = "lib_playlists:$userId:Random:false"
+            PagedLibrary.put(key, listOf(a, b), total = 2)
+            PagedLibrary.put(randomKey, listOf(b, a), total = 2)
+            val model = model("Playlists")
+            assertEquals(listOf("a", "b"), model.state.value.items.map { it.id })
+
+            server.enqueue(MockResponse().setBody("""{"IsFavorite":true}"""))
+            assertEquals(true, Favorites.toggle(app.jellyfin.api, userId, model.state.value.items[1]))
+            assertNull(PagedLibrary.get(key))
+            assertEquals("a shuffle stays as it was drawn", listOf(b, a), PagedLibrary.get(randomKey)?.items)
+            assertEquals(listOf("a", "b"), model.state.value.items.map { it.id })
+
+            model.refreshIfEvicted()
+            withTimeout(5000) { requests.receive() }
+                .complete(ItemsResponse(items = listOf(b, a), totalRecordCount = 2))
+            val refreshed = withTimeout(5000) { model.state.first { !it.loading } }
+            assertEquals(listOf("b", "a"), refreshed.items.map { it.id })
         }
     }
 
@@ -288,7 +394,7 @@ class LibraryViewModelTest {
             assertEquals(tracks.toDomainItems(), model.state.value.items)
 
             PagedLibrary.evictWhere { it == key }
-            model.refreshLikedIfEvicted()
+            model.refreshIfEvicted()
             assertEquals(tracks.toDomainItems(), model.state.value.items)
             val request = server.takeRequest(5, TimeUnit.SECONDS)?.requestUrl
             assertEquals("0", request?.queryParameter("StartIndex"))

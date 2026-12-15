@@ -136,13 +136,15 @@ internal object TtmlLyrics {
 
     private data class Word(val start: Double, val text: String, val end: Double?, val limit: Double)
 
-    fun parse(raw: String): List<LyricLine> = runCatching {
+    fun parse(raw: String, isSpatial: Boolean = false): List<LyricLine> = runCatching {
         val parser = Xml.newPullParser()
         parser.setInput(raw.reader())
         val lines = mutableListOf<Pair<LyricLine, String?>>()
         val writers = mutableListOf<String>()
         val agentTypes = mutableMapOf<String, String>()
         val agentKinds = mutableMapOf<String, LyricVoice.Kind>()
+        var generalOffsetMs: Long? = null
+        var spatialOffsetMs: Long? = null
         fun voice(value: String?): LyricVoice? {
             val ids = value?.trim()?.split(whitespace)?.filter { it.isNotEmpty() }.orEmpty()
             if (ids.isEmpty()) return null
@@ -193,6 +195,20 @@ internal object TtmlLyrics {
                         parser.name == "songwriter" && songwritersDepth == parser.depth - 1 -> {
                             songwriterDepth = parser.depth
                             songwriterText.clear()
+                        }
+                        parser.name == "audio" && itunesMetadataDepth == parser.depth - 1 -> {
+                            fun attribute(name: String) = (0 until parser.attributeCount)
+                                .firstOrNull { parser.getAttributeName(it) == name }
+                                ?.let { parser.getAttributeValue(it) }
+                            val offsetSec = attribute("lyricOffset")?.trim()?.toDoubleOrNull()
+                            val offsetMs = offsetSec?.takeIf { it.isFinite() }?.times(1000.0)?.roundToLong()
+                            if (offsetMs != null) {
+                                val role = attribute("role")?.trim()
+                                when {
+                                    role.isNullOrEmpty() -> generalOffsetMs = offsetMs
+                                    role.equals("spatial", ignoreCase = true) -> spatialOffsetMs = offsetMs
+                                }
+                            }
                         }
                     }
                     if (parser.depth == 1 && parser.name == "tt") {
@@ -363,9 +379,33 @@ internal object TtmlLyrics {
         }
         val translation = preferred("translation")
         val romanization = preferred("transliteration")
+        val offsetMs = if (isSpatial) (spatialOffsetMs ?: generalOffsetMs ?: 0L) else (generalOffsetMs ?: 0L)
+        fun shift(ms: Long): Long = (ms + offsetMs).coerceAtLeast(0L)
+        fun shiftAdlib(subline: LyricAdlib): LyricAdlib = subline.copy(
+            segments = subline.segments.map { segment ->
+                segment.copy(
+                    startMs = segment.startMs?.let(::shift),
+                    endMs = segment.endMs?.let(::shift)
+                )
+            },
+            endMs = subline.endMs?.let(::shift)
+        )
         lines.map { (line, key) ->
-            line.copy(translation = line.translation ?: translation?.get(key),
-                romanization = line.romanization ?: romanization?.get(key), credits = credits)
+            val attached = line.copy(
+                translation = line.translation ?: translation?.get(key),
+                romanization = line.romanization ?: romanization?.get(key),
+                credits = credits
+            )
+            if (offsetMs == 0L) attached else attached.copy(
+                startMs = if (attached.isSynced) shift(attached.startMs) else attached.startMs,
+                endMs = attached.endMs?.let(::shift),
+                words = attached.words.map { word ->
+                    word.copy(startMs = shift(word.startMs), endMs = word.endMs?.let(::shift))
+                },
+                adlib = attached.adlib?.let(::shiftAdlib),
+                translation = attached.translation?.let(::shiftAdlib),
+                romanization = attached.romanization?.let(::shiftAdlib)
+            )
         }.sortedBy { it.startMs }
     }.getOrDefault(emptyList())
 }

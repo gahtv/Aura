@@ -38,8 +38,8 @@ data class LyricCredits(
  *  - a plain LyricText blob (optionally LRC-formatted with [mm:ss.xx] stamps)
  */
 object LyricsStore {
-    fun parseLyricsText(raw: String): List<LyricLine> =
-        if (Regex("""<(?:\w+:)?tt(?:\s|>)""").containsMatchIn(raw)) TtmlLyrics.parse(raw) else parseLrcText(raw)
+    fun parseLyricsText(raw: String, isSpatial: Boolean = false): List<LyricLine> =
+        if (Regex("""<(?:\w+:)?tt(?:\s|>)""").containsMatchIn(raw)) TtmlLyrics.parse(raw, isSpatial) else parseLrcText(raw)
 
     private val wordTag = Regex("""<(\d+):(\d+(?:\.\d+)?)>""")
     private val whitespace = Regex("""\s+""")
@@ -173,11 +173,11 @@ object LyricsStore {
     private fun finishLrc(entries: List<LrcEntry>, offsetMs: Long): List<LyricLine> =
         applyLrcOffsetAndSort(pairSameStampTranslations(entries), offsetMs)
 
-    suspend fun fetch(api: JellyfinApi, itemId: String): List<LyricLine> =
-        fetchCacheable(api, itemId).orEmpty()
+    suspend fun fetch(api: JellyfinApi, itemId: String, isSpatial: Boolean = false): List<LyricLine> =
+        fetchCacheable(api, itemId, isSpatial).orEmpty()
 
     /** Empty means absent; null means a failed request that must be retried. */
-    internal suspend fun fetchCacheable(api: JellyfinApi, itemId: String): List<LyricLine>? {
+    internal suspend fun fetchCacheable(api: JellyfinApi, itemId: String, isSpatial: Boolean = false): List<LyricLine>? {
         val response = try {
             api.getLyrics(itemId)
         } catch (e: CancellationException) {
@@ -187,13 +187,13 @@ object LyricsStore {
         } catch (_: Exception) {
             return null
         }
-        return parseResponseOffMain(response)
+        return parseResponseOffMain(response, isSpatial)
     }
 
-    internal suspend fun parseResponseOffMain(response: LyricsResponse): List<LyricLine> =
-        withContext(Dispatchers.Default) { parseResponse(response) }
+    internal suspend fun parseResponseOffMain(response: LyricsResponse, isSpatial: Boolean = false): List<LyricLine> =
+        withContext(Dispatchers.Default) { parseResponse(response, isSpatial) }
 
-    internal fun parseResponse(resp: LyricsResponse): List<LyricLine> {
+    internal fun parseResponse(resp: LyricsResponse, isSpatial: Boolean = false): List<LyricLine> {
         val metadata = resp.metadata
         val serverCredits = LyricCredits(
             writers = listOfNotNull(metadata?.author, metadata?.lyricist).map(::normalize).filter { it.isNotEmpty() }.distinct(),
@@ -251,7 +251,7 @@ object LyricsStore {
 
         // 2) Raw text, possibly LRC-formatted
         val text = resp.lyricText?.takeIf { it.isNotBlank() } ?: return emptyList()
-        return parseLyricsText(text).map { it.copy(credits = serverCredits + it.credits) }
+        return parseLyricsText(text, isSpatial).map { it.copy(credits = serverCredits + it.credits) }
     }
 
     /**
@@ -259,17 +259,17 @@ object LyricsStore {
      * and falling back to the server's /Audio/{id}/lyrics endpoint when the source
      * has none. Parsing is the same LRC path either way.
      */
-    suspend fun fetchPreferred(api: JellyfinApi, itemId: String): List<LyricLine> {
-        (MusicSources.current as? JellyfinSource)?.let { return it.jellyfinLyrics(itemId) }
+    suspend fun fetchPreferred(api: JellyfinApi, itemId: String, isSpatial: Boolean = false): List<LyricLine> {
+        (MusicSources.current as? JellyfinSource)?.let { return it.jellyfinLyrics(itemId, isSpatial) }
         val fromSource = runCatching { MusicSources.current?.lyrics(itemId) }.getOrNull()
         if (!fromSource.isNullOrBlank()) {
-            val parsed = withContext(Dispatchers.Default) { parseLyricsText(fromSource) }
+            val parsed = withContext(Dispatchers.Default) { parseLyricsText(fromSource, isSpatial) }
             android.util.Log.i("AURA_LYRICS", "source item=$itemId chars=${fromSource.length} lines=${parsed.size}")
             if (parsed.isNotEmpty()) return parsed
         } else {
             android.util.Log.i("AURA_LYRICS", "source item=$itemId empty")
         }
-        return fetch(api, itemId)
+        return fetch(api, itemId, isSpatial)
     }
 
     /** Parses "[mm:ss.xx] line" LRC; falls back to one unsynced entry per line. */

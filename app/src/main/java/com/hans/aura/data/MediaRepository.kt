@@ -6,9 +6,11 @@ import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -41,12 +43,20 @@ class MediaRepository(
      * serializes against the same lock; the default keeps independent
      * constructions (tests, detached repositories) working.
      */
-    private val playlistWrites: PlaylistWrites = PlaylistWrites()
+    private val playlistWrites: PlaylistWrites = PlaylistWrites(),
+    /** Local copy of the library; null or not ready means every query goes to the server. */
+    private val index: LibraryIndex? = null
 ) {
     private val _playlistRevisions = MutableStateFlow<Map<String, Long>>(emptyMap())
     internal val playlistRevisions = _playlistRevisions.asStateFlow()
 
+    /** Bumped when an index sync changed the library lists. */
+    internal val libraryRevisions: StateFlow<Long> = index?.revision ?: MutableStateFlow(0L)
+
     private fun api(): JellyfinApi = jellyfin.api
+
+    /** The index mirrors the Jellyfin library only; another backend never reads it. */
+    private fun index(): LibraryIndex? = index?.takeIf { MusicSources.current?.let { it.id == "jellyfin" } ?: true }
 
     suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) = withContext(Dispatchers.IO) {
         // The read and the write are one critical section: an add or a move
@@ -62,6 +72,7 @@ class MediaRepository(
                 require(itemId.isNotBlank()) { "Missing playlist item id" }
                 require(occurrence >= 0) { "Invalid playlist occurrence" }
                 val items = api().getPlaylistItems(playlistId, checkNotNull(userId()) { "Not signed in" }).items
+                checkShownOrder(playlistId, items)
                 val matches = items.indices.filter { items[it].id == itemId }
                 val index = matches.getOrNull(occurrence) ?: throw PlaylistEditRefused(
                     PlaylistEditRefused.Reason.ENTRY_GONE, "Playlist entry no longer exists"
@@ -83,6 +94,8 @@ class MediaRepository(
                 }
             } catch (c: CancellationException) {
                 throw c
+            } catch (e: PlaylistEditException) {
+                throw e
             } catch (t: Throwable) {
                 throw PlaylistEditException(PlaylistEditOutcome.FAILED, t)
             }
@@ -112,9 +125,28 @@ class MediaRepository(
         }
     }
 
+    /**
+     * Row orders the index answered with. They can be older than the server's, and an edit
+     * names its row by position: [checkShownOrder] keeps it from hitting another one.
+     */
+    private val indexedOrders = ConcurrentHashMap<String, List<String>>()
+
+    /** Call inside the write gate with a fresh server read; a refused edit makes the screen read again. */
+    private fun checkShownOrder(playlistId: String, items: List<JellyfinItem>) {
+        val shown = indexedOrders[playlistId] ?: return
+        if (shown == items.filter { it.type == "Audio" }.map { it.id }) return
+        evictPlaylistLists(playlistId)
+        // UNKNOWN although nothing was written: it is the outcome that reloads the list.
+        throw PlaylistEditException(
+            PlaylistEditOutcome.UNKNOWN, IllegalStateException("The playlist was changed elsewhere")
+        )
+    }
+
     private fun evictPlaylistLists(playlistId: String) {
+        indexedOrders.remove(playlistId)
         LibraryCache.evict("col:$playlistId")
         LibraryCache.clearDiskLists()
+        index()?.playlistChanged(playlistId)
     }
 
     private fun userId(): String? = sessionProvider()?.userId
@@ -156,7 +188,7 @@ class MediaRepository(
 
     /** Stores a browse result under [prefix] (TTL + selection scoped). */
     internal fun rawCache(prefix: String, items: List<JellyfinItem>) {
-        LibraryCache.put(prefix, items)
+        if (items !is IndexAnswer) LibraryCache.put(prefix, items)
     }
 
     /**
@@ -169,9 +201,9 @@ class MediaRepository(
     ): ItemsResponse = withContext(Dispatchers.IO) {
         MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, cachePrefix) }
         val uid = userId() ?: return@withContext ItemsResponse()
-        val result = LibraryFilter.queryItems(api(), uid, query)
+        val result = index()?.browse(query) ?: LibraryFilter.queryItems(api(), uid, query)
         if (cachePrefix != null && result.items.isNotEmpty()) {
-            LibraryCache.put(cachePrefix, result.items)
+            rawCache(cachePrefix, result.items)
         }
         result
     }
@@ -192,6 +224,7 @@ class MediaRepository(
                 body = PlaylistRequest(name = name, ids = trackIds, userId = userId)
             )
         }
+        if (userId == userId()) index()?.playlistCreated(created.id, name, trackIds)
         // Serialize invalidation with LibraryViewModel's page writes on Main.
         withContext(Dispatchers.Main.immediate) {
             LibraryCache.evict("home_playlists:$userId")
@@ -267,19 +300,16 @@ class MediaRepository(
     internal suspend fun rawSearch(term: String, limit: Int = 60): ItemsResponse = withContext(Dispatchers.IO) {
         MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.search(term, limit) }
         val uid = userId() ?: return@withContext ItemsResponse()
-        runCatching {
-            LibraryFilter.queryItems(
-                api(), uid,
-                LibraryFilter.ItemsQuery(
-                    includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
-                    recursive = true,
-                    searchTerm = term,
-                    sortBy = "SortName",
-                    sortOrder = "Ascending",
-                    limit = limit
-                )
-            )
-        }.getOrDefault(ItemsResponse())
+        val query = LibraryFilter.ItemsQuery(
+            includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
+            recursive = true,
+            searchTerm = term,
+            sortBy = "SortName",
+            sortOrder = "Ascending",
+            limit = limit
+        )
+        index()?.browse(query) ?: runCatching { LibraryFilter.queryItems(api(), uid, query) }
+            .getOrDefault(ItemsResponse())
     }
 
     /**
@@ -289,6 +319,7 @@ class MediaRepository(
      */
     internal suspend fun rawGenres(): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext emptyList()
+        index()?.genres()?.let { return@withContext it }
         LibraryCache.get("genres:$uid")?.let { return@withContext it }
 
         val genreArt = LinkedHashMap<String, Pair<String?, String?>>()
@@ -404,6 +435,8 @@ class MediaRepository(
 
     suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? {
         cachedPage(key)?.let { return it }
+        // Younger than any saved page, and as quick to read.
+        if (index()?.isReady() == true) return null
         val cached = rawCached(key)
         if (cached.isNullOrEmpty()) return null
         val items = if (sortBy == "Random") cached.distinctBy { it.id } else cached
@@ -425,7 +458,18 @@ class MediaRepository(
         valid: () -> Boolean = { true }
     ): MediaPage<MediaItem> = withContext(Dispatchers.IO) {
         val order = if (desc) "Descending" else "Ascending"
-        suspend fun fetchPage(offset: Int): ItemsResponse = when {
+        val index = index()
+        val revision = index?.revision?.value
+        val favoriteWrites = index?.favoriteWrites
+        var indexed = false
+        // A like stored during the read, or the index being switched off, evicted this list
+        // before it was put there.
+        fun dropIfOutdated() {
+            if (indexed && (favoriteWrites != index?.favoriteWrites || index?.isOn() == false)) PagedLibrary.evictWhere { it.startsWith(key) }
+        }
+        suspend fun fetchPage(offset: Int): ItemsResponse = index
+            ?.libraryPage(kind, sortBy, desc, likedOnly, atmos, letter, offset, limit)
+            .also { indexed = it != null } ?: when {
             atmos -> if (kind == "Tracks") {
                 rawAtmosTracks(sortBy, desc, likedOnly, offset, limit)
             } else {
@@ -444,9 +488,12 @@ class MediaRepository(
                 includeItemTypes = "Audio", recursive = true,
                 sortBy = sortBy, sortOrder = order, limit = limit, startIndex = offset
             ))
+            // Favorites first, each group in the chosen order.
             kind == "Playlists" -> rawBrowse(LibraryFilter.ItemsQuery(
                 includeItemTypes = "Playlist", recursive = true,
-                sortBy = sortBy, sortOrder = order, limit = limit, startIndex = offset
+                sortBy = if (sortBy == "Random") sortBy else "IsFavoriteOrLiked,$sortBy",
+                sortOrder = if (sortBy == "Random") order else "Descending,$order",
+                limit = limit, startIndex = offset
             ))
             else -> throw IllegalArgumentException("Unknown kind $kind")
         }
@@ -469,20 +516,23 @@ class MediaRepository(
             val items = merged.toDomainItems()
             val total = items.size + remaining
             PagedLibrary.put(key, merged, total, nextStartIndex = nextStartIndex)
-            rawCache(key, merged.take(60))
+            dropIfOutdated()
+            if (!indexed) rawCache(key, merged.take(60))
             return@withContext MediaPage(items = items, total = total)
         }
         val result = fetchPage(startIndex)
         if (!valid()) throw CancellationException("stale library page")
         val previous = if (replace) emptyList() else rawCachedPage(key)?.items.orEmpty()
         val merged = if (replace) result.items else previous + result.items
-        val total = if (letter != null) {
+        val total = if (letter != null && !indexed) {
             if (result.items.size < 60) startIndex + result.items.size else Int.MAX_VALUE
         } else {
             result.totalRecordCount
         }
-        rawStorePage(key, merged, total)
-        rawCache(key, merged.take(60))
+        // A sync that landed during the read makes this page old already.
+        rawStorePage(key, merged, total, requiresRefresh = indexed && revision != index?.revision?.value)
+        dropIfOutdated()
+        if (!indexed) rawCache(key, merged.take(60))
         MediaPage(items = merged.toDomainItems(), total = total)
     }
 
@@ -579,7 +629,8 @@ class MediaRepository(
 
     internal suspend fun rawPlaylistItems(playlistId: String): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = checkNotNull(userId()) { "Not signed in" }
-        api().getPlaylistItems(playlistId, uid).items
+        index()?.playlistItems(playlistId)?.also { rows -> indexedOrders[playlistId] = rows.map { it.id } }
+            ?: api().getPlaylistItems(playlistId, uid).items.also { indexedOrders.remove(playlistId) }
     }
 
     suspend fun playlistItems(playlistId: String): List<Track> = rawPlaylistItems(playlistId).toTracks()
@@ -593,7 +644,9 @@ class MediaRepository(
             if (!resp.isSuccessful) throw HttpException(resp)
             LibraryCache.evict("col:$playlistId")
             LibraryCache.evict("home_playlists:$uid")
+            LibraryCache.evictWhere { it.startsWith("home_pinned:$uid:") }
             LibraryCache.clearDiskLists()
+            index()?.playlistChanged(playlistId)
         }
     }
 
@@ -622,6 +675,7 @@ class MediaRepository(
             require(itemId.isNotBlank()) { "Missing playlist item id" }
             require(visibleIndex >= 0) { "Invalid playlist row" }
             val items = api().getPlaylistItems(playlistId, checkNotNull(userId()) { "Not signed in" }).items
+            checkShownOrder(playlistId, items)
             val serverIndex = checkNotNull(
                 items.withIndex().filter { it.value.type == "Audio" }.getOrNull(visibleIndex)
             ) { "Playlist row no longer exists" }.index
@@ -640,11 +694,17 @@ class MediaRepository(
 
     suspend fun toggleFavorite(item: MediaItem): Boolean? = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext null
-        Favorites.toggle(api(), uid, item)
+        suspend fun store(favorite: Boolean) {
+            if (uid == userId()) index()?.setFavorite(item.id, favorite)
+        }
+        Favorites.toggle(api(), uid, item, ::store).also {
+            // A sync may have stored the optimistic value meanwhile.
+            if (it == null) store(Favorites.isFavorite(item))
+        }
     }
 
-    suspend fun preferredLyrics(itemId: String): List<LyricLine> = withContext(Dispatchers.IO) {
-        LyricsStore.fetchPreferred(api(), itemId)
+    suspend fun preferredLyrics(itemId: String, isSpatial: Boolean = false): List<LyricLine> = withContext(Dispatchers.IO) {
+        LyricsStore.fetchPreferred(api(), itemId, isSpatial)
     }
 
     internal suspend fun rawInstantMix(itemId: String, limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
@@ -691,6 +751,7 @@ class MediaRepository(
         LibraryFilter.clearCaches()
         AtmosBrowse.clear()
         LibraryCache.markManualRefresh()
+        index()?.refresh(force = true)
     }
 
     /** Library selection changed: the selection-scoped caches must go. */

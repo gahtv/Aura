@@ -95,6 +95,7 @@ internal fun LibraryScreen(
     onOpenArtist: (Artist) -> Unit,
     onSwitchCategory: (Screen) -> Unit = {},
     likedOnly: Boolean = false,
+    initialFocus: Boolean = false,
     viewModel: LibraryViewModel = viewModel(
         // The tabs share a ViewModel store within the signed-in session.
         key = "library:${if (likedOnly) "Liked" else kind}:${app.jellyfin.auth.session?.userId ?: "anon"}",
@@ -110,7 +111,9 @@ internal fun LibraryScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(refreshKey) { viewModel.onRefreshKey(refreshKey) }
-    LaunchedEffect(viewModel) { viewModel.refreshLikedIfEvicted() }
+    LaunchedEffect(viewModel) { viewModel.refreshIfEvicted() }
+    val libraryRevision by app.container.media.libraryRevisions.collectAsState()
+    LaunchedEffect(libraryRevision, state.initialized, state.loading) { viewModel.onLibraryRevision(libraryRevision) }
 
     fun trackMenu(track: Track, onRemove: (() -> Unit)? = null) =
         com.hans.aura.ui.common.ContextMenuHost.open(
@@ -175,6 +178,9 @@ internal fun LibraryScreen(
         ready = items.isNotEmpty(),
         cancelled = viewportKey != backFocusKey ||
             (state.initialized && !state.loading && items.isEmpty()))
+    com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, contentFocus,
+        ready = items.isNotEmpty(),
+        cancelled = state.initialized && !state.loading && items.isEmpty())
     var pendingGridFocus by remember { mutableStateOf<Pair<Int, String>?>(null) }
     fun focusNewViewport() {
         pendingGridFocus = viewModel.state.value.let { it.jumpTick to it.cacheKey }
@@ -408,10 +414,10 @@ internal fun LibraryScreen(
                             onLongPress = if (kind != "Artists") {
                                 (item as? CollectionItem)?.let { collection -> { albumMenu(collection) } }
                             } else null,
-                            favorite = if (kind == "Albums") {
+                            favorite = if (kind != "Artists") {
                                 com.hans.aura.data.Favorites.isFavorite(item)
                             } else null,
-                            onToggleFavorite = if (kind == "Albums") {
+                            onToggleFavorite = if (kind != "Artists") {
                                 {
                                     scope.launch {
                                         app.container.media.toggleFavorite(item)
@@ -459,7 +465,7 @@ internal fun LibraryScreen(
 /** Sort pill: active = filled amber, focused = thick outline. Clicking the
  *  active pill (see call site) flips its direction. */
 @Composable
-private fun SortPill(
+internal fun SortPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

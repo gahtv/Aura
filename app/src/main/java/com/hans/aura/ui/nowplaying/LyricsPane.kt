@@ -185,7 +185,9 @@ fun LyricsPane(
     var chipVisible by remember(item?.id) { mutableStateOf(false) }
     var chipTick by remember(item?.id) { mutableIntStateOf(0) }
 
-    LaunchedEffect(item?.id) {
+    // Keyed on the Atmos flag too: a stub track hydrates with isAtmos = true
+    // after the initial load, and the spatial lyric offset must be re-fetched.
+    LaunchedEffect(item?.id, item?.isAtmos) {
         val cur = item ?: return@LaunchedEffect
         lines = null
         timedLines = null
@@ -195,7 +197,7 @@ fun LyricsPane(
         // Word-timed lyrics first: they carry the same lines plus per-word
         // timestamps, so the pane can highlight as the line is sung. A source
         // that has none (or fails to) answers null and nothing changes.
-        val timed = runCatching { MusicSources.current?.lyricsTimed(cur.id) }.getOrNull()
+        val timed = runCatching { MusicSources.current?.lyricsTimed(cur.id, cur.isAtmos) }.getOrNull()
         val sourceWeb = (MusicSources.current as? com.hans.aura.data.JellyfinSource)
             ?.cachedWebLyricsFound(cur.id)
         webChecked = sourceWeb != null
@@ -206,7 +208,7 @@ fun LyricsPane(
             android.util.Log.i("AURA_LYRICS", "timed item=${cur.id} lines=${timed.size}")
             return@LaunchedEffect
         }
-        val local = app.container.media.preferredLyrics(cur.id)
+        val local = app.container.media.preferredLyrics(cur.id, cur.isAtmos)
         if (local.isNotEmpty()) {
             lines = local
             if (local.any { it.words.isNotEmpty() }) {

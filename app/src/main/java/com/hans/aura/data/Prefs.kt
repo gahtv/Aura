@@ -232,6 +232,91 @@ object Prefs {
         writeRecentSearches(remaining)
         return remaining
     }
+
+    // ---- Home layout -------------------------------------------------------
+    // Raw keys only: HomeLayout owns what they mean and how they merge with the
+    // sections this version knows.
+    private const val KEY_HOME_ORDER = "home_row_order"
+    private const val KEY_HOME_HIDDEN = "home_hidden_rows"
+    private const val KEY_HOME_PINS = "home_pins/"
+
+    private fun stringList(key: String): List<String> {
+        val raw = p()?.getString(key, null) ?: return emptyList()
+        return runCatching { json.decodeFromString(stringListSerializer, raw) }
+            .onFailure { Log.w(TAG, "$key decode failed: ${it.message}") }
+            .getOrDefault(emptyList())
+    }
+
+    private fun putStringList(key: String, value: List<String>) {
+        val edit = p()?.edit() ?: return
+        if (value.isEmpty()) edit.remove(key).apply()
+        else edit.putString(key, json.encodeToString(stringListSerializer, value)).apply()
+    }
+
+    /** Home section keys, top to bottom. Empty = the default order. */
+    var homeRowOrder: List<String>
+        get() = stringList(KEY_HOME_ORDER)
+        set(value) = putStringList(KEY_HOME_ORDER, value)
+
+    /** Home section keys the user switched off. */
+    var homeHiddenRows: Set<String>
+        get() = (p()?.getStringSet(KEY_HOME_HIDDEN, emptySet()) ?: emptySet()).toSet()
+        set(value) {
+            p()?.edit()?.putStringSet(KEY_HOME_HIDDEN, value.toSet())?.apply()
+        }
+
+    private fun homePinsKey(session: Session): String =
+        KEY_HOME_PINS + Uri.encode(session.serverUrl.trimEnd('/')) + "/" + Uri.encode(session.userId)
+
+    /** Playlist ids pinned to Home by this server + user, in pin order. */
+    fun homePins(session: Session): List<String> = stringList(homePinsKey(session))
+
+    fun setHomePins(session: Session, ids: List<String>) = putStringList(homePinsKey(session), ids)
+
+    // ---- Start screen ------------------------------------------------------
+    private const val KEY_START_SCREEN = "start_screen"
+
+    /**
+     * Saveable-state key of the screen a fresh launch opens on, or null for
+     * Home. `NavSpec.startScreen` resolves it, so an unknown value is harmless.
+     */
+    var startScreen: String?
+        get() = p()?.getString(KEY_START_SCREEN, null)
+        set(value) {
+            p()?.edit()?.putString(KEY_START_SCREEN, value)?.apply()
+        }
+
+    // ---- Local library index -------------------------------------------------
+    private const val KEY_LIBRARY_INDEX = "library_index"
+
+    /** Settings > "Fast library index": browse, sort and search from a local copy. */
+    var libraryIndex: Boolean
+        get() = p()?.getBoolean(KEY_LIBRARY_INDEX, false) ?: false
+        set(value) {
+            p()?.edit()?.putBoolean(KEY_LIBRARY_INDEX, value)?.apply()
+        }
+
+    // ---- Visualizer --------------------------------------------------------
+    private const val KEY_VISUALIZER = "visualizer_style"
+
+    /** Settings > Visualizer. Off by default; an unknown stored id reads as off. */
+    var visualizerStyle: VisualizerStyle
+        get() = p()?.getString(KEY_VISUALIZER, null)
+            .let { id -> VisualizerStyle.entries.firstOrNull { it.id == id } }
+            ?: VisualizerStyle.OFF
+        set(value) {
+            p()?.edit()?.putString(KEY_VISUALIZER, value.id)?.apply()
+        }
+}
+
+/** What Now Playing draws along with the music. [id] is the stored value. */
+enum class VisualizerStyle(val id: String) {
+    OFF("off"),
+    SPECTRUM("spectrum"),
+    WAVE("wave"),
+
+    /** The whole track's shape as the seek bar. */
+    WAVEFORM("waveform")
 }
 
 /**

@@ -466,4 +466,120 @@ class TtmlLyricsTest {
                 """<p begin="50s"><span begin="50s" end="54s">Held</span> <span begin="51s" end="52s">over</span></p>""")
         assertEquals(listOf(3_000L, 6_000L, 12_500L, 22_000L, null, null, 54_000L), lines.map { it.endMs })
     }
+
+    private fun parseWithAudio(
+        audio: String,
+        body: String,
+        isSpatial: Boolean = false
+    ) = LyricsStore.parseLyricsText(
+        """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"><head><metadata><iTunesMetadata>$audio</iTunesMetadata></metadata></head><body><div>$body</div></body></tt>""",
+        isSpatial
+    )
+
+    @Test
+    fun `negative spatial audio offset applies only to spatial lyrics`() {
+        val audio = """<audio lyricOffset="-1.300" role="spatial"/>"""
+        val body = """<p begin="2s" end="4s">Lead</p>"""
+        val spatial = parseWithAudio(audio, body, isSpatial = true).single()
+        val stereo = parseWithAudio(audio, body, isSpatial = false).single()
+        assertEquals(700L, spatial.startMs)
+        assertEquals(2700L, spatial.endMs)
+        assertEquals(2000L, stereo.startMs)
+        assertEquals(4000L, stereo.endMs)
+    }
+
+    @Test
+    fun `positive spatial audio offset applies only to spatial lyrics`() {
+        val audio = """<audio lyricOffset="1.25" role="spatial"/>"""
+        val body = """<p begin="2s" end="4s">Lead</p>"""
+        val spatial = parseWithAudio(audio, body, isSpatial = true).single()
+        val stereo = parseWithAudio(audio, body, isSpatial = false).single()
+        assertEquals(3250L, spatial.startMs)
+        assertEquals(5250L, spatial.endMs)
+        assertEquals(2000L, stereo.startMs)
+        assertEquals(4000L, stereo.endMs)
+    }
+
+    @Test
+    fun `general audio offset applies to spatial and stereo lyrics`() {
+        val body = """<p begin="2s" end="4s">Lead</p>"""
+        for (isSpatial in listOf(false, true)) {
+            assertEquals(2500L,
+                parseWithAudio("""<audio lyricOffset="0.5"/>""", body, isSpatial).single().startMs)
+            assertEquals(1500L,
+                parseWithAudio("""<audio lyricOffset="-0.5"/>""", body, isSpatial).single().startMs)
+        }
+    }
+
+    @Test
+    fun `audio offset shifts line word adlib and inline and metadata subtitles`() {
+        val audio = """
+            <audio lyricOffset="1.0"/>
+            <translations><translation xml:lang="en">
+                <text for="L2"><span begin="10s" end="11s">Meta translation</span></text>
+            </translation></translations>
+            <transliterations><transliteration xml:lang="ja-Latn">
+                <text for="L2"><span begin="10s" end="11s">Meta roman</span></text>
+            </transliteration></transliterations>
+        """.trimIndent()
+        val body = """
+            <p begin="2s" end="5s" itunes:key="L1"><span begin="2s" end="2.5s">Hello</span> <span begin="2.5s" end="3s">world</span><span ttm:role="x-bg" begin="3s" end="4s"><span begin="3s" end="3.5s">Oh</span> <span begin="3.5s" end="4s">yeah</span></span><span ttm:role="x-translation"><span begin="2s" end="2.5s">Bon</span> <span begin="2.5s" end="3s">jour</span></span><span ttm:role="x-roman"><span begin="2s" end="3s">Ro</span></span></p>
+            <p begin="10s" end="12s" itunes:key="L2">Metadata line</p>
+        """.trimIndent()
+        val lines = parseWithAudio(audio, body)
+        val first = lines[0]
+        assertEquals(3000L, first.startMs)
+        assertEquals(6000L, first.endMs)
+        assertEquals(listOf(TimedWord(3000, "Hello", 3500), TimedWord(3500, "world", 4000)), first.words)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Oh", 4000, 4500), AdlibSegment(" yeah", 4500, 5000)), 5000), first.adlib)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Bon", 3000, 3500), AdlibSegment(" jour", 3500, 4000)), 4000), first.translation)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Ro", 3000, 4000)), 4000), first.romanization)
+        val second = lines[1]
+        assertEquals("Metadata line", second.text)
+        assertEquals(11000L, second.startMs)
+        assertEquals(13000L, second.endMs)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Meta translation", 11000, 12000)), 12000), second.translation)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Meta roman", 11000, 12000)), 12000), second.romanization)
+    }
+
+    @Test
+    fun `audio offset clamps shifted timestamps at zero`() {
+        val audio = """<audio lyricOffset="-2.5"/>"""
+        val body = """<p begin="1s" end="2s"><span begin="1s" end="1.5s">Lead</span><span ttm:role="x-bg" begin="0.5s" end="1s">Echo</span><span ttm:role="x-translation"><span begin="0.5s" end="1s">Bon</span></span></p>"""
+        val line = parseWithAudio(audio, body).single()
+        assertEquals(0L, line.startMs)
+        assertEquals(0L, line.endMs)
+        assertEquals(listOf(TimedWord(0, "Lead", 0)), line.words)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Echo", 0, 0)), 0), line.adlib)
+        assertEquals(LyricAdlib(listOf(AdlibSegment("Bon", 0, 0)), 0), line.translation)
+    }
+
+    @Test
+    fun `spatial audio offset overrides general offset only for spatial lyrics`() {
+        val audio = """<audio lyricOffset="0.5"/><audio lyricOffset="-1.300" role="spatial"/>"""
+        val body = """<p begin="2s" end="4s">Lead</p>"""
+        val spatial = parseWithAudio(audio, body, isSpatial = true).single()
+        val stereo = parseWithAudio(audio, body, isSpatial = false).single()
+        assertEquals(700L, spatial.startMs)
+        assertEquals(2700L, spatial.endMs)
+        assertEquals(2500L, stereo.startMs)
+        assertEquals(4500L, stereo.endMs)
+    }
+
+    @Test
+    fun `malformed blank and unrelated role audio offsets are ignored`() {
+        val body = """<p begin="2s">Lead</p>"""
+        val ignored = listOf(
+            """<audio/>""",
+            """<audio lyricOffset=""/>""",
+            """<audio lyricOffset="abc"/>""",
+            """<audio lyricOffset="NaN"/>""",
+            """<audio lyricOffset="Infinity"/>""",
+            """<audio lyricOffset="-1.5" role="stereo"/>"""
+        )
+        for (audio in ignored) {
+            assertEquals(2000L, parseWithAudio(audio, body, isSpatial = false).single().startMs)
+            assertEquals(2000L, parseWithAudio(audio, body, isSpatial = true).single().startMs)
+        }
+    }
 }

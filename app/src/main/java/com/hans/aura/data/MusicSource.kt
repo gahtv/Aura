@@ -136,6 +136,9 @@ interface MusicSource {
      */
     suspend fun lyricsTimed(itemId: String): List<TimedLyricLine>? = null
 
+    suspend fun lyricsTimed(itemId: String, isSpatial: Boolean): List<TimedLyricLine>? =
+        lyricsTimed(itemId)
+
     val supportsProviderLyrics: Boolean get() = false
 
     /** [searchWeb] also asks LRCLIB when the server's providers find nothing; it sends the title and artist there. */

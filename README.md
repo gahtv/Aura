@@ -51,6 +51,8 @@ both stay visible; the Atmos one is the badged tile.
 
 A full-screen player with an artwork-tinted background, a seek bar that waves while
 music plays, ±10 s jumps, shuffle, repeat, radio, a sleep timer and an "up next" peek.
+An optional visualizer (Settings > Visualizer) adds spectrum bars or waves in the colours
+of the artwork, or turns the seek bar into the waveform of the whole track.
 Lyrics are synced from Jellyfin (LRC, enhanced LRC with word timing, Jellyfin cues or
 TTML), with karaoke-style word highlighting, duet colours, translations beneath the
 lead line, instrumental-break dots and a per-track timing nudge. Online lookup via
@@ -67,7 +69,9 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 | ![Expanded navigation rail](docs/images/navigation-rail.jpg) | ![Genre grid](docs/images/genres.jpg) |
 
 - **Home** — a featured album, recently played, recently added, recently played
-  artists, Your Atmos, artists and playlists, built from lazy rows.
+  artists, Your Atmos, artists and playlists, built from lazy rows. Show, hide and
+  reorder the rows in Settings > Home screen, and pin playlists to a row of their own
+  by holding OK on them.
 - **Library** — Albums, Artists, Tracks and Playlists with sort chips, paging, an A–Z
   jump and the Atmos filter.
 - **Genres, Liked and Search** — first-class destinations on the side rail. Search
@@ -83,6 +87,8 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 - **Playlists** — create, add, remove and reorder.
 - **Sign in from your phone** — Quick Connect shows a code to approve in Jellyfin Web
   or a phone app; switch between saved profiles on the same server from Settings.
+- **Choose your start screen** — open on Home, Playlists, Albums, Artists, Tracks,
+  Liked or Genres.
 - **Choose your libraries** — switched-off libraries are never queried, so their
   music never appears on Home, in search or in the caches.
 - **Android TV integration** — a Home-screen channel with recent and Atmos albums,
@@ -93,7 +99,8 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 - **English and Italian** — the interface follows the TV's language.
 - **Fast starts** — library lists and the Atmos catalogue persist in a Room cache
   (24-hour lifetime, refreshable from Settings), and release builds ship a baseline
-  profile.
+  profile. The optional **Fast library index** (Settings > Library) keeps the whole library
+  list on the device, so browsing, sorting and search don't wait for the server.
 
 ## Getting started
 

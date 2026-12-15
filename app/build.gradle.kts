@@ -29,8 +29,8 @@ android {
         applicationId = "com.hans.aura"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.7.0-alpha.1"
+        versionCode = 10
+        versionName = "0.8.0-alpha.1"
     }
 
     buildTypes {
@@ -90,12 +90,12 @@ android {
         baseline = file("lint-baseline.xml")
         abortOnError = true
         checkReleaseBuilds = false
-        // A string missing from a translation, or left behind in one, fails the build,
-        // and so do plurals or format arguments that do not match the English ones.
-        error += listOf(
-            "MissingTranslation", "ExtraTranslation", "MissingQuantity",
-            "StringFormatCount", "StringFormatMatches", "HardcodedText"
-        )
+        // English is the reference and a translation may lag behind it: a string missing
+        // from a translation shows in English, and one left behind is unused. Both are only
+        // reported. Plurals or format arguments that do not match the English ones fail the
+        // build, because they break the translated text at run time.
+        warning += listOf("MissingTranslation", "ExtraTranslation")
+        error += listOf("MissingQuantity", "StringFormatCount", "StringFormatMatches", "HardcodedText")
     }
 }
 

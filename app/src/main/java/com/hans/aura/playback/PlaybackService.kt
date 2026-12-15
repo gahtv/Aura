@@ -1,5 +1,6 @@
 package com.hans.aura.playback
 
+import android.content.Context
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -9,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -34,6 +36,31 @@ import kotlinx.coroutines.launch
 
 /** A replayed track inside this window is not a second play. */
 private const val PLAY_REPORT_INTERVAL_MS = 30L * 60L * 1000L
+
+/**
+ * Compressed passthrough bitstreams (E-AC-3 JOC / Dolby Atmos among them) need
+ * a fresh sink flush on gapless auto-transition: reusing the previous track's
+ * AudioTrack leaves AudioTrackPositionTracker drifted. PCM and decoded Dolby
+ * keep gapless playback. Seeking to a non-matching position (1 ms when already
+ * at 0 ms, else 0 ms) avoids Media3's same-position seek short-circuit so
+ * DefaultAudioSink.flush() releases and recreates AudioTrack without calling
+ * stop() (preserving the prepared MediaSource and avoiding a STATE_IDLE flash).
+ */
+internal fun resetPassthroughOnAutoTransition(
+    player: Player,
+    reason: Int,
+    audioMimeType: String?,
+    sinkEncoded: Boolean
+): Boolean {
+    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return false
+    if (!sinkEncoded || !shouldReleasePausedAudioOutput(audioMimeType)) return false
+    val index = player.currentMediaItemIndex
+    if (index == C.INDEX_UNSET) return false
+    val targetMs = if (player.currentPosition == 0L) 1L else 0L
+    AuraLog.i(AuraTag.PLAY, "passthrough auto-transition sink flush idx=$index targetMs=$targetMs mime=$audioMimeType")
+    player.seekTo(index, targetMs)
+    return true
+}
 
 /**
  * Owns the ExoPlayer instance. Direct play only: the container is fetched
@@ -75,7 +102,16 @@ class PlaybackService : MediaSessionService() {
                 reporter?.onError(error)
             }
 
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null) {
+                    resetPassthroughOnAutoTransition(
+                        player,
+                        reason,
+                        player.audioFormat?.sampleMimeType,
+                        sinkEncoded = app.container.audioTap.encoded
+                    )
+                }
                 // Media3 1.6 deduplicates identical repeat transitions at the controller.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
                     mediaSession?.broadcastCustomCommand(
@@ -111,7 +147,9 @@ class PlaybackService : MediaSessionService() {
         // without them gets neither, so nothing 404s on every tick and no
         // socket reconnect loop is ever started.
         if (app.container.source.reportsPlayState) {
-            reporter = PlaybackReporter(app.jellyfin, player) { audioOutput.released }
+            reporter = PlaybackReporter(app.jellyfin, player, onPlayReported = app.container.libraryIndex::recordPlay) {
+                audioOutput.released
+            }
                 .also { it.start() }
             // Insert remote items without interrupting playback; only start
             // playing if the queue was empty beforehand.
@@ -187,7 +225,7 @@ class PlaybackService : MediaSessionService() {
             deviceIdProvider = { app.jellyfin.deviceId }
         )
 
-        val renderersFactory = DefaultRenderersFactory(context)
+        val renderersFactory = TapRenderersFactory(context, app.container.audioTap)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
 
@@ -243,6 +281,25 @@ class PlaybackService : MediaSessionService() {
 }
 
 /**
+ * The stock renderers with the stock sink, observed by the visualizer's [AudioTap].
+ * No audio processor is added and the sink's configuration is unchanged, so
+ * passthrough is chosen exactly as without it (see [AudioTap]).
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private class TapRenderersFactory(
+    context: Context,
+    private val tap: AudioTap
+) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean
+    ): AudioSink? =
+        super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+            ?.let { TapAudioSink(it, tap) }
+}
+
+/**
  * DataSource factory that resolves the Jellyfin Authorization header EVERY time
  * a data source is created.
  *
@@ -284,6 +341,7 @@ internal class PlaybackReporter(
     private val scope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
     ),
+    private val onPlayReported: suspend (itemId: String) -> Unit = {},
     private val isOutputReleased: () -> Boolean = { false }
 ) {
     private var playSessionId: String = java.util.UUID.randomUUID().toString()
@@ -363,7 +421,10 @@ internal class PlaybackReporter(
                         )
                         scope.launch {
                             runCatching {
-                                jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id)
+                                val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id)
+                                if (response.isSuccessful && jellyfin.auth.session?.userId == session?.userId) {
+                                    onPlayReported(id)
+                                }
                             }.onFailure {
                                 AuraLog.w(AuraTag.REPORT, "playbackStart failed: ${it.message}")
                             }

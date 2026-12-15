@@ -349,4 +349,51 @@
     <string name="channel_name">Aura — Novità e Atmos</string>
     <string name="searchable_hint">Cerca musica in Aura</string>
     <string name="searchable_description">Artisti, album e brani in Aura</string>
+
+    <!-- Home, visualizer, library index -->
+    <string name="home_pin">Fissa nella Home</string>
+    <string name="home_unpin">Togli dalla Home</string>
+    <string name="home_row_hero">In evidenza</string>
+    <string name="home_row_hero_help">Il riquadro che mostra l\'anteprima della prima riga. Sta sempre sopra le altre righe.</string>
+    <string name="home_row_pinned">Fissate</string>
+    <string name="home_row_pinned_help">Tieni premuto OK su una playlist e scegli Fissa nella Home. Compare solo se hai fissato qualcosa.</string>
+    <string name="home_row_quick_access">Accesso rapido</string>
+    <string name="home_settings_title">Schermata Home</string>
+    <string name="home_settings_help">Premi OK per mostrare o nascondere una riga. Tieni premuto OK per spostarla.</string>
+    <string name="home_settings_reset">Ripristina</string>
+    <string name="home_hint_title">Niente da mostrare nella Home</string>
+    <string name="home_hint_body">Alcune righe sono nascoste. Scegli cosa mostra la Home nelle Impostazioni, in Schermata Home.</string>
+    <string name="home_hint_open_settings">Apri Impostazioni</string>
+    <string name="visualizer_title">Visualizzatore</string>
+    <string name="visualizer_off">Spento</string>
+    <string name="visualizer_spectrum">Spettro</string>
+    <string name="visualizer_wave">Onda</string>
+    <string name="visualizer_waveform">Forma d\'onda del brano</string>
+    <string name="visualizer_off_description">Nessun visualizzatore durante la riproduzione.</string>
+    <string name="visualizer_spectrum_description">Barre che seguono la musica, dai bassi agli alti. Non disponibile per l\'audio Dolby e DTS inviato direttamente al ricevitore.</string>
+    <string name="visualizer_wave_description">Onde che si gonfiano con la musica. Non disponibile per l\'audio Dolby e DTS inviato direttamente al ricevitore.</string>
+    <string name="visualizer_waveform_description">La barra di avanzamento prende la forma dell\'intero brano. Per disegnarla, ogni nuovo brano viene scaricato una seconda volta.</string>
+    <string name="index_title">Indice veloce della libreria</string>
+    <string name="index_off">Tiene su questo dispositivo una copia dell\'elenco della libreria, così navigazione, ordinamento e ricerca non aspettano il server.</string>
+    <string name="index_starting">Controllo della libreria…</string>
+    <string name="index_building">Creazione: %1$d di %2$d. Fino alla fine gli elenchi arrivano dal server.</string>
+    <string name="index_updating">Aggiornamento: %1$d di %2$d.</string>
+    <plurals name="index_ready">
+        <item quantity="one">Pronto: %1$d brano. Aggiornato %2$s.</item>
+        <item quantity="many">Pronto: %1$d brani. Aggiornato %2$s.</item>
+        <item quantity="other">Pronto: %1$d brani. Aggiornato %2$s.</item>
+    </plurals>
+    <string name="index_refresh_failed">L\'ultimo aggiornamento non è terminato. Aura usa la copia precedente e riprova quando la riapri.</string>
+    <string name="index_build_failed">Creazione non riuscita. Gli elenchi arrivano dal server; Aura riprova quando la riapri.</string>
+    <string name="home_row_recently_played">Ascoltati di recente</string>
+    <string name="home_row_recent_artists">Artisti ascoltati di recente</string>
+    <string name="home_row_recent_albums">Aggiunti di recente</string>
+    <string name="home_row_atmos">I tuoi Atmos</string>
+    <string name="home_row_artists">Artisti</string>
+    <string name="home_row_playlists">Playlist</string>
+    <string name="home_move_up">Sposta su</string>
+    <string name="home_move_to_top">Sposta in cima</string>
+    <string name="home_move_down">Sposta giù</string>
+    <string name="settings_start_screen">Schermata iniziale</string>
+    <string name="settings_start_screen_help">La schermata su cui si apre Aura. Vale dal prossimo avvio dell\'app.</string>
 </resources>

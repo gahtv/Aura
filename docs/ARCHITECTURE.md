@@ -22,7 +22,7 @@ flowchart LR
         SQ["SourceQueries"]
         MS["MusicSource → JellyfinSource"]
         Repo["MediaRepository · LibraryFilter"]
-        Cache["LibraryCache · AtmosCatalog (Room)"]
+        Cache["LibraryCache · AtmosCatalog · LibraryIndex (Room)"]
     end
     subgraph Play["playback/ + player/controller/"]
         Ctrl["PlaybackController · QueueRegistry"]
@@ -87,7 +87,7 @@ data/               JellyfinApi, JellyfinClient (OkHttp + shared Json, one Retro
                     last server, separate keys), Prefs (aura_prefs), LibraryFilter (query
                     construction + hidden-library rules), CacheDatabase (Room), LibraryCache
                     (24h TTL + refresh stamps), PagedLibrary, AtmosCatalog, AtmosBrowse,
-                    AtmosFilter, Favorites,
+                    AtmosFilter, Favorites, LibraryIndex + LibraryIndexSync (opt-in local library),
                     Mixes, LyricsStore, Lrclib, DeviceNames, MediaRepository (main-safe
                     browse facade), MusicSource + JellyfinSource (the backend seam),
                     SourceQueries (the browse path screens use)
@@ -96,7 +96,9 @@ model/              MediaItem, Track, Album, Artist, Playlist, Genre, Artwork, M
 
 playback/           PlaybackService (ExoPlayer, AuthDataSourceFactory, PlaybackReporter),
                     PlaybackRemote (capabilities + websocket commands),
-                    PausedAudioOutput (releases a paused passthrough AudioTrack)
+                    PausedAudioOutput (releases a paused passthrough AudioTrack),
+                    AudioTap + SpectrumAnalyzer (read-only PCM for the visualizer),
+                    TrackWaveforms (decoded track shapes, disk cache)
 
 player/controller/  PlaybackController (MediaController, listeners, PlaybackAnchor clock),
                     QueueRegistry (in-process item registry + queue snapshot),
@@ -119,6 +121,7 @@ ui/common/          Components, PillsAndBadges, FocusSupport, ContextMenu(s), Co
                     FitText, BioDialog, ErrorPane, NavRequests, SharedArtwork,
                     ConnectedActions, AuraLoadingIndicator, MotionArtwork/MotionWindow,
                     UiText (text a ViewModel hands to the UI)
+ui/visualizer/      Visualizer (reusable live styles), VisualizerMotion (ballistics)
 ui/theme/           Theme (static scheme), Dynamic (artwork seed), DynamicScheme (HCT),
                     Tokens (incl. AuraMotion)
 ui/AppIntents.kt    parses SEARCH and VIEW intents (aura://item, search results)
@@ -133,10 +136,12 @@ and its `CacheDisk` adapter, then wires the long-lived stores in dependency orde
 1. `Prefs` — file-backed settings; everything else reads it.
 2. `LibraryCache` — memory and Room-backed TTL cache whose keys carry the library selection
    `Prefs` owns. `AtmosCatalog` also uses the disk adapter.
-3. `AtmosFilter` — mirrors `Prefs.atmosOnly` as Compose state.
+3. `AtmosFilter` — mirrors `Prefs.atmosOnly` as Compose state; `HomeLayouts` mirrors the
+   Home layout as a `StateFlow`.
 4. `MirrorServer` — device name + stored pairing token (needs the application context).
 5. `JellyfinClient` — session store + Retrofit; needs readable prefs.
-6. `MediaRepository` — main-safe facade over the browse layer, over the client.
+6. `LibraryIndex` and `MediaRepository` — the opt-in local library and the main-safe facade
+   over the browse layer, both over the client.
 7. `JellyfinSource` — the `MusicSource` this build targets, over the client and the
    repository; installed into `MusicSources` right after construction.
 
@@ -215,6 +220,9 @@ Consequences that are easy to break:
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
+- A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
+  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
+  `pendingFocus`, so its content claims focus once loaded.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations
@@ -314,6 +322,34 @@ reports carry `VolumeLevel = 100`.
 
 `PlaybackRemote.postCapabilities` sends a JSON body when the Jellyfin socket opens.
 
+### Visualizer
+
+Settings > Visualizer (`Prefs.visualizerStyle`) is off by default. Its live styles need the
+samples that are being played, and get them from a **read-only tap, not an audio effect**:
+
+- `TapAudioSink` wraps the stock `DefaultAudioSink` from the outside and forwards every call
+  and every buffer unchanged. It is deliberately not an `AudioProcessor` (Media3's
+  `TeeAudioProcessor` is one): the sink's processor chain and output selection stay as they
+  were, so E-AC-3/JOC passthrough is chosen and fed exactly as without it. Bitstreams are never
+  read or decoded; the live styles draw nothing while one plays. No `RECORD_AUDIO`, no
+  `android.media.audiofx`.
+- `AudioTap` (in `AppContainer`; service and UI share a process) stores samples only between
+  `acquire()` and `release()`, that is while a live style is on a started screen. Otherwise the
+  cost is one volatile read per buffer.
+- The sink is fed up to 0.75 s ahead of what is heard. The tap keeps the timestamp of each
+  buffer and reads the window around `AudioSink.getCurrentPositionUs`. Both are on the renderer
+  clock, which is continuous over gapless transitions; a flush (seek, stop) drops everything.
+- `LiveSpectrum` runs the FFT on its own thread, once per displayed frame. `Visualizer` applies
+  the ballistics and redraws its own layer without recomposing; after a pause it stops
+  requesting frames as soon as the picture is at rest.
+
+**Track waveform** does not use the tap. `TrackWaveforms` opens the direct-play stream a second
+time (`MusicSource.streamTarget`) into a temporary file, with a read timeout, decodes it on one background-priority thread and keeps 512
+bytes per track in `cacheDir/waveforms` (at most 3,000 files, least recently used go first).
+Player and output are not involved. Dolby/DTS tracks and tracks over an hour keep the plain
+seek bar. `endSession` and `switchSession` both clear the cache. `WavySeekBar` draws either
+shape in the same focus node, so a late waveform cannot drop focus.
+
 ### Queue behaviour
 
 `playQueue(items, startIndex, playWhenReady, resume)` is the single entry point. Callers state
@@ -375,6 +411,26 @@ English: library kinds (`"Albums"`), cache and state keys, log text, the mirror 
 To add a language, translate `strings.xml` including `language_tag`, which drives dates and
 decimals inside sentences.
 
+English is the reference. A change adds or edits English only: a string the translation does
+not have yet shows in English, and the translation catches up in its own change (lint lists
+the missing ones as `MissingTranslation` warnings). Only a change to a string's format
+arguments must update or delete the translated string too, or the translation would break.
+
+### Home layout and pins
+
+`data/HomeLayout.kt` owns which Home sections show and in what order. `HomeSection.key` is
+both the persisted name and the lazy-list key, so it must not change. `HomeLayout.merge`
+ignores unknown stored keys and puts a section the stored order lacks after its default
+predecessor: adding a row means adding a `HomeSection` in its default place, its data in
+`HomeUiState.items` and its row in `HomeScreen`. The layout is app-wide; `HomePins` (playlist
+ids in pin order) is per server and user, and a pin whose playlist is gone is kept but not drawn.
+
+`HomeViewModel` follows both while Home is in the background and loads only what
+`HomeLayout.needs`. Quick access keeps recently played, recently added and playlists loaded
+even when those rows are hidden. The launcher channel is built from the loaded recent and
+Atmos albums, so it is not republished while neither is loaded. The hero is not a list row: it
+sits above the list and belongs to the top row.
+
 ## Design tokens
 
 `ui/theme/Tokens.kt` is the 10-foot scale: `AuraColors` (cursor ring, focused fill, scrims,
@@ -412,6 +468,37 @@ carries `LibraryFilter.cacheSuffix()`.
 can be refetched and cached; affected keys must be evicted on server mutations.
 **Refresh library now** in Settings clears cached lists and triggers screen reloads.
 
+### Local library index
+
+`LibraryIndex` (Settings > Library > **Fast library index**, off by default) keeps tracks,
+albums, artists, album artists, genres and ordered playlist rows in the `index_*` tables of
+`aura-cache.db`. `MediaRepository` asks it first for library tabs, sorts, A-Z, genre pages,
+search and playlist rows. Null always means "ask the server": the setting is off, the first
+sync has not finished, the query shape is unknown, or the database failed. Home and album
+pages keep their own path.
+
+A scope is one server + user + set of visible libraries. Hidden libraries are never read in;
+another selection builds a new scope. `endSession` and `switchSession` both call `reset()`,
+which stops the sync and deletes the rows.
+
+`LibraryIndexSync` runs on one background-priority thread at launch and on resume, at most
+every five minutes. Jellyfin 12.4 reports new and edited items (`minDateLastSaved`) but not
+deletions, and not the favourites or plays of other clients, so a refresh also reads the
+liked ids and the latest plays, and compares totals; an unexplained total starts an id
+reconciliation. Every seven days, and on **Refresh library now**, everything is read again.
+A total that moves between two pages, or a missing id the server still answers for, means the
+listing skipped rows: the ids are listed again, and nothing is deleted until a listing is whole.
+
+A toggle made in Aura wins over the server's like only while it is in flight or if it is newer
+than the sync. Index answers are not put into `LibraryCache`; a sync that changed something
+evicts the playlist, genre and tab lists there. Random lists survive a sync and only lose
+deleted items.
+
+Ordering uses the server's own `SortName` and its tie rules. Known differences: a play count
+reset or a replaced cover made elsewhere can take until the next full pass; search does not
+look at `OriginalTitle` or ask server search plugins; "Most played" treats never-played items
+as one group; Random is drawn once per browse, so its pages never repeat or miss an item.
+
 Large lists use 60-item pages, mapping Jellyfin's `TotalRecordCount` to the domain
 `MediaPage.total`. `PagedLibrary` holds browse state in-process.
 
@@ -442,8 +529,8 @@ at localhost.
 
 Every exit path funnels through `ui/shell/SessionActions.endSession`, in this order: stop
 playback and release the controller (which stops `PlaybackService`), clear the player
-registry and session caches (including `LibraryCache`, `PagedLibrary`, `AtmosCatalog` and
-`ArtworkSeedCache`), then drop the credentials. Getting the order wrong leaves the old
+registry and session caches (including `LibraryCache`, `PagedLibrary`, `AtmosCatalog`,
+`LibraryIndex`, `ArtworkSeedCache` and `TrackWaveforms`), then drop the credentials. Getting the order wrong leaves the old
 server streaming under a login screen, or resolves new-server item ids against old-server
 metadata.
 
@@ -451,7 +538,8 @@ metadata.
 
 - **Home-screen channel** — `HomeChannelPublisher` publishes "Aura — Recent & Atmos"
   through `TvContract` preview programs (needs `WRITE_EPG_DATA`). Calls are wrapped in
-  `runCatching`, so non-TV devices and Robolectric fail silently.
+  `runCatching`, so non-TV devices and Robolectric fail silently. `HomeViewModel` publishes
+  after loading its shelves; with another start screen, `refreshHomeChannel` does it at launch.
 - **Global search** — `AuraSearchProvider` answers the launcher's search with results
   from the active Jellyfin session; with no session it returns nothing.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and
@@ -494,8 +582,8 @@ picking any other sort or filter clears the letter first.
 - `gradle/libs.versions.toml` — every dependency coordinate; no versions in the module file.
 - `app/lint-baseline.xml` + `abortOnError = true` — existing findings are frozen, a **new**
   lint error fails the build. Shrink the baseline over time rather than fixing 200 findings.
-  A string missing from a translation is one of those errors; `TranslationsTest` also compares
-  keys and format arguments.
+  A string missing from a translation is only a warning; plurals and format arguments that do
+  not match English are errors, and `TranslationsTest` compares the format arguments too.
 - `scripts/check.sh` — the one command that must be green before anything lands:
   `:app:compileDebugKotlin --rerun-tasks` (without `--rerun-tasks` Gradle can report
   UP-TO-DATE and not compile the edit at all), then `:app:lintDebug`, then
@@ -503,7 +591,7 @@ picking any other sort or filter clears the letter first.
   `scripts/common.sh`, whose hardcoded macOS JDK/SDK paths must be adapted elsewhere;
   the README provides equivalent direct Gradle commands.
 - JVM tests (`app/src/test/`, ~80 files) cover the data layer (`LibraryFilter`,
-  `LibraryCache` + Room persistence, `AtmosCatalog`/`AtmosFilter`, `DomainMapping`,
+  `LibraryCache` + Room persistence and migrations, `LibraryIndex`, `AtmosCatalog`/`AtmosFilter`, `DomainMapping`,
   `AuthStore`, `Prefs`, source routing), lyrics (LRC, TTML, word timing, breaks, LRCLIB),
   playback (`PlaybackAnchor`, `PausedAudioOutput`, queue loading and ordering), focus and
   layout behaviour per screen, the mirror server, TV channel and search provider, and

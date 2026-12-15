@@ -7,15 +7,20 @@ import com.hans.aura.data.CacheDisk
 import com.hans.aura.data.AtmosCatalog
 import com.hans.aura.BuildConfig
 import com.hans.aura.data.AtmosFilter
+import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.LibraryCache
+import com.hans.aura.data.LibraryIndex
 import com.hans.aura.data.MediaRepository
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.PlaylistEditOutcome
 import com.hans.aura.data.PlaylistWrites
 import com.hans.aura.data.Prefs
+import com.hans.aura.playback.AudioTap
+import com.hans.aura.playback.TrackWaveforms
 import com.hans.aura.remote.MirrorServer
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -138,7 +143,8 @@ class SessionMutations {
  *  1. [Prefs]        — file-backed prefs; every other store reads it.
  *  2. [LibraryCache] — TTL cache; keys are suffixed by the library selection
  *                      that Prefs owns, so Prefs must be initialised first.
- *  3. [AtmosFilter]  — mirrors Prefs.atmosOnly as Compose state ("after Prefs").
+ *  3. [AtmosFilter]  — mirrors Prefs.atmosOnly as Compose state ("after Prefs");
+ *                      [HomeLayouts] mirrors the Home layout the same way.
  *  4. [MirrorServer] — device name + stored pairing token (needs the app ctx).
  *  5. [JellyfinClient] — session store + Retrofit; needs prefs to be readable.
  *  6. [MediaRepository] — main-safe facade over the browse layer, over (5).
@@ -147,7 +153,8 @@ class SessionMutations {
 class AppContainer(context: Context) {
 
     private val appContext: Context = context.applicationContext
-    val cacheDatabase = Room.databaseBuilder(appContext, CacheDatabase::class.java, "aura-cache.db").build()
+    val cacheDatabase = Room.databaseBuilder(appContext, CacheDatabase::class.java, "aura-cache.db")
+        .addMigrations(*CacheDatabase.MIGRATIONS).build()
     private val cacheDisk = CacheDisk(cacheDatabase.cacheDao())
 
     /** Retrofit-backed Jellyfin client (auth store, api, device id). */
@@ -158,6 +165,9 @@ class AppContainer(context: Context) {
      * read-modify-write, adds, moves). See [PlaylistWrites].
      */
     val playlistWrites = PlaylistWrites()
+
+    /** Opt-in local copy of the library, read by [media] when it is ready. */
+    val libraryIndex: LibraryIndex
 
     /** Browse/query facade ViewModels and screens should prefer. */
     val media: MediaRepository
@@ -178,20 +188,31 @@ class AppContainer(context: Context) {
      */
     val source: MusicSource
 
+    /** Read-only PCM channel from the playback service to the visualizer. */
+    val audioTap = AudioTap()
+
+    /** Decoded track shapes for the waveform seek bar; cleared when a session ends. */
+    val waveforms: TrackWaveforms
+
     init {
         Prefs.init(appContext)
         LibraryCache.init(appContext)
         LibraryCache.install(cacheDisk)
         AtmosCatalog.install(cacheDisk)
         AtmosFilter.load()
+        HomeLayouts.load()
         MirrorServer.init(appContext)
 
         jellyfin = JellyfinClient(appContext)
-        media = MediaRepository(jellyfin, { jellyfin.auth.session }, playlistWrites)
+        libraryIndex = LibraryIndex(cacheDatabase.libraryIndexDao(), { jellyfin.api }, { jellyfin.auth.session })
+        media = MediaRepository(jellyfin, { jellyfin.auth.session }, playlistWrites, libraryIndex)
         source = BackendFactory.create(jellyfin, media)
         // Hand the same instance to the call sites that live outside this graph
         // (the queue builder and the playback service).
         MusicSources.install(source)
+        waveforms = TrackWaveforms(File(appContext.cacheDir, "waveforms"), source) {
+            jellyfin.auth.session?.let { "${it.serverUrl}|${it.userId}" }
+        }
         android.util.Log.i("AURA_SRC", "source=${source.id} backend=${BuildConfig.MUSIC_SOURCE}")
         // Proof for a device session that the gate is where it should be: the
         // Jellyfin-only session reporting / remote-control side is on or off.

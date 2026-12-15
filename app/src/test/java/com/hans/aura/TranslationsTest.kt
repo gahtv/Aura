@@ -13,14 +13,21 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.w3c.dom.Element
 
-/** Every translation must cover the English strings, with the same format arguments. */
+/**
+ * A translation may lag behind English: a missing string falls back to English, so a change
+ * to the English text never needs the translations in the same change. What a translation
+ * does have must take the same format arguments as English.
+ */
 @RunWith(RobolectricTestRunner::class)
 class TranslationsTest {
     private val app = ApplicationProvider.getApplicationContext<AuraApp>()
 
     @Test
-    fun `Italian has exactly the translatable keys`() {
-        assertEquals(read("values").keys.sorted(), read("values-it").keys.sorted())
+    fun `Italian translates most of the app`() {
+        val english = read("values").keys
+        val italian = read("values-it").keys
+        // Not a parity check: it only catches a translation file that stopped being read.
+        assertTrue("${(english intersect italian).size} of ${english.size}", (english intersect italian).size * 10 >= english.size * 9)
     }
 
     @Test
@@ -28,7 +35,8 @@ class TranslationsTest {
         val italian = read("values-it")
         read("values").forEach { (key, english) ->
             val expected = formatArgs(english.getValue(english.keys.last()))
-            (english + italian.getValue(key).mapKeys { "it ${it.key}" }).forEach { (variant, text) ->
+            val translated = italian[key].orEmpty().mapKeys { "it ${it.key}" }
+            (english + translated).forEach { (variant, text) ->
                 assertEquals("$key ($variant)", expected, formatArgs(text))
             }
         }

@@ -44,8 +44,13 @@ import com.hans.aura.ui.common.ConfirmDialog
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.toUiText
+import com.hans.aura.ui.library.SortPill
+import com.hans.aura.ui.nav.NavSpec
+import com.hans.aura.ui.nav.Screen
+import com.hans.aura.ui.shell.RailDestination
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraShapes
+import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.FocusOutline
 import com.hans.aura.ui.theme.SurfaceHigh
@@ -195,6 +200,7 @@ fun SettingsScreen(
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
                 }
+                LibraryIndexSetting(app)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
 
                 androidx.tv.material3.Text(stringResource(R.string.settings_libraries), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
@@ -265,6 +271,13 @@ fun SettingsScreen(
                 }
             }
 
+            item { HomeLayoutSettings() }
+
+            item {
+                StartScreenSection()
+                androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
+            }
+
             item {
                 androidx.tv.material3.Text(stringResource(R.string.settings_playback), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
@@ -305,6 +318,8 @@ fun SettingsScreen(
                 player?.let { p -> SleepTimerRow(p) }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
             }
+
+            item { VisualizerSettings() }
 
             item {
                 androidx.tv.material3.Text(stringResource(R.string.settings_lyrics), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
@@ -388,15 +403,51 @@ fun SettingsScreen(
     }
 }
 
+/** Which screen a fresh launch opens on; the active choice is the filled pill. */
+@Composable
+internal fun StartScreenSection() {
+    var selected by remember { mutableStateOf(NavSpec.startScreen(Prefs.startScreen)) }
+    androidx.tv.material3.Text(stringResource(R.string.settings_start_screen), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+    androidx.tv.material3.Text(
+        stringResource(R.string.settings_start_screen_help),
+        style = MaterialTheme.typography.bodySmall, color = TextSecondary
+    )
+    androidx.compose.foundation.layout.Spacer(Modifier.height(AuraSpacing.sm))
+    Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.xs)) {
+        NavSpec.startScreens.forEach { screen ->
+            SortPill(
+                label = startScreenLabel(screen),
+                selected = screen == selected,
+                onClick = {
+                    selected = screen
+                    Prefs.startScreen = NavSpec.key(screen)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun startScreenLabel(screen: Screen): String = stringResource(
+    when (screen) {
+        Screen.Playlists -> R.string.kinds_playlists
+        Screen.Albums -> R.string.kinds_albums
+        Screen.Artists -> R.string.kinds_artists
+        Screen.Tracks -> R.string.kinds_tracks
+        else -> RailDestination.forStack(listOf(screen)).label
+    }
+)
+
 /**
  * Generic on/off row for the Playback section. Focus flag wired BEFORE
  * .clickable (the app-wide rule) so the focused border actually renders.
  */
 @Composable
-private fun SettingsToggleRow(
+internal fun SettingsToggleRow(
     title: String,
     subtitle: String?,
     checked: Boolean,
+    modifier: Modifier = Modifier,
     titleColor: Color = TextPrimary,
     subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall,
     onToggle: () -> Unit
@@ -404,7 +455,7 @@ private fun SettingsToggleRow(
     var focused by remember { mutableStateOf(false) }
     val shape = AuraShapes.control
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (focused) SurfaceHigh else Color.Transparent, shape)

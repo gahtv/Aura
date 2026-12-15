@@ -11,7 +11,7 @@ screen is designed for a D-pad, a sofa and a 10-foot view.
 ![Platform](https://img.shields.io/badge/Android%20TV-API%2026%2B-3ddc84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7f52ff)
 ![Compose TV](https://img.shields.io/badge/Compose%20TV-Material%203%20Expressive-4285f4)
-![Version](https://img.shields.io/badge/version-0.7.0--alpha.1-orange)
+![Version](https://img.shields.io/badge/version-0.8.0--alpha.1-orange)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ![Aura Home on Android TV](docs/images/home.jpg)
@@ -130,8 +130,10 @@ builds with `adb install -r`. Benchmark and judge playback on release builds; de
 builds are much slower on TV hardware.
 
 The scripts in `scripts/` (`install-emulator.sh`, `deploy-streamer.sh`, `check.sh`)
-source `scripts/common.sh`, which hardcodes the author's macOS paths and device serials.
-Adjust it before use, or run the Gradle commands directly.
+source `scripts/common.sh`, whose defaults match the author's macOS paths and device
+serials. Override `JAVA_HOME`, `ANDROID_HOME`, `ADB`, `EMULATOR_SERIAL` or
+`STREAMER_SERIAL` in the environment on other machines, or run the Gradle commands
+directly.
 
 ### Sign in
 

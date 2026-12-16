@@ -97,10 +97,6 @@
 
     <!-- Home -->
     <string name="home_partial_error">Alcune sezioni non sono state caricate</string>
-    <string name="home_recently_played">Ascoltati di recente</string>
-    <string name="home_recent_artists">Artisti ascoltati di recente</string>
-    <string name="home_recently_added">Aggiunti di recente</string>
-    <string name="home_your_atmos">I tuoi Atmos</string>
     <string name="home_hero_album">ALBUM</string>
     <string name="home_hero_album_year">ALBUM · %1$s</string>
     <string name="home_hero_artist">ARTISTA</string>

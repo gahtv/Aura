@@ -264,7 +264,13 @@ object MirrorServer {
                         val name = query["name"]?.takeIf { it.isNotBlank() }
                         val issued = promptAndPair(name)
                         if (issued == null) reply(403, """{"error":"denied"}""")
-                        else reply(200, """{"token":"$issued","device":"${deviceName()}"}""")
+                        else reply(
+                            200,
+                            buildJsonObject {
+                                put("token", issued)
+                                put("device", deviceName())
+                            }.toString()
+                        )
                     }
 
                     path == "/state" -> reply(200, stateJson())

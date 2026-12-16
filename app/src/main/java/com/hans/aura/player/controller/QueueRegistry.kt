@@ -26,8 +26,12 @@ import kotlin.math.roundToInt
  */
 class QueueRegistry {
 
+    internal data class QueueSlot(val entryId: Long, val mediaId: String)
+
     private val lock = Any()
     private val items = LinkedHashMap<String, Track>()
+    private var nextEntryId: Long = 1L
+    private var slots: MutableList<QueueSlot> = mutableListOf()
 
     /**
      * The queue's mediaIds in playback order, as Aura built it.
@@ -42,6 +46,8 @@ class QueueRegistry {
 
     /** Upcoming order before the smart-shuffle reorder, so it can be undone. */
     var normalOrderIds: List<String>? = null
+
+    private fun allocateSlot(mediaId: String): QueueSlot = QueueSlot(nextEntryId++, mediaId)
 
     fun put(item: Track) {
         synchronized(lock) { items[item.id] = item }
@@ -63,12 +69,14 @@ class QueueRegistry {
     fun resetOrderState() {
         queueSnapshot = null
         normalOrderIds = null
+        slots.clear()
     }
 
     // ---- Snapshot mutations (mirror every player queue mutation) ------------
 
     fun setQueue(ids: List<String>) {
         queueSnapshot = ids
+        slots = ids.mapTo(ArrayList(ids.size)) { allocateSlot(it) }
     }
 
     /**
@@ -79,26 +87,102 @@ class QueueRegistry {
         queueSnapshot = queueSnapshot?.toMutableList()?.also { snap ->
             snap.addAll(at.coerceIn(0, snap.size), ids)
         }
+        slots.addAll(at.coerceIn(0, slots.size), ids.map { allocateSlot(it) })
     }
 
     fun appendToQueue(ids: List<String>) {
         queueSnapshot = queueSnapshot?.toMutableList()?.also { snap -> snap.addAll(ids) }
+        slots.addAll(ids.map { allocateSlot(it) })
     }
 
     fun removeFromQueue(index: Int) {
         queueSnapshot = queueSnapshot?.toMutableList()?.also { snap ->
             if (index in snap.indices) snap.removeAt(index)
         }
+        if (index in slots.indices) slots.removeAt(index)
     }
 
     fun moveInQueue(from: Int, to: Int) {
         queueSnapshot = queueSnapshot?.toMutableList()?.also { snap ->
-            if (from in snap.indices) snap.add(to, snap.removeAt(from))
+            if (from in snap.indices) snap.add(to.coerceIn(0, snap.size - 1), snap.removeAt(from))
+        }
+        if (from in slots.indices && to in slots.indices) {
+            slots.add(to, slots.removeAt(from))
         }
     }
 
     fun keepUpTo(size: Int) {
         queueSnapshot = queueSnapshot?.take(size)
+        val clamped = size.coerceAtLeast(0)
+        if (clamped < slots.size) {
+            slots = slots.take(clamped).toMutableList()
+        }
+    }
+
+    /**
+     * Plans a tail reorder from [startIndex] onward while preserving each
+     * existing slot's entry ID for both the untouched prefix and the reordered
+     * tail.
+     */
+    internal fun planTailReorder(startIndex: Int, orderedIds: List<String>): List<QueueSlot> {
+        val prefixCount = startIndex.coerceIn(0, slots.size)
+        val pool = HashMap<String, ArrayDeque<QueueSlot>>()
+        for (i in prefixCount until slots.size) {
+            val slot = slots[i]
+            pool.getOrPut(slot.mediaId) { ArrayDeque() }.addLast(slot)
+        }
+        val planned = ArrayList<QueueSlot>(prefixCount + orderedIds.size)
+        for (i in 0 until prefixCount) planned.add(slots[i])
+        for (id in orderedIds) {
+            planned.add(pool[id]?.removeFirstOrNull() ?: allocateSlot(id))
+        }
+        return planned
+    }
+
+    internal fun applyPlannedSlots(planned: List<QueueSlot>) {
+        slots = planned.toMutableList()
+        queueSnapshot = planned.map { it.mediaId }
+    }
+
+    /**
+     * Returns the stable entry IDs aligned with [liveMediaIds]. When Aura
+     * mutated the queue itself, [slots] already matches and no IDs churn; for
+     * external/remote mutations or initial attach, matching prefix/suffix slots
+     * keep their IDs and newly appearing slots get fresh monotonically
+     * increasing IDs.
+     */
+    fun syncEntryIds(liveMediaIds: List<String>): List<Long> {
+        if (slots.size == liveMediaIds.size &&
+            slots.indices.all { slots[it].mediaId == liveMediaIds[it] }
+        ) {
+            return slots.map { it.entryId }
+        }
+        if (slots.isEmpty()) {
+            slots = liveMediaIds.mapTo(ArrayList(liveMediaIds.size)) { allocateSlot(it) }
+            return slots.map { it.entryId }
+        }
+        var prefix = 0
+        val minLen = minOf(slots.size, liveMediaIds.size)
+        while (prefix < minLen && slots[prefix].mediaId == liveMediaIds[prefix]) {
+            prefix++
+        }
+        var suffix = 0
+        val maxSuffix = minLen - prefix
+        while (suffix < maxSuffix &&
+            slots[slots.size - 1 - suffix].mediaId == liveMediaIds[liveMediaIds.size - 1 - suffix]
+        ) {
+            suffix++
+        }
+        val reconciled = ArrayList<QueueSlot>(liveMediaIds.size)
+        for (i in 0 until prefix) reconciled.add(slots[i])
+        for (i in prefix until liveMediaIds.size - suffix) {
+            reconciled.add(allocateSlot(liveMediaIds[i]))
+        }
+        for (i in 0 until suffix) {
+            reconciled.add(slots[slots.size - suffix + i])
+        }
+        slots = reconciled
+        return slots.map { it.entryId }
     }
 
     /**

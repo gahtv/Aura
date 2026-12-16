@@ -6,8 +6,9 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.Fixtures
-import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.Session
+import com.hans.aura.model.Album
+import com.hans.aura.model.Artwork
 import com.hans.aura.search.AuraSearchProvider
 import com.hans.aura.tvchannel.HomeChannelPublisher
 import com.hans.aura.ui.AppIntentRequest
@@ -61,12 +62,11 @@ class Phase4TvIntegrationTest {
 
     @Test
     fun searchProviderBuildsExpectedSuggestionCursor() {
-        val album = JellyfinItem(
+        val album = Album(
             id = "alb1",
             name = "Brat",
-            type = "MusicAlbum",
             albumArtist = "Charli xcx",
-            imageTags = mapOf("Primary" to "tag1")
+            artwork = Artwork(itemId = "alb1", tag = "tag1")
         )
         val cursor = AuraSearchProvider.buildCursor(ApplicationProvider.getApplicationContext<AuraApp>().resources, listOf(album), "http://192.168.1.10:8096")
         assertEquals(1, cursor.count)

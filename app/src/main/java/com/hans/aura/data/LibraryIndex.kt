@@ -210,7 +210,10 @@ class LibraryIndex(
             else -> return null
         }
         val byLetter = letter != null && !atmos && !likedOnly
-        return page(type, if (byLetter) "SortName" else sortBy, desc && !byLetter, startIndex, limit) {
+        // As the server sorts them (IsFavoriteOrLiked first), so the grid does not change order
+        // when the index takes over from the server.
+        return page(type, if (byLetter) "SortName" else sortBy, desc && !byLetter, startIndex, limit,
+            favoritesFirst = type == IndexKind.PLAYLIST) {
             if (likedOnly) and("favorite = 1")
             if (atmos && type == IndexKind.TRACK) and("atmos = 1")
             if (atmos && type == IndexKind.ALBUM) {
@@ -221,7 +224,7 @@ class LibraryIndex(
     }
 
     /** Search and genre browses; any other query shape is left to the server. */
-    suspend fun browse(query: LibraryFilter.ItemsQuery): ItemsResponse? {
+    suspend fun browse(query: LibraryFilter.ItemsQuery, maxAgeMs: Long? = null): ItemsResponse? {
         val plain = LibraryFilter.ItemsQuery(
             includeItemTypes = query.includeItemTypes, genres = query.genres, searchTerm = query.searchTerm,
             sortBy = query.sortBy, sortOrder = query.sortOrder, limit = query.limit,
@@ -231,11 +234,12 @@ class LibraryIndex(
         val kinds = query.includeItemTypes?.split(',').orEmpty()
         if (kinds.isEmpty() || kinds.any { it !in SERVED_TYPES }) return null
         val term = query.searchTerm
-        if (term != null) return if (query.genres == null && query.startIndex == 0) search(term, kinds, query.limit) else null
+        if (term != null) return if (query.genres == null && query.startIndex == 0) search(term, kinds, query.limit, maxAgeMs) else null
         val genres = query.genres?.split('|')?.map(::cleanValue)?.filter { it.isNotEmpty() }.orEmpty()
         if (genres.isEmpty() || kinds.size != 1) return null
         return page(
-            kinds.single(), query.sortBy, query.sortOrder.equals("Descending", true), query.startIndex, query.limit
+            kinds.single(), query.sortBy, query.sortOrder.equals("Descending", true), query.startIndex, query.limit,
+            maxAgeMs = maxAgeMs
         ) {
             and("pk IN (SELECT itemPk FROM index_genres WHERE cleanName IN (${genres.joinToString { "?" }}))",
                 *genres.toTypedArray())
@@ -243,10 +247,10 @@ class LibraryIndex(
     }
 
     /** Same tiers as the server's SqlSearchProvider: exact, prefix, word, anywhere. */
-    private suspend fun search(term: String, kinds: List<String>, limit: Int): ItemsResponse? {
+    private suspend fun search(term: String, kinds: List<String>, limit: Int, maxAgeMs: Long? = null): ItemsResponse? {
         val clean = cleanValue(term)
         if (clean.isEmpty()) return null
-        return read { scope ->
+        return read(maxAgeMs) { scope ->
             val filter = Filter(scope.id)
             filter.sql.append("scopeId = ? AND kind IN (${kinds.joinToString { "?" }}) AND (instr(cleanName, ?) > 0")
             filter.args.add(scope.id)
@@ -317,12 +321,14 @@ class LibraryIndex(
         desc: Boolean,
         startIndex: Int,
         limit: Int,
+        favoritesFirst: Boolean = false,
+        maxAgeMs: Long? = null,
         where: Filter.() -> Unit
     ): ItemsResponse? {
         val random = sortBy == "Random"
         val column = SORT_COLUMNS[sortBy]
         if (column == null && !random) return null
-        return read { scope ->
+        return read(maxAgeMs) { scope ->
             val filter = Filter(scope.id).apply {
                 sql.append("FROM index_items WHERE scopeId = ? AND kind = ?")
                 args.addAll(listOf(scope.id, kind))
@@ -339,7 +345,8 @@ class LibraryIndex(
             // The server ties SortName on Name in the same direction, every other field on
             // SortName ascending (OrderMapper). pk only makes paging over exact ties stable.
             val dir = if (desc) "DESC" else "ASC"
-            val order = if (sortBy == "SortName") "sortName $dir, name $dir, pk $dir" else "$column $dir, sortName, pk"
+            val order = (if (favoritesFirst) "favorite DESC, " else "") +
+                if (sortBy == "SortName") "sortName $dir, name $dir, pk $dir" else "$column $dir, sortName, pk"
             val pks = dao.selectPks(SimpleSQLiteQuery(
                 "SELECT pk ${filter.sql} ORDER BY $order LIMIT ? OFFSET ?", arrayOf(*args, limit, startIndex)
             ))
@@ -348,12 +355,14 @@ class LibraryIndex(
         }
     }
 
-    private suspend fun <T> read(block: (IndexScope) -> T?): T? {
+    private suspend fun <T> read(maxAgeMs: Long? = null, block: (IndexScope) -> T?): T? {
         if (!enabled()) return null
         val key = scopeKey(session() ?: return null)
         return withContext(Dispatchers.IO) {
             try {
-                dao.scope(key)?.takeIf { it.ready }?.let(block)
+                dao.scope(key)
+                    ?.takeIf { it.ready && (maxAgeMs == null || now() - it.refreshedAtMs in 0 until maxAgeMs) }
+                    ?.let(block)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {

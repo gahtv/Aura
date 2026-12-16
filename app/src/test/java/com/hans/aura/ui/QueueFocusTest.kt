@@ -29,6 +29,7 @@ import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.nowplaying.NowPlayingTopRow
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.player.QueueEntry
 import com.hans.aura.ui.queue.QueueScreen
 import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.shell.RailDestination
@@ -95,13 +96,50 @@ class QueueFocusTest {
         save.assertIsFocused()
     }
 
-    private fun showNowPlaying(tracks: List<Track>) {
+    @Test
+    fun removingFirstVisibleDuplicateDoesNotJumpToLaterCopy() {
+        val repeated = Fixtures.domainTrack("Song A")
+        val intervening = (1..15).map { Fixtures.domainTrack("Intervening $it") }
+        val tracks = listOf(repeated) + intervening + listOf(repeated)
+        val entries = tracks.mapIndexed { index, track -> QueueEntry(index + 1L, index, track) }
+        val player = showNowPlaying(tracks, entries)
+        openQueue()
+
+        compose.onNodeWithText("Song A").assertIsDisplayed()
+        compose.onNodeWithText("Intervening 1").assertIsDisplayed()
+        compose.onNodeWithText("Intervening 15").assertDoesNotExist()
+
+        // Retire the first copy's entry ID while preserving every remaining
+        // row's ID, matching PlayerConnection.removeFromQueue(0).
+        val remainingTracks = tracks.drop(1)
+        val remainingEntries = entries.drop(1).mapIndexed { index, entry ->
+            entry.copy(queueIndex = index)
+        }
+        compose.runOnIdle {
+            ReflectionHelpers.getField<MutableStateFlow<List<Track>>>(player, "_queue").value =
+                remainingTracks
+            ReflectionHelpers.getField<MutableStateFlow<List<QueueEntry>>>(player, "_playOrder").value =
+                remainingEntries
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Intervening 1").assertIsDisplayed()
+        compose.onNodeWithText("Intervening 15").assertDoesNotExist()
+        compose.onNodeWithText("Song A").assertDoesNotExist()
+    }
+
+    private fun showNowPlaying(
+        tracks: List<Track>,
+        entries: List<QueueEntry> = tracks.mapIndexed { index, track ->
+            QueueEntry(index + 1L, index, track)
+        }
+    ): PlayerConnection {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val player = PlayerConnection(app, app.jellyfin) { null }
         ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_queueReady").value = true
         ReflectionHelpers.getField<MutableStateFlow<List<Track>>>(player, "_queue").value = tracks
-        ReflectionHelpers.getField<MutableStateFlow<List<IndexedValue<Track>>>>(player, "_playOrder").value =
-            tracks.withIndex().toList()
+        ReflectionHelpers.getField<MutableStateFlow<List<QueueEntry>>>(player, "_playOrder").value =
+            entries
         val nav = NavState().apply { openNowPlaying() }
 
         compose.setContent {
@@ -133,6 +171,7 @@ class QueueFocusTest {
                 }
             }
         }
+        return player
     }
 
     private fun openQueue() {

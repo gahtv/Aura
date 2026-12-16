@@ -33,6 +33,7 @@ import com.hans.aura.ui.nowplaying.WavySeekBar
 import com.hans.aura.ui.nowplaying.nowPlayingVisualizerAlpha
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.settings.VisualizerSettings
+import com.hans.aura.ui.shell.SessionExit
 import com.hans.aura.ui.shell.endSession
 import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.AuraTheme
@@ -150,7 +151,7 @@ class VisualizerTest {
             compose.waitUntil(5_000) { !directory.exists() }
         }
         assertDrops { switchSession(app, connection(), alex.copy(userId = "sam")) {} }
-        assertDrops { endSession(app, connection(), "sign out", forgetServer = false) {} }
+        assertDrops { endSession(app, connection(), SessionExit.SIGN_OUT) {} }
     }
 
     @Test

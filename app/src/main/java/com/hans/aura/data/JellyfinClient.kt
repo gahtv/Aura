@@ -90,11 +90,11 @@ class JellyfinClient(context: Context) {
     }
 
     private fun resolveBaseUrl(): String? =
-        auth.session?.serverUrl?.trimEnd('/')?.plus("/")
+        auth.session?.serverUrl?.trim()?.trimEnd('/')?.plus("/")
 
     /** Called after first authentication, before any API call, so baseUrl is set. */
     fun initWithServer(serverUrl: String) {
-        currentBaseUrl = serverUrl.trimEnd('/')
+        currentBaseUrl = serverUrl.trim().trimEnd('/')
     }
 
     /**
@@ -129,7 +129,7 @@ class JellyfinClient(context: Context) {
     }
 
     suspend fun signIn(serverUrlRaw: String, username: String, password: String): Session {
-        val serverUrl = serverUrlRaw.trimEnd('/')
+        val serverUrl = serverUrlRaw.trim().trimEnd('/')
         // Reuse the cached api builder: signing in twice (or to the same server
         // again) must not rebuild a duplicate Retrofit/OkHttp stack each time.
         val api = apiForServer(serverUrl)

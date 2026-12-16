@@ -3,7 +3,7 @@
 Where Aura is, where it is going, and what it will deliberately never do. Aura is a
 personal project; this list follows what gets used in a real living room.
 
-**Current source version:** `0.7.0-alpha.1` — see the
+**Current source version:** `0.8.0-alpha.1` — see the
 [release notes](release-notes-main.md).
 
 ## Shipped
@@ -18,6 +18,8 @@ personal project; this list follows what gets used in a real living room.
   radio from any item and autoplay when the queue ends.
 - **HDMI-friendly pause** — paused passthrough output is released so the HDMI sink is
   free for other apps.
+- **Visualizer** — optional live spectrum bars, waves, or a whole-track waveform seek
+  bar, drawn from a read-only tap that leaves passthrough untouched.
 
 ### Browsing
 - **Side navigation rail** — Home, Library, Genres, Liked, Search, Settings, with
@@ -31,6 +33,11 @@ personal project; this list follows what gets used in a real living room.
 - **Quick Connect sign-in** and **household profiles** on the same server.
 - **Library selection** — hidden libraries are excluded at the query level.
 - **Room-backed cache** for library lists and the Atmos catalogue, with manual refresh.
+- **Fast library index** — an opt-in local copy of the library for browsing, sorting
+  and search without waiting for the server.
+- **Home layout and pins** — show, hide and reorder Home rows, and pin playlists to a
+  row of their own.
+- **Start screen** — choose which screen a fresh launch opens on.
 
 ### Android TV and remotes
 - **Home-screen channel** with recent and Atmos albums.
@@ -43,7 +50,9 @@ personal project; this list follows what gets used in a real living room.
 - **Clean source seam** — UI depends on `SourceQueries`/`MusicSource` and immutable
   domain models, not Jellyfin DTOs.
 - **Material 3 Expressive motion**, lazy shelves and a frame-locked playback clock.
-- **Baseline profile** generation for release builds and a ~80-file JVM test suite.
+- **Baseline profile** generation for release builds and a ~117-file JVM test suite.
+- **Portable dev scripts** — `scripts/common.sh` reads paths and device serials from
+  the environment, with the author's macOS setup as defaults.
 
 ## Next
 
@@ -52,8 +61,6 @@ personal project; this list follows what gets used in a real living room.
   Remote.
 - **Per-device Atmos validation matrix.** Record which TVs, streamers and AVRs get true
   Atmos versus a PCM downmix, per sink, instead of assuming it.
-- **Portable dev scripts.** Make `scripts/common.sh` read paths and serials from the
-  environment so `scripts/check.sh` works on any machine.
 
 Remote launch and discovery belong in [Aura Remote](https://github.com/gahtv/aura-remote):
 Aura's own HTTP link cannot start an app whose process is not running.

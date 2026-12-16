@@ -102,10 +102,6 @@
 
     <!-- Home -->
     <string name="home_partial_error">Some shelves couldn\'t load</string>
-    <string name="home_recently_played">Recently played</string>
-    <string name="home_recent_artists">Recently played artists</string>
-    <string name="home_recently_added">Recently added</string>
-    <string name="home_your_atmos">Your Atmos</string>
     <!-- Small caps line above the featured item -->
     <string name="home_hero_album">ALBUM</string>
     <string name="home_hero_album_year">ALBUM · %1$s</string>
@@ -259,6 +255,7 @@
     <string name="search_voice_prompt">Speak to search</string>
     <string name="search_voice_unavailable">Voice search unavailable on this device</string>
     <string name="search_recent">Recent searches</string>
+    <string name="search_clear_history">Clear history</string>
     <!-- OK is the remote's select key -->
     <string name="search_recent_hint">Hold OK to remove a recent search</string>
     <string name="search_no_results">No results for “%1$s”</string>
@@ -350,8 +347,12 @@
     <string name="settings_web_lyrics_note">When the server has no lyrics for a track, search LRCLIB. %1$s sends the track, artist, album and length — nothing else.</string>
     <string name="settings_profiles">Profiles</string>
     <string name="settings_add_account">Add account</string>
+    <string name="settings_add_account_title">Add account?</string>
+    <string name="settings_add_account_message">Playback stops and the cached library is cleared. You\'ll come back to the login screen with %1$s filled in, ready to sign in as another account. Your saved profiles stay.</string>
     <string name="settings_session">Session</string>
     <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_out_title">Sign out?</string>
+    <string name="settings_sign_out_message">Playback stops and the cached library is cleared. You\'ll return to the login screen with %1$s filled in. Your other saved profiles stay on this TV.</string>
 
     <!-- Remote pairing prompt: the device's own name is shown between title and message -->
     <string name="pairing_title">Allow remote control?</string>

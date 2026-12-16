@@ -33,6 +33,7 @@ import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.collection.trackRowFocusId
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.player.QueueEntry
 import com.hans.aura.ui.queue.QueueScreen
 import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.shell.RailDestination
@@ -190,8 +191,8 @@ class ContextMenuFocusReturnTest {
         val a = Fixtures.domainTrack("Song A")
         val tracks = listOf(a, Fixtures.domainTrack("Song B"), a)
         ReflectionHelpers.getField<MutableStateFlow<List<Track>>>(player, "_queue").value = tracks
-        ReflectionHelpers.getField<MutableStateFlow<List<IndexedValue<Track>>>>(player, "_playOrder").value =
-            tracks.withIndex().toList()
+        ReflectionHelpers.getField<MutableStateFlow<List<QueueEntry>>>(player, "_playOrder").value =
+            tracks.mapIndexed { index, track -> QueueEntry(index + 1L, index, track) }
         compose.setContent {
             AuraTheme {
                 Box {

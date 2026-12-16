@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -74,6 +75,9 @@ import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraShapes
+import com.hans.aura.ui.theme.AuraSizes
+import com.hans.aura.ui.theme.AuraSpacing
+import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
@@ -313,6 +317,12 @@ fun SearchScreen(
                         }
                     )
                 }
+                ClearHistoryChip(
+                    onClick = {
+                        viewModel.clearRecent()
+                        focusFieldTick++
+                    }
+                )
                 Spacer(Modifier.width(56.dp))
             }
             Text(
@@ -440,6 +450,28 @@ private fun RecentQueryChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text, color = if (focused) TextPrimary else TextSecondary, fontSize = 14.sp)
+    }
+}
+
+/** Trail of the recent-search row: wipes the history and returns focus to the field. */
+@Composable
+private fun ClearHistoryChip(onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = AuraShapes.pill
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (focused) SurfaceHigh else Color.Transparent)
+            .then(
+                if (focused) Modifier.border(AuraSizes.focusBorder, Accent, shape)
+                else Modifier.border(AuraSizes.hairline, Border, shape)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = AuraSpacing.md, vertical = AuraSpacing.xs),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(stringResource(R.string.search_clear_history), color = if (focused) TextPrimary else TextSecondary, fontSize = AuraTypography.bodySmall)
     }
 }
 

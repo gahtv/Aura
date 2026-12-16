@@ -25,6 +25,7 @@ import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.nowplaying.NowPlayingTopRow
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.player.QueueEntry
 import com.hans.aura.ui.queue.QueueScreen
 import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.shell.RailDestination
@@ -63,7 +64,7 @@ class ItalianLayoutTest {
         val tracks = (1..100).map { Fixtures.domainTrack("Track $it") }
         player.set<Boolean>("_queueReady", true)
         player.set<List<Track>>("_queue", tracks)
-        player.set<List<IndexedValue<Track>>>("_playOrder", tracks.withIndex().toList())
+        player.set<List<QueueEntry>>("_playOrder", tracks.mapIndexed { index, track -> QueueEntry(index.toLong() + 1L, index, track) })
         player.set("_smartShuffle", true)
         player.set("_repeatMode", Player.REPEAT_MODE_ALL)
         show(showRail = true) { QueueScreen(player, onBack = {}) }

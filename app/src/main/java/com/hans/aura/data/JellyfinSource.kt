@@ -33,6 +33,26 @@ class JellyfinSource(
 
     override val hasPlayHistory: Boolean = true
     override val playHistoryItemType: String = "Audio"
+    override val supportsInstantMix: Boolean = true
+
+    override fun sessionSnapshot(): SourceSessionSnapshot? {
+        val s = client.auth.session ?: return null
+        return SourceSessionSnapshot(
+            serverUrl = s.serverUrl,
+            userId = s.userId,
+            accessToken = s.accessToken,
+            deviceId = client.deviceId
+        )
+    }
+
+    override suspend fun instantMix(seedId: String, userId: String, limit: Int): List<JellyfinItem> =
+        client.api.instantMix(
+            itemId = seedId,
+            userId = userId,
+            limit = limit,
+            fields = "PrimaryImageAspectRatio,MediaSources,UserData",
+            enableUserData = true
+        ).items
 
     private val bios = ConcurrentHashMap<String, String>()
     private val serverLyrics = ConcurrentHashMap<Pair<String, Boolean>, List<LyricLine>>()
@@ -60,7 +80,7 @@ class JellyfinSource(
         }
     }
 
-    fun cachedWebLyricsFound(itemId: String): Boolean? = webLyricsFound[itemId]
+    override fun cachedWebLyricsFound(itemId: String): Boolean? = webLyricsFound[itemId]
 
     override val supportsProviderLyrics: Boolean = true
 

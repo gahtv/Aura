@@ -31,7 +31,7 @@ class PlayerConnectionResumeTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val account = Session("http://example.test", "resume-test", "test", "token", "device")
-        val connection = PlayerConnection(app, app.jellyfin) { account }
+        val connection = PlayerConnection(app) { account }
         val track = Track(id = "song", name = "Song", durationMs = 180_000L)
         val livePosition = 42_000L
         ResumePoints.save(account, track.id, 35_000L)

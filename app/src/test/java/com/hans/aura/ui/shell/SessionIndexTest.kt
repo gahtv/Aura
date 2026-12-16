@@ -31,7 +31,7 @@ class SessionIndexTest {
         app = ApplicationProvider.getApplicationContext()
         app.jellyfin.auth.installSession(session)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        player = PlayerConnection(app, app.jellyfin) { session }
+        player = PlayerConnection(app) { session }
     }
 
     @After

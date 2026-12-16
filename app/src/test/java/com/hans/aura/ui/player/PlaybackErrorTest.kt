@@ -60,7 +60,7 @@ class PlaybackErrorTest {
     fun `player error surfaces and clears on isPlaying true and disconnect`() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         unbindService(app)
-        val connection = PlayerConnection(app, app.jellyfin) { null }
+        val connection = PlayerConnection(app) { null }
         try {
             val listener = playbackListener(connection)
             val failure = PlaybackException(
@@ -94,7 +94,7 @@ class PlaybackErrorTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         unbindService(app)
         val account = Session("http://example.test", "error-test", "test", "token", "device")
-        val connection = PlayerConnection(app, app.jellyfin) { account }
+        val connection = PlayerConnection(app) { account }
         val engine = ExoPlayer.Builder(app).build()
         val track = Track(id = "song", name = "Song")
         engine.setMediaItem(PlayerConnection.toMediaItem(track, account.serverUrl))
@@ -143,7 +143,7 @@ class PlaybackErrorTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         unbindService(app)
         val account = Session("http://example.test", "error-test", "test", "token", "device")
-        val connection = PlayerConnection(app, app.jellyfin) { account }
+        val connection = PlayerConnection(app) { account }
         val engine = ExoPlayer.Builder(app).build()
         val track = Track(id = "missing-metadata", name = "Song")
         engine.setMediaItem(PlayerConnection.toMediaItem(track, account.serverUrl))

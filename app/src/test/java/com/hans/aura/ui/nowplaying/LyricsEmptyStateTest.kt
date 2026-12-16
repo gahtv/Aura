@@ -59,7 +59,7 @@ class LyricsEmptyStateTest {
     @Test
     fun lyricsWithNoTrackShowsEmptyStateAndKeepsControlsVisibleAfterTimeout() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
 
         try {
             compose.mainClock.autoAdvance = false
@@ -102,7 +102,7 @@ class LyricsEmptyStateTest {
     @Test
     fun backAfterSavingProviderLyricsRestoresFindLyricsFocus() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
         currentFlow.value = Fixtures.domainTrack("Starlight Drift")
         val originalSource = requireNotNull(MusicSources.current)
@@ -147,7 +147,7 @@ class LyricsEmptyStateTest {
     @Test
     fun clearingTrackWhileInLyricsRestoresHiddenControlsAndShowsEmptyState() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
         currentFlow.value = Fixtures.domainTrack("Starlight Drift")
 

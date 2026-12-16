@@ -126,7 +126,7 @@ fun AppRoot() {
 
     key(sessionKey) {
     val sessionOwner = sessionViewModels.owner
-    val player = remember { PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session } }
+    val player = remember { PlayerConnection(app) { app.jellyfin.auth.session } }
     // Read once per session: changing the setting applies to the next launch.
     val startScreen = remember { NavSpec.startScreen(Prefs.startScreen) }
     val nav = rememberNavState(startScreen)

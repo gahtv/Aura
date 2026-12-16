@@ -49,7 +49,7 @@ class RecentSearchFocusTest {
         Prefs.addRecentSearch("Daft Punk")
         Prefs.addRecentSearch("Aurora")
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         try {
             compose.setContent {
                 InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
@@ -95,7 +95,7 @@ class RecentSearchFocusTest {
             app.jellyfin.auth.installSession(Session(server.url("/").toString(), "user", "Test", "token", "device"))
             Prefs.addRecentSearch("Aurora")
             shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-            val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+            val player = PlayerConnection(app) { app.jellyfin.auth.session }
             var textInputStarts = 0
             try {
                 compose.setContent {

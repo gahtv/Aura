@@ -141,7 +141,7 @@ class VisualizerTest {
     fun bothWaysOutOfASessionDropTheWaveforms() {
         val alex = Session("http://example.test", "alex", "Alex", "token", "device")
         shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, PlaybackService::class.java))
-        fun connection() = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        fun connection() = PlayerConnection(app) { app.jellyfin.auth.session }
         val directory = File(app.cacheDir, "waveforms")
         fun assertDrops(leave: () -> Unit) {
             app.jellyfin.auth.installSession(alex)

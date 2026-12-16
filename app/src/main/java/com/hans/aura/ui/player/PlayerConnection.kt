@@ -6,7 +6,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.ResumePoints
 import com.hans.aura.model.Track
 import com.hans.aura.data.Session
@@ -63,7 +62,6 @@ data class QueueEntry(
  */
 class PlayerConnection(
     context: Context,
-    private val jellyfin: JellyfinClient,
     private val sessionProvider: () -> Session?
 ) {
 
@@ -79,8 +77,6 @@ class PlayerConnection(
     private val playback = PlaybackController(context)
 
     private val autoplay = AutoplayPolicy(
-        jellyfin = jellyfin,
-        sessionProvider = sessionProvider,
         registry = registry,
         scope = scope
     ) { block -> onMainThread(block) }

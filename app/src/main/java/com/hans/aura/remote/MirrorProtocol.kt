@@ -1,14 +1,23 @@
 package com.hans.aura.remote
 
+import android.os.Handler
 import android.view.KeyEvent
 import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.ui.player.PlayerConnection
-import fi.iki.elonen.NanoHTTPD
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,6 +26,10 @@ import kotlinx.serialization.json.put
 
 internal const val MIRROR_MIME_JSON = "application/json"
 internal const val MIRROR_MIME_TEXT = "text/plain"
+internal const val HA_VOLUME_DISABLED_JSON = """{"error":"ha_volume_disabled"}"""
+
+internal val MIRROR_CONTENT_TYPE_JSON = ContentType.parse(MIRROR_MIME_JSON)
+internal val MIRROR_CONTENT_TYPE_TEXT = ContentType.parse(MIRROR_MIME_TEXT)
 
 internal val CONTROL_ACTIONS = setOf(
     "play", "pause", "playpause", "next", "prev", "seek", "skip", "shuffle", "repeat"
@@ -32,52 +45,39 @@ internal fun mirrorInputKeyCode(key: String): Int? = when (key) {
     else -> null
 }
 
-/** Only GET /health and POST /pair/request are reachable without a token. */
-internal fun isOpenEndpoint(method: NanoHTTPD.Method, path: String): Boolean =
-    (path == "/health" && method == NanoHTTPD.Method.GET) ||
-        (path == "/pair/request" && method == NanoHTTPD.Method.POST)
+/** Canonical endpoints matched by Ktor routing (immune to percent-encoded path mismatches). */
+internal enum class MirrorEndpoint(val canonicalPath: String, val isOpen: Boolean = false) {
+    HEALTH("/health", isOpen = true),
+    PAIR_REQUEST("/pair/request", isOpen = true),
+    STATE("/state"),
+    NAVIGATE("/navigate"),
+    CONTROL("/control"),
+    INPUT("/input")
+}
 
-/** Every API response is no-store; the body defaults to empty for 204/404. */
-internal fun mirrorResponse(
-    status: NanoHTTPD.Response.IStatus,
+/** Every API response is no-store; 204 responses carry no body. */
+internal suspend fun ApplicationCall.respondMirror(
+    status: HttpStatusCode,
     body: String = "",
-    mimeType: String = MIRROR_MIME_JSON
-): NanoHTTPD.Response =
-    NanoHTTPD.newFixedLengthResponse(status, mimeType, body).apply {
-        addHeader("Cache-Control", "no-store")
+    contentType: ContentType? = MIRROR_CONTENT_TYPE_JSON
+) {
+    response.headers.append(HttpHeaders.CacheControl, "no-store")
+    if (status == HttpStatusCode.NoContent || contentType == null) {
+        respond(status)
+    } else {
+        respondBytes(body.encodeToByteArray(), contentType, status)
     }
-
-/** Maps a control/input result code to a NanoHTTPD status (204, 409 or 400). */
-internal fun mirrorStatus(code: Int): NanoHTTPD.Response.IStatus = when (code) {
-    204 -> NanoHTTPD.Response.Status.NO_CONTENT
-    409 -> NanoHTTPD.Response.Status.CONFLICT
-    else -> NanoHTTPD.Response.Status.BAD_REQUEST
 }
 
-internal fun mirrorStatus(ok: Boolean): NanoHTTPD.Response.IStatus =
+/** Maps a control/input result code (204, 409 or 400) to a Ktor status. */
+internal fun mirrorStatus(code: Int): HttpStatusCode = when (code) {
+    204 -> HttpStatusCode.NoContent
+    409 -> HttpStatusCode.Conflict
+    else -> HttpStatusCode.BadRequest
+}
+
+internal fun mirrorStatus(ok: Boolean): HttpStatusCode =
     mirrorStatus(if (ok) 204 else 400)
-
-/** Bounded worker pool for NanoHTTPD: excess connections are closed, not queued forever. */
-internal class BoundedAsyncRunner(
-    workers: Int,
-    queueCapacity: Int
-) : NanoHTTPD.AsyncRunner {
-    private val executor = ThreadPoolExecutor(
-        workers, workers, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(queueCapacity)
-    ) { task -> Thread(task, "aura-mirror-client").apply { isDaemon = true } }
-
-    override fun exec(clientHandler: NanoHTTPD.ClientHandler) {
-        try {
-            executor.execute(clientHandler)
-        } catch (_: RejectedExecutionException) {
-            // At capacity: close the connection immediately instead of blocking accept.
-            clientHandler.close()
-        }
-    }
-
-    override fun closeAll() { executor.shutdownNow() }
-    override fun closed(clientHandler: NanoHTTPD.ClientHandler) { /* pool manages workers */ }
-}
 
 /**
  * Handles a `volume_*` control action. Returns null when [action] is not a
@@ -114,6 +114,59 @@ internal fun dispatchVolumeControl(
         else -> return 400
     }
     return 204
+}
+
+/**
+ * Dispatches a `/control` action. Returns the HTTP status to send: 204 success,
+ * 400 bad request, 409 HA volume disabled.
+ */
+internal fun mirrorControl(
+    action: String,
+    query: Map<String, String>,
+    player: PlayerConnection?,
+    ha: HomeAssistantVolumeController?,
+    main: Handler
+): Int {
+    dispatchVolumeControl(action, query, ha)?.let { status ->
+        if (status == 204) AuraLog.i(AuraTag.MIRROR, "control $action")
+        return status
+    }
+
+    val p = player ?: return 400
+    if (action !in CONTROL_ACTIONS) return 400
+    // Every PlayerConnection call must happen on the main thread — Media3
+    // throws "Player is accessed on the wrong thread" from an HTTP worker,
+    // and the request would hang instead of answering.
+    main.post {
+        runCatching {
+            when (action) {
+                "play" -> if (!p.isPlaying.value) p.playPause()
+                "pause" -> if (p.isPlaying.value) p.playPause()
+                "playpause" -> p.playPause()
+                "next" -> p.next()
+                "prev" -> p.previous()
+                "seek" -> query["position"]?.toLongOrNull()?.let { p.seekTo(it) }
+                "skip" -> query["index"]?.toIntOrNull()?.let { p.skipToQueue(it) }
+                "shuffle" -> query["on"]?.let { p.setShuffle(it == "true") }
+                "repeat" -> query["mode"]?.toIntOrNull()?.let { p.setRepeat(it) }
+            }
+        }.onFailure { AuraLog.w(AuraTag.MIRROR, "control $action failed: ${it.message}") }
+    }
+    AuraLog.i(AuraTag.MIRROR, "control $action")
+    return 204
+}
+
+/** Registers every mirror endpoint plus a catch-all so auth/404 stay uniform. */
+internal fun Application.mirrorRoutes(handler: suspend (ApplicationCall, MirrorEndpoint?) -> Unit) {
+    routing {
+        get("/health") { handler(call, MirrorEndpoint.HEALTH) }
+        post("/pair/request") { handler(call, MirrorEndpoint.PAIR_REQUEST) }
+        get("/state") { handler(call, MirrorEndpoint.STATE) }
+        post("/navigate") { handler(call, MirrorEndpoint.NAVIGATE) }
+        post("/control") { handler(call, MirrorEndpoint.CONTROL) }
+        post("/input") { handler(call, MirrorEndpoint.INPUT) }
+        route("{...}") { handle { handler(call, null) } }
+    }
 }
 
 internal fun pairJson(token: String, device: String): String =

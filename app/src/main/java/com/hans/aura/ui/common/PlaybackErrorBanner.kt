@@ -48,13 +48,32 @@ fun PlaybackErrorBanner(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    claimFocus: Boolean = true
+    claimFocus: Boolean = true,
+    returnFocus: FocusRequester? = null,
+    returnTargets: List<FocusRequester> = listOfNotNull(returnFocus)
 ) {
-    BackHandler(enabled = claimFocus, onBack = onDismiss)
-
     val primaryFocus = remember { FocusRequester() }
+    var savedTarget by remember { mutableStateOf<FocusRequester?>(null) }
+
+    fun restoreContentFocus() {
+        val target = savedTarget ?: return
+        savedTarget = null
+        target.restoreFocusedChild()
+    }
+
+    BackHandler(enabled = claimFocus) {
+        restoreContentFocus()
+        onDismiss()
+    }
+
     LaunchedEffect(canRetry, claimFocus) {
-        if (claimFocus) primaryFocus.requestFocusOnFrame()
+        if (!claimFocus) return@LaunchedEffect
+        // Capture the deepest focus group holding focus before the banner claims
+        // focus so dismissal (Back / Dismiss / Retry) restores the exact leaf control.
+        if (savedTarget == null) {
+            savedTarget = returnTargets.firstOrNull { it.saveFocusedChild() }
+        }
+        primaryFocus.requestFocusOnFrame()
     }
 
     Row(
@@ -86,11 +105,17 @@ fun PlaybackErrorBanner(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.xs)) {
             if (canRetry) {
-                BannerAction("Retry", onRetry, Modifier.focusRequester(primaryFocus))
+                BannerAction("Retry", {
+                    restoreContentFocus()
+                    onRetry()
+                }, Modifier.focusRequester(primaryFocus))
             }
             BannerAction(
                 "Dismiss",
-                onDismiss,
+                {
+                    restoreContentFocus()
+                    onDismiss()
+                },
                 if (canRetry) Modifier else Modifier.focusRequester(primaryFocus)
             )
         }

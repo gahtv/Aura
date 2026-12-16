@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -194,6 +197,7 @@ fun AppRoot() {
     var hadQueue by remember { mutableStateOf(false) }
     val currentForAutoShow by player.current.collectAsState()
     val queueForAutoShow by player.queue.collectAsState()
+    val hasLoadedMedia by player.hasLoadedMedia.collectAsState()
     val playbackError by player.playbackError.collectAsState()
     LaunchedEffect(currentForAutoShow, queueForAutoShow) {
         if (currentForAutoShow == null) {
@@ -244,14 +248,28 @@ fun AppRoot() {
     // Settings) so switching tabs preserves scroll/focus. Pushed destinations
     // use NavDisplay's SaveableStateHolderNavEntryDecorator and are freed on pop.
     val tabStateHolder = rememberSaveableStateHolder()
+    val contentFocus = remember { FocusRequester() }
+    val railContentFocus = remember { FocusRequester() }
+    val railFocus = remember { FocusRequester() }
+    val destFocus = remember { FocusRequester() }
 
-    FocusHandoffHost(Modifier.fillMaxSize().background(Canvas)) {
+    FocusHandoffHost(
+        Modifier
+            .fillMaxSize()
+            .background(Canvas)
+    ) {
         // The rail is pinned everywhere except Now Playing (user decision):
         // overlays no longer hide it — their own focus traps keep D-pad focus
         // inside the dialog, so suppressing the rail was redundant.
         val showRail = nav.top != Screen.NowPlaying
         fun destinationInset(screen: Screen) =
             if (screen == Screen.NowPlaying) 0.dp else collapsedRailWidth
+        Box(
+            Modifier
+                .fillMaxSize()
+                .focusRequester(contentFocus)
+                .focusGroup()
+        ) {
         SharedTransitionLayout {
             val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
             NavigationRailLayout(
@@ -263,6 +281,8 @@ fun AppRoot() {
                 artworkTransition = this@SharedTransitionLayout,
                 shareRailArtwork = nav.shareRailArtwork,
                 nowPlayingFocusTick = nav.railFocusTick,
+                contentFocus = railContentFocus,
+                railFocus = railFocus,
                 onSelect = { destination ->
                     when (destination) {
                         RailDestination.Search -> nav.openSearch()
@@ -316,7 +336,11 @@ fun AppRoot() {
                                     LocalArtworkCorners provides artworkCorners
                                 ) {
                                     Box(Modifier.fillMaxSize().padding(start = destinationInset(screen))) {
-                                        DestinationFocusGate(active, restoreFocus = isTabRoot && screen != Screen.Home) {
+                                        DestinationFocusGate(
+                                            active,
+                                            restoreFocus = screen != Screen.Home,
+                                            focusRequester = if (active) destFocus else null
+                                        ) {
                                             DestinationHost(
                                                 app = app,
                                                 player = player,
@@ -348,6 +372,7 @@ fun AppRoot() {
                 )
             }
         }
+        }
         // Home Assistant volume HUD pill: non-focusable readout that pops on
         // volume interactions and fades 2.5 s later. Drawn BEFORE the error
         // banner / context menus / pairing prompt so real overlays always sit
@@ -358,7 +383,6 @@ fun AppRoot() {
                 .align(Alignment.TopEnd)
                 .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
         )
-
         val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
         val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
             com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
@@ -367,10 +391,11 @@ fun AppRoot() {
         playbackError?.let { error ->
             PlaybackErrorBanner(
                 error = error,
-                canRetry = currentForAutoShow != null,
+                canRetry = hasLoadedMedia,
                 onRetry = player::retryPlayback,
                 onDismiss = player::clearPlaybackError,
                 claimFocus = !modalOverlayOpen,
+                returnTargets = listOf(destFocus, railFocus, railContentFocus, contentFocus),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = AuraSizes.bottomBarClearance)

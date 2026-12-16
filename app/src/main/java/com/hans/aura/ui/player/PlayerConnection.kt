@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -97,6 +98,7 @@ class PlayerConnection(
     private var playStartTrace: PerfTrace.Section? = null
 
     private val _currentItem = MutableStateFlow<Track?>(null)
+    private val _hasLoadedMedia = MutableStateFlow(false)
     private val _isPlaying = MutableStateFlow(false)
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
     private val _queueReady = MutableStateFlow(false)
@@ -112,6 +114,8 @@ class PlayerConnection(
     val smartShuffle: StateFlow<Boolean> = _smartShuffle
 
     val current: StateFlow<Track?> = _currentItem
+    /** True while the player holds a media item, independent of metadata resolution. */
+    val hasLoadedMedia: StateFlow<Boolean> = _hasLoadedMedia.asStateFlow()
     val isPlaying: StateFlow<Boolean> = _isPlaying
     val playbackError: StateFlow<PlaybackError?> = _playbackError
     val clock: StateFlow<PlaybackAnchor> = playback.clock
@@ -133,12 +137,14 @@ class PlayerConnection(
     init {
         playback.setListener(object : PlaybackController.Listener {
             override fun onAttached(c: MediaController) {
+                _hasLoadedMedia.value = c.currentMediaItem != null
                 syncItem(c, c.currentMediaItem?.mediaId)
                 readQueue(c)
             }
 
             override fun onMediaItemTransition(c: MediaController, mediaId: String?) {
                 _playbackError.value = null
+                _hasLoadedMedia.value = mediaId != null
                 syncItem(c, mediaId)
                 _queueIndex.value = c.currentMediaItemIndex
                 readUpcoming(c)
@@ -340,6 +346,7 @@ class PlayerConnection(
             startIndex,
             resumeMs ?: 0L
         )
+        _hasLoadedMedia.value = items.isNotEmpty()
         c.playWhenReady = playWhenReady
         c.prepare()
     }
@@ -578,6 +585,7 @@ class PlayerConnection(
         playback.setListener(null)
         playback.release()
         _currentItem.value = null
+        _hasLoadedMedia.value = false
         _isPlaying.value = false
         _queue.value = emptyList()
         _queueIndex.value = 0
@@ -614,6 +622,7 @@ class PlayerConnection(
         }
         playback.release()
         _currentItem.value = null
+        _hasLoadedMedia.value = false
         _isPlaying.value = false
         _queue.value = emptyList()
         _queueIndex.value = 0

@@ -67,6 +67,14 @@ android {
         if (!envProps.containsKey("MUSIC_SOURCE")) {
             buildConfigField("String", "MUSIC_SOURCE", "\"jellyfin\"")
         }
+        // Optional Home Assistant dev overrides; blank when not set so clean
+        // checkouts still compile and the Settings UI can fill them in.
+        if (!envProps.containsKey("HA_URL")) {
+            buildConfigField("String", "HA_URL", "\"\"")
+        }
+        if (!envProps.containsKey("HA_TOKEN")) {
+            buildConfigField("String", "HA_TOKEN", "\"\"")
+        }
     }
 
     // JVM unit tests: Robolectric needs the merged resources, and the Android

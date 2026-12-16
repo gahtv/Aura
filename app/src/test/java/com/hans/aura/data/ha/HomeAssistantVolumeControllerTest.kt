@@ -1,0 +1,327 @@
+package com.hans.aura.data.ha
+
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class HomeAssistantVolumeControllerTest {
+    private lateinit var server: MockWebServer
+    private val client = HomeAssistantClient()
+    private val json = Json { ignoreUnknownKeys = true }
+    private var config = HaVolumeConfig()
+    private var nowMs = 1000L
+    private var lifeCounter = 0
+    private var controller: HomeAssistantVolumeController? = null
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        controller?.close()
+        server.shutdown()
+    }
+
+    private fun baseUrl(): String = server.url("/").toString().trimEnd('/')
+
+    private fun stateJson(
+        entityId: String = "media_player.tv",
+        features: Int = 1036,
+        level: Float? = 0.3f,
+        muted: Boolean? = false,
+        state: String = "on"
+    ): String {
+        val attrs = buildString {
+            append("\"friendly_name\":\"Living Room TV\"")
+            append(",\"supported_features\":$features")
+            if (level != null) append(",\"volume_level\":$level")
+            if (muted != null) append(",\"is_volume_muted\":$muted")
+        }
+        return """{"entity_id":"$entityId","state":"$state","attributes":{$attrs}}"""
+    }
+
+    private fun configureServer(
+        initialState: String = stateJson(),
+        onService: ((RecordedRequest) -> Unit)? = null
+    ) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            webSocket.send("""{"type":"auth_required"}""")
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val msg = json.parseToJsonElement(text).jsonObject
+                            when (msg["type"]?.jsonPrimitive?.content) {
+                                "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                "subscribe_events" -> Unit
+                            }
+                        }
+                    })
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(initialState)
+                    path == "/api/states" && request.method == "GET" ->
+                        MockResponse().setBody("[$initialState]")
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" -> {
+                        onService?.invoke(request)
+                        MockResponse().setBody("[]")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+    }
+
+    private fun activeConfig(
+        step: Int = 5,
+        entityName: String = "Living Room TV",
+        bridge: Boolean = true,
+        captureKeys: Boolean = false,
+        showNowPlaying: Boolean = false
+    ) = HaVolumeConfig(
+        enabled = true,
+        serverUrl = baseUrl(),
+        accessToken = "token",
+        entityId = "media_player.tv",
+        entityName = entityName,
+        volumeStepPercent = step,
+        bridgeJellyfinVolume = bridge,
+        captureVolumeKeys = captureKeys,
+        showNowPlayingVolume = showNowPlaying
+    )
+
+    private fun startController(cfg: HaVolumeConfig): HomeAssistantVolumeController {
+        config = cfg
+        val c = HomeAssistantVolumeController(
+            client = client,
+            configProvider = { config },
+            clockMs = { nowMs },
+            debounceMs = 80L
+        )
+        controller = c
+        c.refreshConfig()
+        return c
+    }
+
+    private fun awaitState(timeoutMs: Long = 4_000L, predicate: (HaVolumeState) -> Boolean): HaVolumeState {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val s = controller!!.state.value
+            if (predicate(s)) return s
+            Thread.sleep(10)
+        }
+        throw AssertionError("Timed out waiting for state; last=${controller!!.state.value}")
+    }
+
+    private fun takeRequestMatching(
+        timeoutMs: Long = 4_000L,
+        predicate: (RecordedRequest) -> Boolean
+    ): RecordedRequest {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(1L)
+            val req = server.takeRequest(remaining, TimeUnit.MILLISECONDS) ?: break
+            if (predicate(req)) return req
+        }
+        throw AssertionError("Timed out waiting for matching request")
+    }
+
+    private fun isService(pathSuffix: String): (RecordedRequest) -> Boolean =
+        { it.method == "POST" && it.path == "/api/services/media_player/$pathSuffix" }
+
+    @Test
+    fun `refreshConfig hydrates state and exposes capability flags`() {
+        configureServer()
+        val c = startController(
+            activeConfig(step = 10, bridge = false, captureKeys = true, showNowPlaying = true)
+        )
+
+        val hydrated = awaitState { it.available && it.level != null && it.connected }
+        assertTrue(c.isActive())
+        assertTrue(c.isKeyCaptureActive())
+        assertFalse(c.isJellyfinBridgeActive())
+        assertTrue(c.isNowPlayingControlActive())
+        assertTrue(hydrated.configured && hydrated.enabled)
+        assertEquals("media_player.tv", hydrated.entityId)
+        assertEquals("Living Room TV", hydrated.entityName)
+        assertEquals(0.3f, hydrated.level!!, 0.0001f)
+        assertEquals(false, hydrated.muted)
+        assertTrue(hydrated.supportsSet && hydrated.supportsStep && hydrated.supportsMute)
+    }
+
+    @Test
+    fun `volumeUp updates optimistically and coalesces rapid steps into one volume_set`() {
+        val servicePaths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        configureServer(onService = { req ->
+            servicePaths.add(req.path.orEmpty())
+        })
+        val c = startController(activeConfig(step = 5))
+        awaitState { it.available && it.level != null }
+
+        c.volumeUp()
+        assertEquals(0.35f, c.state.value.level!!, 0.0001f)
+        assertEquals(1, c.state.value.lastStepDirection)
+        assertEquals(1000L, c.state.value.lastInteractionMs)
+
+        c.volumeUp()
+        c.volumeUp()
+        c.volumeDown()
+        // 0.30 + 0.05 + 0.05 + 0.05 - 0.05 = 0.40 latest-wins.
+        assertEquals(0.4f, c.state.value.level!!, 0.0001f)
+
+        val req = takeRequestMatching(predicate = isService("volume_set"))
+        val body = json.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals("media_player.tv", body["entity_id"]!!.jsonPrimitive.content)
+        assertEquals(0.4f, body["volume_level"]!!.jsonPrimitive.content.toFloat(), 0.0001f)
+
+        // Let any stray extra debounce jobs fire, then confirm exactly one POST landed.
+        Thread.sleep(220)
+        while (true) {
+            val extra = server.takeRequest(50, TimeUnit.MILLISECONDS) ?: break
+            if (extra.method == "POST") servicePaths.add(extra.path.orEmpty())
+        }
+        assertEquals(1, servicePaths.size)
+        assertEquals("/api/services/media_player/volume_set", servicePaths.single())
+    }
+
+    @Test
+    fun `volumeDown uses setVolume path when entity supports volume set`() {
+        configureServer()
+        val c = startController(activeConfig(step = 10))
+        awaitState { it.available && it.level != null }
+
+        c.volumeDown()
+
+        assertEquals(0.2f, c.state.value.level!!, 0.0001f)
+        val req = takeRequestMatching(predicate = isService("volume_set"))
+        val body = json.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals(0.2f, body["volume_level"]!!.jsonPrimitive.content.toFloat(), 0.0001f)
+    }
+
+    @Test
+    fun `volumeUp and volumeDown fall back to step service when entity lacks VOLUME_SET`() {
+        configureServer(initialState = stateJson(features = 1024, level = null))
+        val c = startController(activeConfig())
+        val hydrated = awaitState { it.available && it.supportsStep }
+        assertFalse(hydrated.supportsSet)
+        assertNull("step-only entity may have no level", hydrated.level)
+
+        c.volumeUp()
+        assertEquals(1, c.state.value.lastStepDirection)
+        assertEquals(1000L, c.state.value.lastInteractionMs)
+        val up = takeRequestMatching(predicate = isService("volume_up"))
+        assertNotNull(up)
+        assertEquals("media_player.tv", json.parseToJsonElement(up.body.readUtf8()).jsonObject["entity_id"]!!.jsonPrimitive.content)
+
+        c.volumeDown()
+        assertEquals(-1, c.state.value.lastStepDirection)
+        val down = takeRequestMatching(predicate = isService("volume_down"))
+        assertEquals("media_player.tv", json.parseToJsonElement(down.body.readUtf8()).jsonObject["entity_id"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `toggleMute flips muted optimistically and posts volume_mute`() {
+        configureServer(initialState = stateJson(features = 12, muted = false))
+        val c = startController(activeConfig())
+        awaitState { it.available && it.muted == false }
+
+        c.toggleMute()
+        assertEquals(true, c.state.value.muted)
+        assertEquals(1000L, c.state.value.lastInteractionMs)
+        val first = takeRequestMatching(predicate = isService("volume_mute"))
+        val firstBody = json.parseToJsonElement(first.body.readUtf8()).jsonObject
+        assertEquals("true", firstBody["is_volume_muted"]!!.jsonPrimitive.content)
+
+        nowMs = 2222L
+        c.toggleMute()
+        assertEquals(false, c.state.value.muted)
+        assertEquals(2222L, c.state.value.lastInteractionMs)
+        val second = takeRequestMatching(predicate = isService("volume_mute"))
+        val secondBody = json.parseToJsonElement(second.body.readUtf8()).jsonObject
+        assertEquals("false", secondBody["is_volume_muted"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `teardown resets state and flags when config is disabled`() {
+        configureServer()
+        val c = startController(activeConfig())
+        awaitState { it.available && it.level != null && it.connected }
+        assertTrue(c.isActive())
+
+        config = config.copy(enabled = false)
+        c.refreshConfig()
+
+        assertFalse(c.isActive())
+        assertFalse(c.isKeyCaptureActive())
+        assertFalse(c.isJellyfinBridgeActive())
+        assertFalse(c.isNowPlayingControlActive())
+        val s = c.state.value
+        assertTrue("saved creds stay configured for the Settings UI", s.configured)
+        assertFalse(s.enabled)
+        assertFalse(s.connected)
+        assertFalse(s.available)
+        assertNull(s.level)
+        assertNull(s.muted)
+        assertEquals("media_player.tv", s.entityId)
+        assertEquals("Living Room TV", s.entityName)
+    }
+
+    @Test
+    fun `teardown resets state when entity id is cleared`() {
+        configureServer()
+        val c = startController(activeConfig())
+        awaitState { it.available && it.level != null }
+
+        config = config.copy(entityId = "", entityName = "")
+        c.refreshConfig()
+
+        assertFalse(c.isActive())
+        assertFalse(c.state.value.configured)
+        assertFalse(c.state.value.available)
+        assertNull(c.state.value.level)
+    }
+
+    @Test
+    fun `operations are ignored while inactive`() {
+        configureServer()
+        val c = startController(HaVolumeConfig())
+        assertFalse(c.isActive())
+
+        c.volumeUp()
+        c.setVolume(0.8f)
+        c.toggleMute()
+
+        assertEquals(0L, c.state.value.lastInteractionMs)
+        assertNull(c.state.value.level)
+        assertNull(c.state.value.muted)
+        assertEquals(0, server.requestCount)
+    }
+}

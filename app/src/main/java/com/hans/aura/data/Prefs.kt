@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
+import com.hans.aura.BuildConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -312,6 +313,91 @@ object Prefs {
         set(value) {
             p()?.edit()?.putString(KEY_VISUALIZER, value.id)?.apply()
         }
+
+    // ---- Home Assistant AV volume bridging --------------------------------
+    // Appended at the END of the object on purpose: another branch adds its own
+    // keys here in parallel, and both sides are purely additive.
+
+    private const val KEY_HA_ENABLED = "ha_volume_enabled"
+    private const val KEY_HA_SERVER_URL = "ha_server_url"
+    private const val KEY_HA_ACCESS_TOKEN = "ha_access_token"
+    private const val KEY_HA_ENTITY_ID = "ha_entity_id"
+    private const val KEY_HA_ENTITY_NAME = "ha_entity_name"
+    private const val KEY_HA_VOLUME_STEP = "ha_volume_step_percent"
+    private const val KEY_HA_BRIDGE_JELLYFIN = "ha_bridge_jellyfin_volume"
+    private const val KEY_HA_CAPTURE_KEYS = "ha_capture_volume_keys"
+    private const val KEY_HA_SHOW_NP_VOLUME = "ha_show_now_playing_volume"
+    private val HA_VOLUME_STEPS = setOf(2, 5, 10)
+
+    /** Settings > Home Assistant volume control. Off by default. */
+    var haVolumeEnabled: Boolean
+        get() = p()?.getBoolean(KEY_HA_ENABLED, false) ?: false
+        set(value) {
+            p()?.edit()?.putBoolean(KEY_HA_ENABLED, value)?.apply()
+        }
+
+    /** Base URL of the Home Assistant server (e.g. http://homeassistant.local:8123). */
+    var haServerUrl: String
+        get() = p()?.getString(KEY_HA_SERVER_URL, "") ?: ""
+        set(value) {
+            p()?.edit()?.putString(KEY_HA_SERVER_URL, value)?.apply()
+        }
+
+    /** Long-lived Home Assistant access token. */
+    var haAccessToken: String
+        get() = p()?.getString(KEY_HA_ACCESS_TOKEN, "") ?: ""
+        set(value) {
+            p()?.edit()?.putString(KEY_HA_ACCESS_TOKEN, value)?.apply()
+        }
+
+    /** Selected `media_player.*` entity id. */
+    var haEntityId: String
+        get() = p()?.getString(KEY_HA_ENTITY_ID, "") ?: ""
+        set(value) {
+            p()?.edit()?.putString(KEY_HA_ENTITY_ID, value)?.apply()
+        }
+
+    /** Friendly name shown in Settings/HUD for the selected entity. */
+    var haEntityName: String
+        get() = p()?.getString(KEY_HA_ENTITY_NAME, "") ?: ""
+        set(value) {
+            p()?.edit()?.putString(KEY_HA_ENTITY_NAME, value)?.apply()
+        }
+
+    /** Percentage points per volume step; valid values are 2, 5 and 10. */
+    var haVolumeStepPercent: Int
+        get() = (p()?.getInt(KEY_HA_VOLUME_STEP, 5) ?: 5)
+            .takeIf { it in HA_VOLUME_STEPS } ?: 5
+        set(value) {
+            p()?.edit()?.putInt(KEY_HA_VOLUME_STEP, value.takeIf { it in HA_VOLUME_STEPS } ?: 5)?.apply()
+        }
+
+    /** Mirror Jellyfin playback volume/remote changes onto the HA entity. */
+    var haBridgeJellyfinVolume: Boolean
+        get() = p()?.getBoolean(KEY_HA_BRIDGE_JELLYFIN, true) ?: true
+        set(value) {
+            p()?.edit()?.putBoolean(KEY_HA_BRIDGE_JELLYFIN, value)?.apply()
+        }
+
+    /** Capture TV remote volume keys for HA. Off by default (pass to OS/CEC). */
+    var haCaptureVolumeKeys: Boolean
+        get() = p()?.getBoolean(KEY_HA_CAPTURE_KEYS, false) ?: false
+        set(value) {
+            p()?.edit()?.putBoolean(KEY_HA_CAPTURE_KEYS, value)?.apply()
+        }
+
+    /** Show the volume control overlay on Now Playing. Off by default. */
+    var haShowNowPlayingVolume: Boolean
+        get() = p()?.getBoolean(KEY_HA_SHOW_NP_VOLUME, false) ?: false
+        set(value) {
+            p()?.edit()?.putBoolean(KEY_HA_SHOW_NP_VOLUME, value)?.apply()
+        }
+
+    /** Saved server URL, falling back to the optional `.env` dev default. */
+    fun effectiveHaServerUrl(): String = haServerUrl.ifBlank { BuildConfig.HA_URL }
+
+    /** Saved access token, falling back to the optional `.env` dev default. */
+    fun effectiveHaAccessToken(): String = haAccessToken.ifBlank { BuildConfig.HA_TOKEN }
 }
 
 /** What Now Playing draws along with the music. [id] is the stored value. */

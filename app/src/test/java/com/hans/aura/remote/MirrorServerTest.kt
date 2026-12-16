@@ -11,6 +11,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -139,7 +141,7 @@ class MirrorServerTest {
             malformed.getOutputStream().flush()
             malformed.shutdownOutput()
             val response = malformed.getInputStream().bufferedReader().readText()
-            // Ktor CIO's built-in parser rejection uses HTTP/1.0 + Connection: close.
+            // Ktor's Netty parser rejects malformed requests with 400.
             assertTrue(
                 response,
                 response.startsWith("HTTP/1.0 400 Bad Request") ||
@@ -183,6 +185,185 @@ class MirrorServerTest {
         assertEquals("HTTP/1.1 200 OK", statusLine(health))
         assertEquals("ok", body(health))
         assertNoStore(health)
+    }
+
+    @Test
+    fun aggregateHeadersOverLimitAreRejectedBeforeAuth() {
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = buildString {
+                append("GET /state HTTP/1.1\r\nHost: 127.0.0.1:8099\r\n")
+                repeat(220) { i ->
+                    append("X-Pad-${i.toString().padStart(3, '0')}: ${"a".repeat(40)}\r\n")
+                }
+                append("\r\n")
+            }
+            assertTrue("Header total must exceed limit", request.length > 10_000)
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(
+                response,
+                response.startsWith("HTTP/1.1 431") ||
+                    response.startsWith("HTTP/1.1 400") ||
+                    response.startsWith("HTTP/1.0 400")
+            )
+        }
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
+        assertNoStore(health)
+    }
+
+    @Test
+    fun idleIncompleteRequestClosesSocketWithinReadTimeout() {
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 4_000
+            socket.getOutputStream().write(
+                "GET /health HTTP/1.1\r\nHost: 127.0.0.1:8099\r\nX-Half: ".toByteArray()
+            )
+            socket.getOutputStream().flush()
+            val started = System.nanoTime()
+            val input = socket.getInputStream()
+            while (input.read() != -1) {
+                // Drain any 408 response before the server closes the socket.
+            }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("Stalled socket closed in ${elapsedMs}ms", elapsedMs < 4_000)
+        }
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
+    }
+
+    @Test
+    fun oversizedRequestBodyIsRejectedWith413BeforePairing() {
+        val bodyPayload = "x".repeat(8_192)
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = "POST /pair/request?name=BodyFlood HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Content-Length: ${bodyPayload.length}\r\n" +
+                "Connection: close\r\n\r\n" +
+                bodyPayload
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(response, statusLine(response).startsWith("HTTP/1.1 413"))
+            assertNoStore(response)
+        }
+        assertNull("Oversized body must not trigger pairing prompt", MirrorServer.pairing.value)
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
+    }
+
+    @Test
+    fun oversizedChunkedBodyIsRejectedWith413BeforePairing() {
+        val chunk = "y".repeat(3_000)
+        val chunkHex = chunk.length.toString(16)
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = "POST /pair/request?name=ChunkFlood HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Transfer-Encoding: chunked\r\n" +
+                "Connection: close\r\n\r\n" +
+                "$chunkHex\r\n$chunk\r\n$chunkHex\r\n$chunk\r\n0\r\n\r\n"
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(response, statusLine(response).startsWith("HTTP/1.1 413"))
+            assertNoStore(response)
+        }
+        assertNull("Oversized chunked body must not trigger pairing prompt", MirrorServer.pairing.value)
+    }
+
+    @Test
+    fun pipelinedHealthFlushesImmediatelyWhilePairingWaitsOnSameSocket() {
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val pipelined = "GET /health HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Connection: keep-alive\r\n\r\n" +
+                "POST /pair/request?name=Pipelined HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Connection: close\r\n\r\n"
+            socket.getOutputStream().write(pipelined.toByteArray())
+            socket.getOutputStream().flush()
+
+            // First response (/health) must flush immediately while /pair/request is still pending.
+            val reader = socket.getInputStream().bufferedReader()
+            val firstStatus = reader.readLine()
+            assertEquals("HTTP/1.1 200 OK", firstStatus)
+            var contentLength = 0
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+                if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                    contentLength = line.substringAfter(':').trim().toInt()
+                }
+            }
+            val firstBody = CharArray(contentLength)
+            var read = 0
+            while (read < contentLength) {
+                val n = reader.read(firstBody, read, contentLength - read)
+                if (n <= 0) break
+                read += n
+            }
+            assertEquals("ok", String(firstBody))
+
+            // Pairing prompt must still be alive past the 2 s read timeout, then succeed on Allow.
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (MirrorServer.pairing.value == null) {
+                assertTrue("Pairing prompt not shown", System.nanoTime() < deadline)
+                Thread.yield()
+            }
+            Thread.sleep(2_300)
+            assertNotNull("Pairing prompt should stay alive past read timeout", MirrorServer.pairing.value)
+            MirrorServer.answerPairing(true)
+
+            val secondResponse = reader.readText()
+            assertTrue(secondResponse, statusLine(secondResponse).startsWith("HTTP/1.1 200"))
+            assertTrue(secondResponse, body(secondResponse).contains("\"token\""))
+        }
+    }
+
+    @Test
+    fun multiChunkRequestsPreserveKeepAliveConnectionReuse() {
+        val token = pairWithClient("ChunkReuse")
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val out = socket.getOutputStream()
+            val reader = socket.getInputStream().bufferedReader()
+
+            val first = "POST /navigate?screen=home HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "X-Aura-Token: $token\r\n" +
+                "Transfer-Encoding: chunked\r\n" +
+                "Connection: keep-alive\r\n\r\n" +
+                "2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n"
+            out.write(first.toByteArray())
+            out.flush()
+
+            assertTrue(reader.readLine().startsWith("HTTP/1.1 204"))
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+            }
+
+            val second = "POST /navigate?screen=queue HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "X-Aura-Token: $token\r\n" +
+                "Content-Length: 4\r\n" +
+                "Connection: close\r\n\r\n" +
+                "test"
+            out.write(second.toByteArray())
+            out.flush()
+
+            val secondResponse = reader.readText()
+            assertTrue(secondResponse, statusLine(secondResponse).startsWith("HTTP/1.1 204"))
+            assertNoStore(secondResponse)
+        }
     }
 
     @Test

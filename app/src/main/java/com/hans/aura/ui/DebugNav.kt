@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  *    "move:<from>,<to>" or "clear" (clear upcoming)
  *  - aura_debug_auth <what>   end the session without a confirm dialog:
  *    "signinagain" (keeps the server URL) | "changeserver" | "signout"
+ *  - aura_debug_ha_action <op> invoke the HA volume controller headlessly:
+ *    "up" | "down" | "mute" | "set:<0..100>"
  */
 object DebugNav {
     data class Link(
@@ -26,7 +28,8 @@ object DebugNav {
         val menuItem: String? = null,
         val menuAction: Int = -1,
         val queueAction: String? = null,
-        val auth: String? = null
+        val auth: String? = null,
+        val haAction: String? = null
     )
 
     val request = MutableStateFlow<Link?>(null)
@@ -37,25 +40,30 @@ object DebugNav {
         menuItem: String? = null,
         menuAction: Int = -1,
         queueAction: String? = null,
-        auth: String? = null
+        auth: String? = null,
+        haAction: String? = null
     ) {
-        request.value = Link(screen, autoplay, menuItem, menuAction, queueAction, auth)
+        request.value = Link(screen, autoplay, menuItem, menuAction, queueAction, auth, haAction)
     }
 
     /**
      * Parses the debug extras off a launch intent. Returns null when the intent
-     * carries no `aura_debug_screen` — the shared entry point for both
-     * onCreate and onNewIntent.
+     * carries neither `aura_debug_screen` nor `aura_debug_ha_action` — the
+     * shared entry point for both onCreate and onNewIntent.
      */
     fun fromIntent(intent: Intent?): Link? {
-        val screen = intent?.getStringExtra("aura_debug_screen") ?: return null
+        val i = intent ?: return null
+        val screen = i.getStringExtra("aura_debug_screen")
+        val haAction = i.getStringExtra("aura_debug_ha_action")
+        if (screen == null && haAction == null) return null
         return Link(
-            screen = screen,
-            autoplay = intent.getBooleanExtra("aura_debug_autoplay", false),
-            menuItem = intent.getStringExtra("aura_debug_menu"),
-            menuAction = intent.getIntExtra("aura_debug_menu_action", -1),
-            queueAction = intent.getStringExtra("aura_debug_queue"),
-            auth = intent.getStringExtra("aura_debug_auth")
+            screen = screen.orEmpty(),
+            autoplay = i.getBooleanExtra("aura_debug_autoplay", false),
+            menuItem = i.getStringExtra("aura_debug_menu"),
+            menuAction = i.getIntExtra("aura_debug_menu_action", -1),
+            queueAction = i.getStringExtra("aura_debug_queue"),
+            auth = i.getStringExtra("aura_debug_auth"),
+            haAction = haAction
         )
     }
 

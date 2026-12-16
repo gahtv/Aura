@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import com.hans.aura.data.DeviceNames
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
 import java.io.BufferedReader
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -94,6 +97,9 @@ object MirrorServer {
 
     @Volatile private var player: com.hans.aura.ui.player.PlayerConnection? = null
 
+    /** Home Assistant volume controller bridged into `/state` and `/control`. */
+    @Volatile private var haVolume: HomeAssistantVolumeController? = null
+
     fun init(context: Context) {
         appContext = context.applicationContext
         DeviceNames.init(context.applicationContext)
@@ -123,6 +129,16 @@ object MirrorServer {
     /** Release [p] when its owner disposes it (Activity UI disposal). */
     fun unbindPlayer(p: com.hans.aura.ui.player.PlayerConnection) {
         if (player === p) player = null
+    }
+
+    /** Bind the HA volume controller exposed to the mirror link. */
+    fun bindVolume(controller: HomeAssistantVolumeController) {
+        haVolume = controller
+    }
+
+    /** Release [controller] when its owner disposes it; a newer binding is kept. */
+    fun unbindVolume(controller: HomeAssistantVolumeController) {
+        if (haVolume === controller) haVolume = null
     }
 
     fun deviceName(): String = DeviceNames.get()
@@ -280,8 +296,12 @@ object MirrorServer {
                     }
 
                     path == "/control" && method == "POST" -> {
-                        val ok = control(query["action"] ?: "", query)
-                        reply(if (ok) 204 else 400)
+                        val status = control(query["action"] ?: "", query)
+                        if (status == 409) {
+                            reply(409, """{"error":"ha_volume_disabled"}""")
+                        } else {
+                            reply(status)
+                        }
                     }
 
                     path == "/input" && method == "POST" -> {
@@ -336,6 +356,8 @@ object MirrorServer {
         val snap = _state.value
         val snapshotQueue = queue
         val snapshotIndex = queueIndex
+        val volumeController = haVolume
+        val volumeState = volumeController?.state?.value
         return buildJsonObject {
             put("deviceName", deviceName())
             put("screen", snap.screen)
@@ -358,15 +380,53 @@ object MirrorServer {
             put("trackId", player?.current?.value?.id)
             put("trackTitle", player?.current?.value?.name)
             put("trackArtist", player?.current?.value?.artistNames)
+            if (volumeController != null && volumeState != null) {
+                put("volume", buildJsonObject {
+                    put("enabled", volumeState.enabled)
+                    put("available", volumeState.available)
+                    put("connected", volumeState.connected)
+                    put("entityId", volumeState.entityId)
+                    put("name", volumeState.entityName)
+                    put("level", volumeState.level?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("muted", volumeState.muted?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("supportsSet", volumeState.supportsSet)
+                    put("supportsStep", volumeState.supportsStep)
+                    put("supportsMute", volumeState.supportsMute)
+                })
+            }
         }.toString()
     }
 
     // ---------------- playback / input ----------------
 
-    private fun control(action: String, query: Map<String, String>): Boolean {
-        val p = player ?: return false
+    /** Returns the HTTP status to send: 204 success, 400 bad request, 409 HA volume disabled. */
+    private fun control(action: String, query: Map<String, String>): Int {
+        if (action.startsWith("volume_")) {
+            val ha = haVolume
+            if (ha == null || !ha.isActive()) return 409
+            when (action) {
+                "volume_up" -> ha.volumeUp()
+                "volume_down" -> ha.volumeDown()
+                "volume_mute" -> when (query["muted"]?.trim()?.lowercase()) {
+                    "true" -> ha.setMute(true)
+                    "false" -> ha.setMute(false)
+                    else -> ha.toggleMute()
+                }
+                "volume_set" -> {
+                    val raw = query["level"]?.trim()?.toFloatOrNull()
+                    if (raw == null || !raw.isFinite()) return 400
+                    val normalized = if (raw > 1f) raw / 100f else raw
+                    ha.setVolume(normalized.coerceIn(0f, 1f))
+                }
+                else -> return 400
+            }
+            AuraLog.i(AuraTag.MIRROR, "control $action")
+            return 204
+        }
+
+        val p = player ?: return 400
         val known = setOf("play", "pause", "playpause", "next", "prev", "seek", "skip", "shuffle", "repeat")
-        if (action !in known) return false
+        if (action !in known) return 400
 
         // Every PlayerConnection call must happen on the main thread — Media3
         // throws "Player is accessed on the wrong thread" from an HTTP worker,
@@ -387,7 +447,7 @@ object MirrorServer {
             }.onFailure { AuraLog.w(AuraTag.MIRROR, "control $action failed: ${it.message}") }
         }
         AuraLog.i(AuraTag.MIRROR, "control $action")
-        return true
+        return 204
     }
 
     private fun dispatchKey(code: Int): Boolean {
@@ -407,7 +467,7 @@ object MirrorServer {
             "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
             "select" -> KeyEvent.KEYCODE_DPAD_CENTER
             "back" -> KeyEvent.KEYCODE_BACK
-            "playpause" -> return control("playpause", emptyMap())
+            "playpause" -> return control("playpause", emptyMap()) == 204
             else -> null
         }
         // "home" is app-level: Android's HOME needs a system permission, and

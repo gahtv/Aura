@@ -31,6 +31,8 @@ internal fun DebugWiring(
         DebugNav.request.collect { link ->
             if (link == null) return@collect
             DebugNav.request.value = null
+            // Debug hook: drive the HA volume bridge without DPAD keys.
+            link.haAction?.let { handleHaAction(app, it) }
             // Debug hook: exercise the session-exit paths (sign in again /
             // change server / sign out) without driving the Settings DPAD.
             // Same code path as the buttons, minus the confirm dialog.
@@ -139,4 +141,29 @@ internal fun DebugWiring(
             }
         }
     }
+}
+
+/** Headless `aura_debug_ha_action` hook: up/down/mute or set:<0..100>. */
+private fun handleHaAction(app: AuraApp, action: String) {
+    val ha = app.container.haVolumeController
+    val op = action.trim().lowercase()
+    when {
+        op == "up" -> ha.volumeUp()
+        op == "down" -> ha.volumeDown()
+        op == "mute" -> ha.toggleMute()
+        op.startsWith("set:") -> {
+            val value = op.removePrefix("set:").trim().toFloatOrNull()
+            if (value != null && value.isFinite()) {
+                ha.setVolume((value / 100f).coerceIn(0f, 1f))
+            } else {
+                android.util.Log.w("AURA_HA_VOL", "debug ha bad set value: $action")
+            }
+        }
+        else -> android.util.Log.w("AURA_HA_VOL", "debug ha unknown action: $action")
+    }
+    android.util.Log.i(
+        "AURA_HA_VOL",
+        "debug ha action=$op active=${ha.isActive()} level=${ha.state.value.level} " +
+            "muted=${ha.state.value.muted}"
+    )
 }

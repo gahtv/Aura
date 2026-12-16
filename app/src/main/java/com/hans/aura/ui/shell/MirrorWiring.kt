@@ -1,6 +1,7 @@
 package com.hans.aura.ui.shell
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +29,12 @@ internal fun MirrorWiring(
     nav: NavState
 ) {
     LaunchedEffect(player) { MirrorServer.bindPlayer(player) }
+
+    val haVolume = app.container.haVolumeController
+    DisposableEffect(haVolume) {
+        MirrorServer.bindVolume(haVolume)
+        onDispose { MirrorServer.unbindVolume(haVolume) }
+    }
 
     val queue by player.queue.collectAsState()
     val queueIndex by player.queueIndex.collectAsState()

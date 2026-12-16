@@ -63,6 +63,27 @@ class MainActivity : ComponentActivity() {
             onBackPressedDispatcher.onBackPressed()
             return true
         }
+        // Opt-in hardware volume key capture (HA bridge); off by default so the
+        // OS/CEC passthrough keeps owning the volume keys.
+        val ha = (application as? AuraApp)?.container?.haVolumeController
+        if (ha?.isKeyCaptureActive() == true) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) ha.volumeUp()
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) ha.volumeDown()
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        ha.toggleMute()
+                    }
+                    return true
+                }
+            }
+        }
         return super.dispatchKeyEvent(event)
     }
 }

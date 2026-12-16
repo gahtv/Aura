@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.Player
 import com.hans.aura.data.APP_VERSION
 import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track
 import com.hans.aura.player.controller.QUEUE_ITEM_PARALLELISM
@@ -21,6 +22,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -46,6 +49,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 class PlaybackRemote(
     private val jellyfin: JellyfinClient,
     private val player: Player,
+    private val haVolume: HomeAssistantVolumeController? = null,
     private val onPlayItems:
         (items: List<Track>, mode: Int, startMs: Long, startIndex: Int) -> Unit
 ) {
@@ -72,16 +76,27 @@ class PlaybackRemote(
                     ws?.send(buildJsonObject { put("MessageType", "KeepAlive") }.toString())
                 }
             }
+            launch {
+                // If the HA volume bridge is toggled while we are connected,
+                // re-advertise capabilities so Jellyfin clients show/hide volume.
+                val volume = haVolume ?: return@launch
+                var bridgeActive = volume.isJellyfinBridgeActive()
+                volume.state.collect {
+                    val next = volume.isJellyfinBridgeActive()
+                    if (next != bridgeActive) {
+                        bridgeActive = next
+                        AuraLog.i(AuraTag.REMOTE, "ha volume bridge active=$next; refreshing capabilities")
+                        postCapabilities(session.accessToken, session.deviceId, session.serverUrl)
+                    }
+                }
+            }
             connectWithRetry(session.accessToken, session.deviceId, session.serverUrl)
         }
     }
 
     /** Raw POST — the Retrofit path didn't bind capabilities reliably on Jellyfin 12. */
     private fun postCapabilities(token: String, deviceId: String, serverUrl: String) {
-        val body = "{\"PlayableMediaTypes\":[\"Audio\"]," +
-            "\"SupportedCommands\":[\"Play\",\"Playstate\",\"DisplayMessage\"," +
-            "\"SetRepeatMode\",\"SetShuffleQueue\"]," +
-            "\"SupportsMediaControl\":true,\"SupportsPersistentIdentifier\":true}"
+        val body = capabilitiesJson(haVolume?.isJellyfinBridgeActive() == true)
         val req = Request.Builder()
             .url("$serverUrl/Sessions/Capabilities/Full")
             .header(
@@ -164,7 +179,7 @@ class PlaybackRemote(
         })
     }
 
-    private fun handle(text: String) {
+    internal fun handle(text: String) {
         val obj = runCatching { json.decodeFromString<JsonObject>(text) }.getOrNull() ?: return
         val type = obj["MessageType"]?.jsonPrimitive?.content ?: return
         if (type != "KeepAlive") AuraLog.i(AuraTag.REMOTE, "ws message: ${text.take(300)}")
@@ -279,11 +294,33 @@ class PlaybackRemote(
                         AuraLog.i(AuraTag.REMOTE, "remote set shuffle: $enabled")
                         onMainThread { player.shuffleModeEnabled = enabled }
                     }
-                    // Volume is deliberately not remote-controllable: the AVR owns level
-                    // and the bitstream must stay at unity gain. Ignore (and say so in
-                    // logcat) instead of silently applying a remote attenuation.
-                    "SetVolume", "VolumeUp", "VolumeDown" ->
-                        AuraLog.i(AuraTag.REMOTE, "remote $name ignored (volume is AVR-controlled)")
+                    // Volume is never applied to Media3 player.volume (unity gain is
+                    // preserved); it is bridged to Home Assistant only while the
+                    // opt-in Jellyfin bridge is active. Otherwise log-and-drop.
+                    "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute" -> {
+                        val volume = haVolume
+                        if (volume?.isJellyfinBridgeActive() == true) {
+                            when (name) {
+                                "SetVolume" -> {
+                                    val raw = arg("Volume")?.trim()?.toFloatOrNull()
+                                    if (raw != null && raw.isFinite()) {
+                                        val level = (raw / 100f).coerceIn(0f, 1f)
+                                        AuraLog.i(AuraTag.REMOTE, "remote set volume: $level")
+                                        volume.setVolume(level)
+                                    } else {
+                                        AuraLog.w(AuraTag.REMOTE, "remote SetVolume ignored: bad args=$args")
+                                    }
+                                }
+                                "VolumeUp" -> volume.volumeUp()
+                                "VolumeDown" -> volume.volumeDown()
+                                "ToggleMute" -> volume.toggleMute()
+                                "Mute" -> volume.setMute(true)
+                                "Unmute" -> volume.setMute(false)
+                            }
+                        } else {
+                            AuraLog.i(AuraTag.REMOTE, "remote $name ignored (volume is AVR-controlled)")
+                        }
+                    }
                 }
             }
         }
@@ -330,5 +367,23 @@ class PlaybackRemote(
         const val MODE_INSERT_NEXT = 1    // Insert after the current track ("Play Next")
         const val MODE_APPEND_END = 2     // Append at the end of the queue ("Play Last")
         private const val APP_NAME = "Aura"
+
+        private val BASE_COMMANDS = listOf(
+            "Play", "Playstate", "DisplayMessage", "SetRepeatMode", "SetShuffleQueue"
+        )
+        private val VOLUME_COMMANDS = listOf(
+            "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
+        )
+
+        /** Jellyfin `Sessions/Capabilities/Full` body; volume commands only when the HA bridge is active. */
+        internal fun capabilitiesJson(bridgeActive: Boolean): String {
+            val commands = if (bridgeActive) BASE_COMMANDS + VOLUME_COMMANDS else BASE_COMMANDS
+            return buildJsonObject {
+                put("PlayableMediaTypes", buildJsonArray { add(JsonPrimitive("Audio")) })
+                put("SupportedCommands", buildJsonArray { commands.forEach { add(JsonPrimitive(it)) } })
+                put("SupportsMediaControl", true)
+                put("SupportsPersistentIdentifier", true)
+            }.toString()
+        }
     }
 }

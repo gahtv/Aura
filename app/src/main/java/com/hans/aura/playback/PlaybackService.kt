@@ -163,7 +163,11 @@ class PlaybackService : MediaSessionService() {
                     player.playWhenReady = true
                 }
             }
-            remote = PlaybackRemote(app.jellyfin, player) { items, mode, startMs, startIndex ->
+            remote = PlaybackRemote(
+                jellyfin = app.jellyfin,
+                player = player,
+                haVolume = app.container.haVolumeController
+            ) { items, mode, startMs, startIndex ->
                 runOnMain {
                     when (mode) {
                         PlaybackRemote.MODE_INSERT_NEXT ->

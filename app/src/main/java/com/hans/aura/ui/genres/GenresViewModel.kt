@@ -10,6 +10,7 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Genre
 import com.hans.aura.model.Track
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +45,7 @@ class GenresViewModel(private val app: AuraApp) : ViewModel() {
     private fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) { SourceQueries.genres() }
             }.onSuccess { genres ->
                 _state.value = GenresUiState(genres = genres)
@@ -96,7 +97,7 @@ class GenreAlbumsViewModel(
     private fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 val needAlbums = _state.value.albums == null
                 val needTracks = _state.value.tracks == null
                 val fetched = withContext(Dispatchers.IO) {

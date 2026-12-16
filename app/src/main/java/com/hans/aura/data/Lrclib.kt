@@ -3,6 +3,7 @@ package com.hans.aura.data
 import com.hans.aura.model.Track as MediaTrack
 import android.util.Log
 import com.hans.aura.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -87,6 +88,8 @@ class Lrclib {
         if (track.isBlank()) return@withContext emptyList()
         try {
             candidates(fetchSearch(primaryArtist(item), track), (item.durationMs / 1000.0).roundToLong())
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Log.w(TAG, "AURA_LRCLIB search item=${item.id} ${e.javaClass.simpleName}: ${e.message}")
             emptyList()
@@ -109,6 +112,8 @@ class Lrclib {
         cache[item.id]?.let { return logAndReturn(item, it, "cached") }
         val parsed = try {
             load()
+        } catch (c: CancellationException) {
+            throw c
         } catch (t: Throwable) {
             // Never cache an error: a transient network failure should be
             // retryable the next time this track is opened.

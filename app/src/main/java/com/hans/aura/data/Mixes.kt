@@ -6,6 +6,7 @@ import com.hans.aura.model.Artist
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.Track
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,7 +41,7 @@ object Mixes {
         kind: Kind,
         seed: MediaItem
     ) {
-        val items = runCatching { fetch(media, kind, seed) }.getOrElse { error ->
+        val items = runCatchingCancellable { fetch(media, kind, seed) }.getOrElse { error ->
             Log.w(TAG, "fetch failed kind=${kind.wire} seed=${seed.id}: ${error.message}")
             emptyList()
         }

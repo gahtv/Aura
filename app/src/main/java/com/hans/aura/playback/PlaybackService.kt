@@ -30,6 +30,7 @@ import com.hans.aura.data.invalidateHistoryOnSuccess
 import com.hans.aura.player.controller.RepeatPlaybackAnchor
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,7 +138,7 @@ class PlaybackService : MediaSessionService() {
                 if (now - last < PLAY_REPORT_INTERVAL_MS) return
                 reportedPlays[id] = now
                 playScope.launch {
-                    runCatching { source.recordPlay(id) }
+                    runCatchingCancellable { source.recordPlay(id) }
                         .onFailure { AuraLog.w(AuraTag.PLAY, "play report failed id=$id") }
                 }
             }
@@ -384,7 +385,7 @@ internal class PlaybackReporter(
                             session?.let { ResumePoints.save(it, oldId, oldTicks / 10_000L) }
                             AuraLog.i(AuraTag.REPORT, "switch stop old=$oldId at=$oldTicks")
                             scope.launch {
-                                runCatching {
+                                runCatchingCancellable {
                                     jellyfin.api.reportPlaybackStopped(
                                         com.hans.aura.data.PlaybackStopInfo(
                                             itemId = oldId,
@@ -415,7 +416,7 @@ internal class PlaybackReporter(
                             playbackOrder = playbackOrderString(p)
                         )
                         scope.launch {
-                            runCatching {
+                            runCatchingCancellable {
                                 val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id, libraryCache)
                                 if (response.isSuccessful && jellyfin.auth.session?.userId == session?.userId) {
                                     onPlayReported(id)
@@ -451,7 +452,7 @@ internal class PlaybackReporter(
                                 playbackOrder = playbackOrderString(p)
                             )
                             scope.launch {
-                                runCatching {
+                                runCatchingCancellable {
                                     jellyfin.api.reportPlaybackProgress(report)
                                 }.onFailure {
                                     AuraLog.w(AuraTag.REPORT, "progress failed: ${it.message}")
@@ -470,7 +471,7 @@ internal class PlaybackReporter(
                         AuraLog.i(AuraTag.REPORT, "session stopped $oldId")
                         currentItemId = null
                         scope.launch {
-                            runCatching {
+                            runCatchingCancellable {
                                 jellyfin.api.reportPlaybackStopped(
                                     com.hans.aura.data.PlaybackStopInfo(
                                         itemId = oldId,

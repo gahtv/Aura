@@ -9,6 +9,7 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -171,7 +172,7 @@ class ArtistViewModel(
 
     private fun scanAtmos() {
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) { SourceQueries.atmosAlbumIds() }
             }.onSuccess { ids ->
                 _state.update { it.copy(atmosAlbumIds = ids) }

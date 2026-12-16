@@ -185,8 +185,10 @@ class PlaybackRemote(
             "Play" -> {
                 // Server sends {ItemIds: [...], PlayCommand: "PlayNow"|"PlayNext"|"PlayLast"}
                 val ids = data?.get("ItemIds")?.jsonArray
+                    // Best-effort id list: non-string entries are skipped instead of failing the command.
                     ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
                     ?: data?.get("Items")?.jsonArray
+                        // Best-effort legacy id list: non-string entries are skipped too.
                         ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
                     ?: return
                 val command = data?.get("PlayCommand")?.jsonPrimitive?.content
@@ -257,6 +259,7 @@ class PlaybackRemote(
                 val args: JsonObject? = data?.get("Arguments") as? JsonObject
                     ?: data?.get("Data") as? JsonObject
                     ?: data?.get("Data")?.jsonPrimitive?.content?.let { raw ->
+                        // Best-effort JSON string decode: malformed command args count as absent.
                         runCatching { json.decodeFromString<JsonObject>(raw) }.getOrNull()
                     }
                 AuraLog.i(AuraTag.REMOTE, "remote general command: $name args=$args")

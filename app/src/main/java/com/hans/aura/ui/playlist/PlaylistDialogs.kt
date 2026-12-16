@@ -58,6 +58,7 @@ import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.Surface
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.hans.aura.data.SourceQueries
@@ -121,7 +122,7 @@ fun PlaylistPickerDialog(
         if (name.isNotBlank()) {
             creating = true
             scope.launch {
-                runCatching {
+                runCatchingCancellable {
                     app.container.media.createPlaylist(userId, name, tracksToAdd.map { it.id })
                 }.onSuccess { created ->
                     android.util.Log.d(
@@ -294,7 +295,7 @@ fun PlaylistPickerDialog(
                                     .onFocusChanged { rowFocused = it.isFocused }
                                     .clickable {
                                         scope.launch {
-                                            runCatching {
+                                            runCatchingCancellable {
                                                 app.container.media.addToPlaylist(pl.id, tracksToAdd.map { it.id })
                                             }.onSuccess {
                                                 android.util.Log.d(

@@ -85,6 +85,7 @@ import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraSizes
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -160,7 +161,7 @@ fun AppRoot() {
                         nav.resetToHome()
                         return@collect
                     }
-                    runCatching { SourceQueries.item(req.itemId) }
+                    runCatchingCancellable { SourceQueries.item(req.itemId) }
                         .onSuccess { item ->
                             when (item) {
                                 is Artist -> nav.jumpTo(Screen.Artist(item), bumpFocus = true)
@@ -220,7 +221,7 @@ fun AppRoot() {
     LaunchedEffect(Unit) {
         if (com.hans.aura.data.LibraryFilter.hidden().isNotEmpty()) {
             if (SourceQueries.session() == null) return@LaunchedEffect
-            runCatching {
+            runCatchingCancellable {
                 app.container.media.refreshLibraryList()
                 app.container.libraryIndex.refresh()
             }.onFailure { android.util.Log.w("AURA_LIBS", "library list refresh failed: ${it.message}") }

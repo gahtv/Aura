@@ -146,6 +146,7 @@ internal fun JellyfinItem.hasAtmosStream(): Boolean =
 
 internal fun parseServerDateMs(raw: String?): Long? {
     if (raw.isNullOrBlank()) return null
+    // Best-effort parse across the server's date encodings; unparseable values map to null.
     return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
         ?: runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
         ?: runCatching { LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()

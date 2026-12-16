@@ -42,6 +42,7 @@ class LibraryCache {
             try {
                 Entry(row.savedAtMs, jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items))
             } catch (_: IllegalArgumentException) {
+                // Corrupt persisted cache row: drop it and let the caller refetch.
                 deleteList(fullKey)
                 null
             }
@@ -148,6 +149,7 @@ class LibraryCache {
                             jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items).any { it.id == itemId }
                         } == true
                     } catch (_: Exception) {
+                        // Unreadable cache row: evict conservatively since it may mention the item.
                         true
                     })
             }.forEach { deleteList(it) }

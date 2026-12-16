@@ -7,6 +7,7 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.toTracks
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -60,7 +61,7 @@ class AutoplayPolicy(
         lastAutoplaySeed = seed
         autoplayInFlight = true
         scope.launch {
-            val added = runCatching {
+            val added = runCatchingCancellable {
                 source.instantMix(
                     seedId = seed,
                     userId = session.userId,

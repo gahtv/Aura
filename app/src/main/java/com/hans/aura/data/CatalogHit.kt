@@ -11,7 +11,7 @@ package com.hans.aura.data
  * [MusicSource.catalogSearch] seam.
  */
 data class CatalogHit(
-    /** Backend id used to import the album (the catalog's adam id). */
+    /** Backend id used to import the album. */
     val id: String,
     val title: String,
     val artist: String,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -25,7 +27,9 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import com.hans.aura.ui.player.PlaybackError
 import com.hans.aura.ui.theme.AuraTheme
@@ -62,13 +66,17 @@ class PlaybackErrorBannerFocusTest {
     @Test
     fun backRestoresFocusInsideNestedRailAndDestinationGroups() {
         val rootFocus = FocusRequester()
+        val contentFocus = FocusRequester()
+        val railFocus = FocusRequester()
+        val destFocus = FocusRequester()
         val railSecond = FocusRequester()
+        val destFirst = FocusRequester()
         val destSecond = FocusRequester()
         var error by mutableStateOf<PlaybackError?>(null)
         compose.setContent {
             AuraTheme {
                 Box(Modifier.fillMaxSize()) {
-                    Box(
+                    Row(
                         Modifier
                             .fillMaxSize()
                             .focusRequester(rootFocus)
@@ -76,6 +84,7 @@ class PlaybackErrorBannerFocusTest {
                     ) {
                         Column(
                             Modifier
+                                .focusRequester(railFocus)
                                 .focusRestorer()
                                 .focusGroup()
                         ) {
@@ -88,16 +97,33 @@ class PlaybackErrorBannerFocusTest {
                                     .focusable()
                             )
                         }
-                        DestinationFocusGate(active = true, restoreFocus = error != null) {
-                            Column {
-                                Box(Modifier.size(48.dp).testTag("destFirst").focusable())
-                                Box(
-                                    Modifier
-                                        .size(48.dp)
-                                        .testTag("destSecond")
-                                        .focusRequester(destSecond)
-                                        .focusable()
-                                )
+                        Box(
+                            Modifier
+                                .focusRequester(contentFocus)
+                                .focusRestorer()
+                                .focusGroup()
+                        ) {
+                            DestinationFocusGate(
+                                active = true,
+                                restoreFocus = true,
+                                focusRequester = destFocus
+                            ) {
+                                Column {
+                                    Box(
+                                        Modifier
+                                            .size(48.dp)
+                                            .testTag("destFirst")
+                                            .focusRequester(destFirst)
+                                            .focusable()
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(48.dp)
+                                            .testTag("destSecond")
+                                            .focusRequester(destSecond)
+                                            .focusable()
+                                    )
+                                }
                             }
                         }
                     }
@@ -108,7 +134,7 @@ class PlaybackErrorBannerFocusTest {
                             onRetry = { error = null },
                             onDismiss = { error = null },
                             claimFocus = true,
-                            returnFocus = rootFocus,
+                            returnTargets = listOf(destFocus, railFocus, contentFocus, rootFocus),
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -143,6 +169,17 @@ class PlaybackErrorBannerFocusTest {
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
         compose.onNodeWithTag("destSecond").assertIsFocused()
+
+        // 3. After dismissal, moving to destFirst and pressing D-pad Left into the rail
+        //    then returning via contentFocus.requestFocus() must restore destFirst (not stale destSecond).
+        compose.runOnIdle { destFirst.requestFocus() }
+        compose.onNodeWithTag("destFirst").assertIsFocused()
+        compose.onNodeWithTag("destFirst").performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.runOnIdle { contentFocus.requestFocus() }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.onNodeWithTag("destFirst").assertIsFocused()
     }
 
     private fun assertDismissalRestoresFocus(dismissal: Dismissal) {
@@ -153,27 +190,30 @@ class PlaybackErrorBannerFocusTest {
         var retries = 0
         compose.setContent {
             AuraTheme {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .focusRequester(contentFocus)
-                        .focusGroup()
-                ) {
-                    Column {
-                        Box(
-                            Modifier
-                                .size(48.dp)
-                                .testTag("first")
-                                .focusRequester(firstFocus)
-                                .focusable()
-                        )
-                        Box(
-                            Modifier
-                                .size(48.dp)
-                                .testTag("second")
-                                .focusRequester(secondFocus)
-                                .focusable()
-                        )
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .focusRequester(contentFocus)
+                            .focusRestorer()
+                            .focusGroup()
+                    ) {
+                        Column {
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .testTag("first")
+                                    .focusRequester(firstFocus)
+                                    .focusable()
+                            )
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .testTag("second")
+                                    .focusRequester(secondFocus)
+                                    .focusable()
+                            )
+                        }
                     }
                     error?.let {
                         PlaybackErrorBanner(

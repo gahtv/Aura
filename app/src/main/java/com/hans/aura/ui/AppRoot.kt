@@ -247,13 +247,14 @@ fun AppRoot() {
     // use NavDisplay's SaveableStateHolderNavEntryDecorator and are freed on pop.
     val tabStateHolder = rememberSaveableStateHolder()
     val contentFocus = remember { FocusRequester() }
+    val railContentFocus = remember { FocusRequester() }
+    val railFocus = remember { FocusRequester() }
+    val destFocus = remember { FocusRequester() }
 
     FocusHandoffHost(
         Modifier
             .fillMaxSize()
             .background(Canvas)
-            .focusRequester(contentFocus)
-            .focusGroup()
     ) {
         // The rail is pinned everywhere except Now Playing (user decision):
         // overlays no longer hide it — their own focus traps keep D-pad focus
@@ -261,6 +262,12 @@ fun AppRoot() {
         val showRail = nav.top != Screen.NowPlaying
         fun destinationInset(screen: Screen) =
             if (screen == Screen.NowPlaying) 0.dp else collapsedRailWidth
+        Box(
+            Modifier
+                .fillMaxSize()
+                .focusRequester(contentFocus)
+                .focusGroup()
+        ) {
         SharedTransitionLayout {
             val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
             NavigationRailLayout(
@@ -272,6 +279,8 @@ fun AppRoot() {
                 artworkTransition = this@SharedTransitionLayout,
                 shareRailArtwork = nav.shareRailArtwork,
                 nowPlayingFocusTick = nav.railFocusTick,
+                contentFocus = railContentFocus,
+                railFocus = railFocus,
                 onSelect = { destination ->
                     when (destination) {
                         RailDestination.Search -> nav.openSearch()
@@ -327,7 +336,8 @@ fun AppRoot() {
                                     Box(Modifier.fillMaxSize().padding(start = destinationInset(screen))) {
                                         DestinationFocusGate(
                                             active,
-                                            restoreFocus = (isTabRoot && screen != Screen.Home) || playbackError != null
+                                            restoreFocus = screen != Screen.Home,
+                                            focusRequester = if (active) destFocus else null
                                         ) {
                                             DestinationHost(
                                                 app = app,
@@ -360,6 +370,7 @@ fun AppRoot() {
                 )
             }
         }
+        }
         val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
         val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
             com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
@@ -372,7 +383,7 @@ fun AppRoot() {
                 onRetry = player::retryPlayback,
                 onDismiss = player::clearPlaybackError,
                 claimFocus = !modalOverlayOpen,
-                returnFocus = contentFocus,
+                returnTargets = listOf(destFocus, railFocus, railContentFocus, contentFocus),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = AuraSizes.bottomBarClearance)

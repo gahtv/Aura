@@ -49,15 +49,16 @@ fun PlaybackErrorBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     claimFocus: Boolean = true,
-    returnFocus: FocusRequester? = null
+    returnFocus: FocusRequester? = null,
+    returnTargets: List<FocusRequester> = listOfNotNull(returnFocus)
 ) {
     val primaryFocus = remember { FocusRequester() }
-    var savedFocus by remember { mutableStateOf(false) }
+    var savedTarget by remember { mutableStateOf<FocusRequester?>(null) }
 
     fun restoreContentFocus() {
-        if (!savedFocus) return
-        savedFocus = false
-        returnFocus?.restoreFocusedChild()
+        val target = savedTarget ?: return
+        savedTarget = null
+        target.restoreFocusedChild()
     }
 
     BackHandler(enabled = claimFocus) {
@@ -67,10 +68,10 @@ fun PlaybackErrorBanner(
 
     LaunchedEffect(canRetry, claimFocus) {
         if (!claimFocus) return@LaunchedEffect
-        // Capture the previously focused control before the banner claims
-        // focus so dismissal (Back / Dismiss / Retry) can hand it back.
-        if (!savedFocus) {
-            savedFocus = returnFocus?.saveFocusedChild() == true
+        // Capture the deepest focus group holding focus before the banner claims
+        // focus so dismissal (Back / Dismiss / Retry) restores the exact leaf control.
+        if (savedTarget == null) {
+            savedTarget = returnTargets.firstOrNull { it.saveFocusedChild() }
         }
         primaryFocus.requestFocusOnFrame()
     }

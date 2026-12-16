@@ -329,6 +329,44 @@ class MirrorServerTest {
     }
 
     @Test
+    fun multiChunkRequestsPreserveKeepAliveConnectionReuse() {
+        val token = pairWithClient("ChunkReuse")
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val out = socket.getOutputStream()
+            val reader = socket.getInputStream().bufferedReader()
+
+            val first = "POST /navigate?screen=home HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "X-Aura-Token: $token\r\n" +
+                "Transfer-Encoding: chunked\r\n" +
+                "Connection: keep-alive\r\n\r\n" +
+                "2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n"
+            out.write(first.toByteArray())
+            out.flush()
+
+            assertTrue(reader.readLine().startsWith("HTTP/1.1 204"))
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+            }
+
+            val second = "POST /navigate?screen=queue HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "X-Aura-Token: $token\r\n" +
+                "Content-Length: 4\r\n" +
+                "Connection: close\r\n\r\n" +
+                "test"
+            out.write(second.toByteArray())
+            out.flush()
+
+            val secondResponse = reader.readText()
+            assertTrue(secondResponse, statusLine(secondResponse).startsWith("HTTP/1.1 204"))
+            assertNoStore(secondResponse)
+        }
+    }
+
+    @Test
     fun percentEncodedPathsPreserveAuthAndRouteMatching() {
         val encodedHealth = httpRequest("GET", "/%68ealth")
         assertEquals("HTTP/1.1 200 OK", statusLine(encodedHealth))

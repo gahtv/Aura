@@ -9,7 +9,9 @@ import io.netty.channel.ChannelOption
 import io.netty.channel.ChannelPipeline
 import io.netty.channel.ChannelPromise
 import io.netty.channel.socket.ChannelInputShutdownEvent
+import io.netty.handler.codec.http.DefaultFullHttpRequest
 import io.netty.handler.codec.http.DefaultFullHttpResponse
+import io.netty.handler.codec.http.EmptyHttpHeaders
 import io.netty.handler.codec.http.FullHttpRequest
 import io.netty.handler.codec.http.HttpHeaderNames
 import io.netty.handler.codec.http.HttpHeaderValues
@@ -20,9 +22,11 @@ import io.netty.handler.codec.http.HttpUtil
 import io.netty.handler.codec.http.HttpVersion
 import io.netty.handler.codec.http.LastHttpContent
 import io.netty.handler.timeout.ReadTimeoutHandler
+import io.netty.util.ReferenceCountUtil
 
 internal const val READ_TIMEOUT_HANDLER = "readTimeout"
 internal const val MAX_REQUEST_BODY_BYTES = 4_096
+internal const val MAX_QUEUED_PIPELINED_REQUESTS = 8
 
 internal fun NettyApplicationEngine.Configuration.configureMirrorTransport(
     readTimeoutSeconds: Int,
@@ -92,6 +96,11 @@ internal class MirrorRequestTimeoutGate(private val timeoutSeconds: Int) : Chann
         if (msg is FullHttpRequest || msg === OversizedRequestSentinel) {
             requestSeen = true
             if (responsePending) {
+                if (queued.size >= MAX_QUEUED_PIPELINED_REQUESTS) {
+                    if (msg !== OversizedRequestSentinel) ReferenceCountUtil.release(msg)
+                    closeAfterResponse = true
+                    return
+                }
                 queued.addLast(msg)
                 return
             }
@@ -99,6 +108,13 @@ internal class MirrorRequestTimeoutGate(private val timeoutSeconds: Int) : Chann
             return
         }
         ctx.fireChannelRead(msg)
+    }
+
+    override fun read(ctx: ChannelHandlerContext) {
+        // Suppress reads from upstream (including HttpObjectAggregator) while a
+        // request is in flight so pipelined/incomplete requests cannot accumulate.
+        if (responsePending) return
+        ctx.read()
     }
 
     private fun dispatchNext(ctx: ChannelHandlerContext, msg: Any) {
@@ -119,7 +135,22 @@ internal class MirrorRequestTimeoutGate(private val timeoutSeconds: Int) : Chann
             ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
             return
         }
-        ctx.fireChannelRead(msg)
+        val req = msg as FullHttpRequest
+        // Mirror routes use query params only; discard the already-validated body
+        // so Ktor never reads a CompositeByteBuf or double-releases the aggregated request.
+        val strippedHeaders = req.headers().copy()
+            .remove(HttpHeaderNames.TRANSFER_ENCODING)
+            .set(HttpHeaderNames.CONTENT_LENGTH, 0)
+        val bodyless = DefaultFullHttpRequest(
+            req.protocolVersion(),
+            req.method(),
+            req.uri(),
+            Unpooled.EMPTY_BUFFER,
+            strippedHeaders,
+            EmptyHttpHeaders.INSTANCE
+        ).apply { decoderResult = req.decoderResult() }
+        ReferenceCountUtil.release(req)
+        ctx.fireChannelRead(bodyless)
     }
 
     override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {

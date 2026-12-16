@@ -88,9 +88,11 @@ internal enum class HaDialogTarget { Credentials, Devices }
 @Composable
 internal fun HomeAssistantVolumeSection(
     haVolume: HomeAssistantVolumeController,
+    configTick: Int = 0,
     onOpenDialog: (HaDialogTarget, FocusRequester) -> Unit
 ) {
     val state by haVolume.state.collectAsState()
+    val serverUrl = remember(configTick, state.configured) { Prefs.effectiveHaServerUrl() }
     var enabled by remember { mutableStateOf(Prefs.haVolumeEnabled) }
     var stepPercent by remember { mutableStateOf(Prefs.haVolumeStepPercent) }
     var bridgeJellyfin by remember { mutableStateOf(Prefs.haBridgeJellyfinVolume) }
@@ -125,7 +127,7 @@ internal fun HomeAssistantVolumeSection(
 
         HaActionRow(
             title = "Server & token",
-            subtitle = Prefs.effectiveHaServerUrl().ifBlank { "Not configured" },
+            subtitle = serverUrl.ifBlank { "Not configured" },
             modifier = Modifier.focusRequester(serverRowFocus),
             onClick = { onOpenDialog(HaDialogTarget.Credentials, serverRowFocus) }
         ) {

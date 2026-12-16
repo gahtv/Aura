@@ -232,6 +232,30 @@ class HomeAssistantVolumeController(
                         recordError("volume step failed: ${error.message ?: error.javaClass.simpleName}")
                     }
             }
+        } else if (snapshot.supportsSet) {
+            val cfg = config
+            val gen = synchronized(lock) { generation }
+            _state.update { it.copy(lastStepDirection = direction) }
+            log("step dir=$direction refreshing unknown volume_level for entity=${cfg.entityId}")
+            scope.launch {
+                client.getEntityState(cfg.serverUrl, cfg.accessToken, cfg.entityId)
+                    .onSuccess { fresh ->
+                        if (!isCurrent(gen)) return@onSuccess
+                        applyInfo(fresh)
+                        val base = fresh.volumeLevel
+                        if (base != null) {
+                            val next = (base + direction * stepFraction).coerceIn(0f, 1f)
+                            _state.update { it.copy(level = next, lastStepDirection = direction) }
+                            scheduleVolumeSet(next)
+                        } else {
+                            log("step ignored: entity ${cfg.entityId} reports no volume_level")
+                        }
+                    }
+                    .onFailure { error ->
+                        if (!isCurrent(gen)) return@onFailure
+                        recordError("volume refresh failed: ${error.message ?: error.javaClass.simpleName}")
+                    }
+            }
         } else {
             log("step ignored: entity ${config.entityId} supports no volume control")
         }

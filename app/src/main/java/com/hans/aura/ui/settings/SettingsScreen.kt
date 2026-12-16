@@ -93,10 +93,12 @@ fun SettingsScreen(
     // subtree and renders as an invisible sliver). The row that opened one
     // hands its FocusRequester over so focus is restored on dismiss.
     var haDialog by remember { mutableStateOf<Pair<HaDialogTarget, FocusRequester>?>(null) }
+    var haConfigTick by remember { mutableStateOf(0) }
     val screenScope = rememberCoroutineScope()
     val closeHaDialog: () -> Unit = {
         val opener = haDialog?.second
         haDialog = null
+        haConfigTick++
         opener?.let { screenScope.launch { it.requestFocusOnFrame() } }
     }
 
@@ -324,6 +326,7 @@ fun SettingsScreen(
             item {
                 HomeAssistantVolumeSection(
                     haVolume = app.container.haVolumeController,
+                    configTick = haConfigTick,
                     onOpenDialog = { target, origin -> haDialog = target to origin }
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))

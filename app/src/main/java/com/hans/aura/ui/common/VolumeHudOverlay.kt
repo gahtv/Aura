@@ -116,7 +116,7 @@ private fun VolumeHudPill(state: HaVolumeState) {
     }
     Row(
         Modifier
-            .background(AuraColors.PillBackgroundRaised, AuraShapes.pill)
+            .background(SurfaceHigh.copy(alpha = 0.96f), AuraShapes.pill)
             .border(AuraSizes.hairline, Border, AuraShapes.pill)
             .padding(start = AuraSpacing.md, end = AuraSpacing.lg, top = AuraSpacing.sm, bottom = AuraSpacing.sm),
         verticalAlignment = Alignment.CenterVertically

@@ -1,7 +1,10 @@
 package com.hans.aura.data
 
 import androidx.core.text.HtmlCompat
+import com.hans.aura.model.MediaItem
+import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Track as MediaTrack
+import kotlinx.coroutines.flow.Flow
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
@@ -220,6 +223,33 @@ class JellyfinSource(
 
     override fun storePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean) =
         media.rawStorePage(key, items, total, requiresRefresh)
+
+    override suspend fun libraryPage(
+        key: String,
+        kind: String,
+        sortBy: String,
+        desc: Boolean,
+        likedOnly: Boolean,
+        atmos: Boolean,
+        letter: String?,
+        startIndex: Int,
+        limit: Int,
+        replace: Boolean,
+        valid: () -> Boolean
+    ): MediaPage<MediaItem> = media.libraryPage(
+        key, kind, sortBy, desc, likedOnly, atmos, letter, startIndex, limit, replace, valid
+    )
+
+    override suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? =
+        media.cachedLibraryPage(key, sortBy)
+
+    override fun libraryRevision(): Long = media.libraryRevisions.value
+
+    override fun libraryRevisions(): Flow<Long> = media.libraryRevisions
+
+    override fun playlistRevision(userId: String): Long = media.playlistRevisions.value[userId] ?: 0L
+
+    override fun playlistRevisions(): Flow<Map<String, Long>> = media.playlistRevisions
 
     override suspend fun item(itemId: String): JellyfinItem? = media.rawItem(itemId)?.also { item ->
         bios[itemId] = item.overview?.let {

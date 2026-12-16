@@ -11,6 +11,8 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -813,5 +815,129 @@ class SourceQueriesTest {
         assertThrows(HttpException::class.java) { runBlocking { SourceQueries.artists() } }
         assertEquals(2, requests.size)
         assertTrue(requests.all { it.encodedPath == "/Artists/AlbumArtists" })
+    }
+
+    @Test
+    fun `paged library seam exposes domain pages and cache state`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.container.session.libraryCache.clear()
+        app.container.session.pagedLibrary.clear()
+        val key = "lib_albums:u:SortName:false"
+        val album = JellyfinItem(id = "a1", name = "Album", type = "MusicAlbum")
+        respond = { url ->
+            val items = if (url.queryParameter("IncludeItemTypes") == "MusicAlbum") listOf(album) else emptyList()
+            200 to Json.encodeToString(ItemsResponse(items = items, totalRecordCount = items.size))
+        }
+
+        val page = SourceQueries.libraryPage(
+            key = key, kind = "Albums", sortBy = "SortName", desc = false,
+            likedOnly = false, atmos = false, letter = null,
+            startIndex = 0, limit = 60, replace = true
+        )
+
+        assertEquals(listOf("a1"), page.items.map { it.id })
+        assertEquals(1, page.total)
+        assertTrue(SourceQueries.hasCachedPage(key))
+        assertEquals(page, SourceQueries.cachedPage(key))
+        assertEquals(false, SourceQueries.cachedPageRequiresRefresh(key))
+        assertEquals(page, SourceQueries.cachedLibraryPage(key, "SortName"))
+
+        val cachedKey = "lib_albums:u:DateCreated:true"
+        app.container.session.libraryCache.put(cachedKey, listOf(album))
+        val restored = SourceQueries.cachedLibraryPage(cachedKey, "DateCreated")
+        assertEquals(listOf("a1"), restored?.items?.map { it.id })
+        assertEquals(Int.MAX_VALUE, restored?.total)
+        assertTrue(SourceQueries.hasCachedPage(cachedKey))
+        assertTrue(SourceQueries.cachedPageRequiresRefresh(cachedKey))
+    }
+
+    @Test
+    fun `playlist id helper forwards ids limit and cache key`() = runTest {
+        respond = { url ->
+            val items = url.queryParameter("Ids")?.split(",").orEmpty()
+                .map { JellyfinItem(id = it, name = it, type = "Playlist") }
+            200 to Json.encodeToString(ItemsResponse(items = items, totalRecordCount = items.size))
+        }
+
+        val page = SourceQueries.playlists(
+            ids = listOf("p2", "p1"), limit = 2, cacheKey = "home_pinned:u:p2,p1"
+        )
+
+        assertEquals(listOf("p2", "p1"), page.items.map { it.id })
+        val request = requests.remove()
+        assertEquals("Playlist", request.queryParameter("IncludeItemTypes"))
+        assertEquals("p2,p1", request.queryParameter("Ids"))
+        assertEquals("2", request.queryParameter("Limit"))
+        assertEquals("true", request.queryParameter("Recursive"))
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        assertTrue(app.container.session.libraryCache.peek("home_pinned:u:p2,p1") != null)
+
+        requests.clear()
+        assertTrue(SourceQueries.playlists(ids = emptyList()).items.isEmpty())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `revision seam forwards source values and changes`() = runBlocking {
+        val library = MutableStateFlow(2L)
+        val playlists = MutableStateFlow(mapOf("u" to 3L))
+        val base = MusicSources.current!!
+        MusicSources.install(object : MusicSource by base {
+            override fun libraryRevision(): Long = library.value
+            override fun libraryRevisions(): Flow<Long> = library
+            override fun playlistRevision(userId: String): Long = playlists.value[userId] ?: 0L
+            override fun playlistRevisions(): Flow<Map<String, Long>> = playlists
+        })
+
+        assertEquals(2L, SourceQueries.libraryRevision())
+        assertEquals(3L, SourceQueries.playlistRevision("u"))
+        assertEquals(0L, SourceQueries.playlistRevision("other"))
+        assertEquals(2L, withTimeout(1_000) { SourceQueries.libraryRevisions().first() })
+        assertEquals(mapOf("u" to 3L), withTimeout(1_000) { SourceQueries.playlistRevisions().first() })
+
+        library.value = 5L
+        playlists.value = mapOf("u" to 4L)
+        assertEquals(5L, withTimeout(1_000) { SourceQueries.libraryRevisions().first { it == 5L } })
+        assertEquals(4L, withTimeout(1_000) { SourceQueries.playlistRevisions().first() }["u"])
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `jellyfin revision seam follows repository playlist writes`() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val media = MediaRepository(client)
+            MusicSources.install(JellyfinSource(client, media))
+            respond = { 200 to """{"Id":"new","Name":"New playlist"}""" }
+
+            media.createPlaylist("u", "New playlist", emptyList())
+
+            assertEquals(1L, SourceQueries.playlistRevision("u"))
+            assertEquals(1L, withTimeout(1_000) { SourceQueries.playlistRevisions().first() }["u"])
+            assertEquals(0L, SourceQueries.libraryRevision())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `paged and revision seam defaults are empty without a source`() = runTest {
+        MusicSources.reset()
+
+        assertNull(SourceQueries.cachedPage("k"))
+        assertTrue(!SourceQueries.hasCachedPage("k"))
+        assertEquals(false, SourceQueries.cachedPageRequiresRefresh("k"))
+        assertNull(SourceQueries.cachedLibraryPage("k", "SortName"))
+        assertTrue(
+            SourceQueries.libraryPage(
+                "k", "Albums", "SortName", false, false, false, null, 0, 60, true
+            ).items.isEmpty()
+        )
+        assertEquals(0L, SourceQueries.libraryRevision())
+        assertEquals(0L, SourceQueries.playlistRevision("u"))
+        assertEquals(0L, SourceQueries.libraryRevisions().first())
+        assertEquals(emptyMap<String, Long>(), SourceQueries.playlistRevisions().first())
+        assertTrue(SourceQueries.playlists(ids = emptyList()).items.isEmpty())
+        assertTrue(requests.isEmpty())
     }
 }

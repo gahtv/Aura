@@ -9,7 +9,6 @@ import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.HomePins
 import com.hans.aura.data.HomeSection
-import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.MusicSources
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -282,10 +281,7 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
                 // A lookup by id: a playlist deleted on the server is just not in the answer.
                 val items = shelf("pinned") {
                     SourceQueries.playlists(
-                        LibraryFilter.ItemsQuery(
-                            includeItemTypes = "Playlist", ids = pins.joinToString(","),
-                            recursive = true, limit = pins.size
-                        ), cacheKey = pinnedCacheKey(uid, pins)
+                        ids = pins, limit = pins.size, cacheKey = pinnedCacheKey(uid, pins)
                     ).items
                 }
                 if (items != null) _state.update {

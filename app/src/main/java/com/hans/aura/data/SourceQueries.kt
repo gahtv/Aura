@@ -8,10 +8,12 @@ import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
- * Browse facade used by screens and ViewModels. The installed [MusicSource]
- * continues to work in wire DTOs; every public answer here is a domain model.
+ * Browse facade used by screens and ViewModels: every public answer here is
+ * an immutable domain model, whatever wire shape the installed [MusicSource] uses.
  */
 object SourceQueries {
 
@@ -32,6 +34,39 @@ object SourceQueries {
     suspend fun cachedAlbums(prefix: String): List<Album>? = source()?.cached(prefix)?.toAlbums()
     suspend fun cachedArtists(prefix: String): List<Artist>? = source()?.cached(prefix)?.toArtists()
     suspend fun cachedPlaylists(prefix: String): List<Playlist>? = source()?.cached(prefix)?.toPlaylists()
+
+    fun cachedPage(key: String): MediaPage<MediaItem>? =
+        source()?.cachedPage(key)?.let { MediaPage(it.items.toDomainItems(), it.total) }
+
+    fun hasCachedPage(key: String): Boolean = source()?.cachedPage(key) != null
+
+    fun cachedPageRequiresRefresh(key: String): Boolean =
+        source()?.cachedPage(key)?.requiresRefresh == true
+
+    suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? =
+        source()?.cachedLibraryPage(key, sortBy)
+
+    fun libraryRevision(): Long = source()?.libraryRevision() ?: 0L
+    fun playlistRevision(userId: String): Long = source()?.playlistRevision(userId) ?: 0L
+    fun libraryRevisions(): Flow<Long> = source()?.libraryRevisions() ?: flowOf(0L)
+    fun playlistRevisions(): Flow<Map<String, Long>> =
+        source()?.playlistRevisions() ?: flowOf(emptyMap())
+
+    suspend fun libraryPage(
+        key: String,
+        kind: String,
+        sortBy: String,
+        desc: Boolean,
+        likedOnly: Boolean,
+        atmos: Boolean,
+        letter: String?,
+        startIndex: Int,
+        limit: Int,
+        replace: Boolean,
+        valid: () -> Boolean = { true }
+    ): MediaPage<MediaItem> = source()?.libraryPage(
+        key, kind, sortBy, desc, likedOnly, atmos, letter, startIndex, limit, replace, valid
+    ) ?: MediaPage(emptyList(), 0)
 
     suspend fun recentlyPlayed(limit: Int = 20, cacheKey: String? = null): List<MediaItem> {
         val raw = source()?.recentlyPlayed(limit).orEmpty()
@@ -179,6 +214,17 @@ object SourceQueries {
             sortBy = sortBy, limit = limit
         ), cacheKey
     )
+
+    /** Playlist lookup by ids (pinned Home rows), keeping the source's answer order. */
+    suspend fun playlists(ids: List<String>, limit: Int = ids.size, cacheKey: String? = null): MediaPage<Playlist> {
+        if (ids.isEmpty()) return MediaPage(emptyList(), 0)
+        return playlists(
+            LibraryFilter.ItemsQuery(
+                includeItemTypes = "Playlist", ids = ids.joinToString(","),
+                recursive = true, limit = limit
+            ), cacheKey
+        )
+    }
 
     suspend fun genreAlbums(genreName: String, limit: Int = 200, cacheKey: String? = null): MediaPage<Album> = albums(
         LibraryFilter.ItemsQuery(

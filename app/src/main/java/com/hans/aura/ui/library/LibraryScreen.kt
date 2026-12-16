@@ -55,6 +55,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Track
@@ -94,11 +95,11 @@ internal fun LibraryScreen(
     initialFocus: Boolean = false,
     viewModel: LibraryViewModel = viewModel(
         // The tabs share a ViewModel store within the signed-in session.
-        key = "library:${if (likedOnly) "Liked" else kind}:${com.hans.aura.data.SourceQueries.session()?.userId ?: "anon"}",
+        key = "library:${if (likedOnly) "Liked" else kind}:${SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { LibraryViewModel(app, kind, likedOnly) } }
     )
 ) {
-    val session = com.hans.aura.data.SourceQueries.session() ?: return
+    val session = SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val items = state.items
     val hasMoreItems = items.size < state.total
@@ -108,7 +109,7 @@ internal fun LibraryScreen(
 
     LaunchedEffect(refreshKey) { viewModel.onRefreshKey(refreshKey) }
     LaunchedEffect(viewModel) { viewModel.refreshIfEvicted() }
-    val libraryRevision by app.container.media.libraryRevisions.collectAsState()
+    val libraryRevision by SourceQueries.libraryRevisions().collectAsState(initial = SourceQueries.libraryRevision())
     LaunchedEffect(libraryRevision, state.initialized, state.loading) { viewModel.onLibraryRevision(libraryRevision) }
 
     fun trackMenu(track: Track, onRemove: (() -> Unit)? = null) =

@@ -69,7 +69,7 @@ class HomeLayoutFocusTest {
     fun setUp() {
         AtmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         HomeLayouts.reset()
         app.jellyfin.auth.installSession(session)
         val base = requireNotNull(MusicSources.current)
@@ -104,7 +104,7 @@ class HomeLayoutFocusTest {
         HomePins.ids(session).forEach { HomePins.toggle(session, it) }
         HomeLayouts.reset()
         MusicSources.reset()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         app.jellyfin.auth.clear()
     }
 

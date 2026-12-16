@@ -21,10 +21,11 @@ import java.util.concurrent.ConcurrentHashMap
 class JellyfinSource(
     private val client: JellyfinClient,
     private val media: MediaRepository,
+    private val lrclib: Lrclib = media.sessionScope.lrclib,
     private val fetchLyrics: (suspend (String) -> List<LyricLine>?)? = null,
-    private val lookupLyrics: suspend (JellyfinItem) -> List<LyricLine> = { Lrclib.lookup(it) },
-    private val cachedWebLyrics: (String) -> List<LyricLine>? = { Lrclib.cached(it)?.lines },
-    private val searchWebLyrics: suspend (MediaTrack) -> List<Lrclib.Candidate> = { Lrclib.search(it) }
+    private val lookupLyrics: suspend (JellyfinItem) -> List<LyricLine> = { lrclib.lookup(it) },
+    private val cachedWebLyrics: (String) -> List<LyricLine>? = { lrclib.cached(it)?.lines },
+    private val searchWebLyrics: suspend (MediaTrack) -> List<Lrclib.Candidate> = { lrclib.search(it) }
 ) : MusicSource {
 
     override val id: String = "jellyfin"

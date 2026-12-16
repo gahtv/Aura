@@ -51,8 +51,9 @@ internal class LibraryIndexSync(
         private set
     /** Ids this run deleted, also when it failed later on. */
     val removed = HashSet<String>()
+    private val favorites = index.sessionScope.favorites
     private var serverStartMs: Long? = null
-    private val favoritesAtStart = Favorites.mark()
+    private val favoritesAtStart = favorites.mark()
     /** Edits may sit in rows a listing skipped; the next refresh asks for the same period again. */
     private var missedEdits = false
     /** Left out by a complete listing although the server answers for the id. */
@@ -221,7 +222,7 @@ internal class LibraryIndexSync(
         // Read again on every refresh, so a list that moved can wait for the next one.
         if (!complete) return
         val unliked = dao.favorites(scopeId, ITEM_KINDS)
-            .filter { it.id !in liked && !Favorites.settle(it.id, false, favoritesAtStart) }
+            .filter { it.id !in liked && !favorites.settle(it.id, false, favoritesAtStart) }
         unliked.forEach { dao.setFavorite(scopeId, it.id, false) }
         changes += unliked.size
     }
@@ -301,8 +302,8 @@ internal class LibraryIndexSync(
     /** What the user did in Aura after the page was requested is newer than the page. */
     private fun mergeUserData(old: IndexItem?, new: IndexItem): IndexItem {
         // Album artists come without user data worth trusting.
-        val favorite = if (new.kind == IndexKind.ALBUM_ARTIST) Favorites.overrideFor(new.id) ?: new.favorite
-            else Favorites.settle(new.id, new.favorite, favoritesAtStart)
+        val favorite = if (new.kind == IndexKind.ALBUM_ARTIST) favorites.overrideFor(new.id) ?: new.favorite
+            else favorites.settle(new.id, new.favorite, favoritesAtStart)
         val playedSince = old?.lastPlayedMs?.let { it >= startedAtMs } == true
         return if (old != null && playedSince) {
             new.copy(favorite = favorite, playCount = maxOf(old.playCount, new.playCount), lastPlayedMs = old.lastPlayedMs)
@@ -318,7 +319,7 @@ internal class LibraryIndexSync(
                 val data = incoming.getValue(old.id).userData ?: return@mapNotNull null
                 val playedSince = old.lastPlayedMs?.let { it >= startedAtMs } == true
                 old.copy(
-                    favorite = Favorites.settle(old.id, data.isFavorite == true, favoritesAtStart),
+                    favorite = favorites.settle(old.id, data.isFavorite == true, favoritesAtStart),
                     playCount = if (playedSince) maxOf(old.playCount, data.playCount ?: 0) else data.playCount ?: 0,
                     lastPlayedMs = if (playedSince) old.lastPlayedMs else parseServerDateMs(data.lastPlayedDate),
                     positionTicks = data.playbackPositionTicks

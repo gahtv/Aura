@@ -13,10 +13,11 @@ import android.util.Log
  * cached for the 24h TTL, and then paged in memory. That keeps paging and the
  * BACK-restore behaviour identical to every other tab.
  */
-object AtmosBrowse {
-
-    private const val TAG = "AURA_ATMOS"
-    private const val CHUNK = 100
+class AtmosBrowse(
+    private val libraryCache: LibraryCache,
+    private val atmosCatalog: AtmosCatalog,
+    private val favorites: Favorites
+) {
 
     private fun cacheKey(type: String, userId: String, sortBy: String, desc: Boolean, favoritesOnly: Boolean) =
         "atmos_${type.lowercase()}:$userId:$sortBy:$desc:${if (favoritesOnly) "fav" else "all"}" +
@@ -45,7 +46,7 @@ object AtmosBrowse {
         favoritesOnly: Boolean
     ): List<JellyfinItem> {
         val key = cacheKey(type, userId, sortBy, desc, favoritesOnly)
-        LibraryCache.get(key)?.let { if (it.isNotEmpty()) return it }
+        libraryCache.get(key)?.let { if (it.isNotEmpty()) return it }
         val fetched = mutableListOf<JellyfinItem>()
         for (chunk in ids.toList().chunked(CHUNK)) {
             runCatching {
@@ -59,9 +60,9 @@ object AtmosBrowse {
             }.onSuccess { fetched += it.items }
                 .onFailure { Log.w(TAG, "hydrate type=$type chunk=${chunk.size} failed: ${it.message}") }
         }
-        val base = if (favoritesOnly) fetched.filter { Favorites.isFavoriteRaw(it) } else fetched
+        val base = if (favoritesOnly) fetched.filter { favorites.isFavoriteRaw(it) } else fetched
         val result = sortItems(base.distinctBy { it.id }, sortBy, desc)
-        LibraryCache.put(key, result)
+        libraryCache.put(key, result)
         Log.d(TAG, "hydrate type=$type ids=${ids.size} fetched=${result.size} sort=$sortBy desc=$desc fav=$favoritesOnly")
         return result
     }
@@ -75,7 +76,7 @@ object AtmosBrowse {
         startIndex: Int = 0,
         limit: Int = 60
     ): ItemsResponse {
-        val all = full(api, userId, AtmosCatalog.catalog(api, userId).albumIds, "MusicAlbum", sortBy, desc, favoritesOnly)
+        val all = full(api, userId, atmosCatalog.catalog(api, userId).albumIds, "MusicAlbum", sortBy, desc, favoritesOnly)
         return ItemsResponse(
             items = all.drop(startIndex).take(limit),
             totalRecordCount = all.size,
@@ -92,7 +93,7 @@ object AtmosBrowse {
         startIndex: Int = 0,
         limit: Int = 60
     ): ItemsResponse {
-        val all = full(api, userId, AtmosCatalog.catalog(api, userId).trackIds, "Audio", sortBy, desc, favoritesOnly)
+        val all = full(api, userId, atmosCatalog.catalog(api, userId).trackIds, "Audio", sortBy, desc, favoritesOnly)
         return ItemsResponse(
             items = all.drop(startIndex).take(limit),
             totalRecordCount = all.size,
@@ -100,5 +101,10 @@ object AtmosBrowse {
         )
     }
 
-    fun clear() = LibraryCache.evictWhere { it.startsWith("atmos_") }
+    fun clear() = libraryCache.evictWhere { it.startsWith("atmos_") }
+
+    private companion object {
+        const val TAG = "AURA_ATMOS"
+        const val CHUNK = 100
+    }
 }

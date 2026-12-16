@@ -150,7 +150,12 @@ class PlaybackService : MediaSessionService() {
         // without them gets neither, so nothing 404s on every tick and no
         // socket reconnect loop is ever started.
         if (MusicSources.current?.reportsPlayState == true) {
-            reporter = PlaybackReporter(app.jellyfin, player, onPlayReported = app.container.libraryIndex::recordPlay) {
+            reporter = PlaybackReporter(
+                app.jellyfin,
+                player,
+                onPlayReported = app.container.libraryIndex::recordPlay,
+                libraryCache = app.container.session.libraryCache
+            ) {
                 audioOutput.released
             }
                 .also { it.start() }
@@ -330,6 +335,7 @@ internal class PlaybackReporter(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
     ),
     private val onPlayReported: suspend (itemId: String) -> Unit = {},
+    private val libraryCache: com.hans.aura.data.LibraryCache? = null,
     private val isOutputReleased: () -> Boolean = { false }
 ) {
     private var playSessionId: String = java.util.UUID.randomUUID().toString()
@@ -386,7 +392,7 @@ internal class PlaybackReporter(
                                             positionTicks = oldTicks,
                                             mediaSourceId = oldId
                                         )
-                                    ).invalidateHistoryOnSuccess(oldId)
+                                    ).invalidateHistoryOnSuccess(oldId, libraryCache)
                                 }.onFailure {
                                     AuraLog.w(AuraTag.REPORT, "stop failed: ${it.message}")
                                 }
@@ -410,7 +416,7 @@ internal class PlaybackReporter(
                         )
                         scope.launch {
                             runCatching {
-                                val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id)
+                                val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id, libraryCache)
                                 if (response.isSuccessful && jellyfin.auth.session?.userId == session?.userId) {
                                     onPlayReported(id)
                                 }
@@ -472,7 +478,7 @@ internal class PlaybackReporter(
                                         positionTicks = ticks,
                                         mediaSourceId = oldId
                                     )
-                                ).invalidateHistoryOnSuccess(oldId)
+                                ).invalidateHistoryOnSuccess(oldId, libraryCache)
                             }.onFailure {
                                 AuraLog.w(AuraTag.REPORT, "stop failed: ${it.message}")
                             }

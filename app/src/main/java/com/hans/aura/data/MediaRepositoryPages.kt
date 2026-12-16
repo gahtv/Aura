@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 // ---- Page stores -------------------------------------------------------
 
 /** Paged list store: accumulated page for a screen key, or null. */
-internal fun MediaRepository.rawCachedPage(key: String): PagedLibrary.Page? = PagedLibrary.get(key)
+internal fun MediaRepository.rawCachedPage(key: String): PagedLibrary.Page? = pagedLibrary.get(key)
 
 internal fun MediaRepository.rawStorePage(
     key: String,
@@ -20,7 +20,7 @@ internal fun MediaRepository.rawStorePage(
     total: Int,
     requiresRefresh: Boolean = false
 ) {
-    PagedLibrary.put(key, items, total, requiresRefresh)
+    pagedLibrary.put(key, items, total, requiresRefresh)
 }
 
 internal fun MediaRepository.cachedPageImpl(key: String): MediaPage<MediaItem>? = rawCachedPage(key)?.let {
@@ -64,7 +64,7 @@ internal suspend fun MediaRepository.libraryPageImpl(
     // A like stored during the read, or the index being switched off, evicted this list
     // before it was put there.
     fun dropIfOutdated() {
-        if (indexed && (favoriteWrites != index?.favoriteWrites || index?.isOn() == false)) PagedLibrary.evictWhere { it.startsWith(key) }
+        if (indexed && (favoriteWrites != index?.favoriteWrites || index?.isOn() == false)) pagedLibrary.evictWhere { it.startsWith(key) }
     }
     suspend fun fetchPage(offset: Int): ItemsResponse = index
         ?.libraryPage(kind, sortBy, desc, likedOnly, atmos, letter, offset, limit)
@@ -114,7 +114,7 @@ internal suspend fun MediaRepository.libraryPageImpl(
         } while (remaining > 0 && added.none { it.toDomainItem() != null })
         val items = merged.toDomainItems()
         val total = items.size + remaining
-        PagedLibrary.put(key, merged, total, nextStartIndex = nextStartIndex)
+        pagedLibrary.put(key, merged, total, nextStartIndex = nextStartIndex)
         dropIfOutdated()
         if (!indexed) rawCache(key, merged.take(60))
         return@withContext MediaPage(items = items, total = total)
@@ -144,7 +144,7 @@ internal suspend fun MediaRepository.rawBrowseLiked(
     limit: Int
 ): ItemsResponse {
     val uid = userId() ?: return ItemsResponse()
-    return Favorites.browseLiked(api(), uid, sortBy, sortOrder, startIndex, limit)
+    return favorites.browseLiked(api(), uid, sortBy, sortOrder, startIndex, limit)
 }
 
 internal suspend fun MediaRepository.rawLetterPage(
@@ -225,11 +225,11 @@ suspend fun MediaRepository.browseLiked(
 suspend fun MediaRepository.atmosAlbumIds(): Set<String> = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosAlbumIds() }
     val uid = userId() ?: return@withContext emptySet()
-    AtmosCatalog.albumIds(api(), uid)
+    atmosCatalog.albumIds(api(), uid)
 }
 
 suspend fun MediaRepository.atmosCatalog(): AtmosCatalog.Catalog = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosCatalog() }
     val uid = userId() ?: return@withContext AtmosCatalog.Catalog()
-    runCatching { AtmosCatalog.catalog(api(), uid) }.getOrDefault(AtmosCatalog.Catalog())
+    runCatching { atmosCatalog.catalog(api(), uid) }.getOrDefault(AtmosCatalog.Catalog())
 }

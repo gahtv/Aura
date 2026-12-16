@@ -51,9 +51,10 @@ class HomeDuplicateFocusTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.installSession(Session("http://example.test", "duplicate-user", "Test", "token", "device"))
         val album = JellyfinItem(id = "duplicate", name = "Duplicate album", type = "MusicAlbum")
-        LibraryCache.clear()
-        for (key in listOf("home_new", "home_atmos")) LibraryCache.put("$key:duplicate-user", listOf(album))
-        for (key in listOf("home_artists", "home_playlists")) LibraryCache.put("$key:duplicate-user", emptyList())
+        val libraryCache = app.container.session.libraryCache
+        libraryCache.clear()
+        for (key in listOf("home_new", "home_atmos")) libraryCache.put("$key:duplicate-user", listOf(album))
+        for (key in listOf("home_artists", "home_playlists")) libraryCache.put("$key:duplicate-user", emptyList())
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val hasPlayHistory = false
@@ -91,7 +92,7 @@ class HomeDuplicateFocusTest {
         } finally {
             player.disconnect()
             MusicSources.reset()
-            LibraryCache.clear()
+            libraryCache.clear()
         }
     }
 

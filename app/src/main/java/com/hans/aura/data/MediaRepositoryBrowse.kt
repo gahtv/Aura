@@ -46,11 +46,11 @@ internal suspend fun MediaRepository.rawRecentArtists(limit: Int = 20): List<Jel
  * [LibraryCache] / [PagedLibrary] append the library-selection suffix
  * themselves, so callers pass the plain, stable key ("home_recent:…").
  */
-internal suspend fun MediaRepository.rawCached(prefix: String): List<JellyfinItem>? = LibraryCache.get(prefix)
+internal suspend fun MediaRepository.rawCached(prefix: String): List<JellyfinItem>? = libraryCache.get(prefix)
 
 /** Stores a browse result under [prefix] (TTL + selection scoped). */
 internal fun MediaRepository.rawCache(prefix: String, items: List<JellyfinItem>) {
-    if (items !is IndexAnswer) LibraryCache.put(prefix, items)
+    if (items !is IndexAnswer) libraryCache.put(prefix, items)
 }
 
 /**
@@ -222,7 +222,7 @@ internal suspend fun MediaRepository.rawSearchFresh(
 internal suspend fun MediaRepository.rawGenres(): List<JellyfinItem> = withContext(Dispatchers.IO) {
     val uid = userId() ?: return@withContext emptyList()
     index()?.genres()?.let { return@withContext it }
-    LibraryCache.get("genres:$uid")?.let { return@withContext it }
+    libraryCache.get("genres:$uid")?.let { return@withContext it }
 
     val genreArt = LinkedHashMap<String, Pair<String?, String?>>()
     var start = 0
@@ -266,7 +266,7 @@ internal suspend fun MediaRepository.rawGenres(): List<JellyfinItem> = withConte
             albumPrimaryImageTag = art.second
         )
     }
-    LibraryCache.put("genres:$uid", items)
+    libraryCache.put("genres:$uid", items)
     AuraLog.i(AuraTag.GENRES, "scanned=$start distinct=${items.size} pages=$pages")
     items
 }
@@ -282,7 +282,7 @@ internal suspend fun MediaRepository.rawAtmosAlbums(
 ): ItemsResponse = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosAlbums(sortBy, desc, favoritesOnly, startIndex, limit) }
     val uid = userId() ?: return@withContext ItemsResponse()
-    AtmosBrowse.albums(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
+    atmosBrowse.albums(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
 }
 
 internal suspend fun MediaRepository.rawAtmosTracks(
@@ -294,7 +294,7 @@ internal suspend fun MediaRepository.rawAtmosTracks(
 ): ItemsResponse = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosTracks(sortBy, desc, favoritesOnly, startIndex, limit) }
     val uid = userId() ?: return@withContext ItemsResponse()
-    AtmosBrowse.tracks(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
+    atmosBrowse.tracks(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
 }
 
 // ---- Artist wrappers ---------------------------------------------------

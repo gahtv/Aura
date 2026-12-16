@@ -237,7 +237,7 @@ object ContextMenus {
         scope: CoroutineScope,
         item: com.hans.aura.model.MediaItem
     ): ContextAction {
-        val liked = com.hans.aura.data.Favorites.isFavorite(item)
+        val liked = app.container.session.favorites.isFavorite(item)
         return ContextAction(
             if (liked) "Remove from favorites" else "Add to favorites",
             if (liked) R.drawable.ic_favorite_fill1 else R.drawable.ic_favorite

@@ -77,7 +77,8 @@ class SourceQueriesTest {
             serverUrl = "http://127.0.0.1:${server.localPort}", userId = "u",
             userName = "test", accessToken = "token", deviceId = "device"
         ))
-        MusicSources.install(JellyfinSource(client, MediaRepository(client)))
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        MusicSources.install(JellyfinSource(client, MediaRepository(client, sessionScope = app.container.session)))
     }
 
     @After
@@ -102,7 +103,7 @@ class SourceQueriesTest {
     fun `failed playlist removal is surfaced without refreshing the list`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.save(client.auth.session!!)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             val vm = com.hans.aura.ui.collection.CollectionViewModel(app, com.hans.aura.model.Playlist(id = "playlist", name = "playlist"))
@@ -120,7 +121,7 @@ class SourceQueriesTest {
             assertEquals(2, requests.size)
         } finally {
             Dispatchers.resetMain()
-            LibraryCache.clear()
+            app.container.session.libraryCache.clear()
             app.jellyfin.auth.clear()
         }
     }
@@ -228,17 +229,18 @@ class SourceQueriesTest {
     @Test
     fun `home retry refetches failed shelves but retains successful empty shelves`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val sessionScope = app.container.session
         app.jellyfin.auth.save(client.auth.session!!)
-        LibraryCache.clear()
-        AtmosCatalog.clear()
+        sessionScope.libraryCache.clear()
+        sessionScope.atmosCatalog.clear()
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             status = 500
             val viewModel = HomeViewModel(app)
             withTimeout(10_000) { viewModel.viewModelScope.coroutineContext[Job]!!.children.toList().joinAll() }
             val failedRequests = requests.size
-            assertEquals(0, LibraryCache.size)
-            assertEquals(0, AtmosCatalog.size)
+            assertEquals(0, sessionScope.libraryCache.size)
+            assertEquals(0, sessionScope.atmosCatalog.size)
             assertNull(viewModel.state.value.recentlyPlayed)
             assertNull(viewModel.state.value.recentArtists)
             assertNull(viewModel.state.value.recentAlbums)
@@ -276,8 +278,8 @@ class SourceQueriesTest {
             viewModel.retry()
             assertEquals(recoveredRequests, requests.size)
 
-            LibraryCache.clear()
-            AtmosCatalog.clear()
+            sessionScope.libraryCache.clear()
+            sessionScope.atmosCatalog.clear()
             respond = { url ->
                 val albums = url.queryParameter("IncludeItemTypes") == "MusicAlbum"
                 (if (albums) 500 else 200) to
@@ -291,7 +293,7 @@ class SourceQueriesTest {
             assertEquals(false, partial.state.value.loading)
             assertTrue(partial.state.value.error != null)
             assertEquals(false, partial.state.value.allShelvesEmpty)
-            assertEquals(5, LibraryCache.size)
+            assertEquals(5, sessionScope.libraryCache.size)
             requests.clear()
             respond = null
             body = """{"Items":[],"TotalRecordCount":0}"""
@@ -305,8 +307,8 @@ class SourceQueriesTest {
             assertTrue(requests.isEmpty())
         } finally {
             Dispatchers.resetMain()
-            LibraryCache.clear()
-            AtmosCatalog.clear()
+            sessionScope.libraryCache.clear()
+            sessionScope.atmosCatalog.clear()
             app.jellyfin.auth.clear()
         }
     }
@@ -441,8 +443,8 @@ class SourceQueriesTest {
     private fun loadHome(cachedRecent: List<JellyfinItem>? = null): HomeUiState = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.save(client.auth.session!!)
-        LibraryCache.clear()
-        cachedRecent?.let { LibraryCache.put("home_recent:u", it) }
+        app.container.session.libraryCache.clear()
+        cachedRecent?.let { app.container.session.libraryCache.put("home_recent:u", it) }
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             val viewModel = HomeViewModel(app)
@@ -450,7 +452,7 @@ class SourceQueriesTest {
             viewModel.state.value
         } finally {
             Dispatchers.resetMain()
-            LibraryCache.clear()
+            app.container.session.libraryCache.clear()
             app.jellyfin.auth.clear()
         }
     }
@@ -752,7 +754,7 @@ class SourceQueriesTest {
 
     @Test
     fun `genre scan moved behind source keeps its pages artwork and cache`() = runTest {
-        LibraryCache.clear()
+        ApplicationProvider.getApplicationContext<AuraApp>().container.session.libraryCache.clear()
         val first = JellyfinItem(
             id = "track-rock", type = "Audio", genres = listOf("Rock"),
             albumId = "album-rock", albumPrimaryImageTag = "rock-tag"

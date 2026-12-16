@@ -41,9 +41,9 @@ class LibraryOfflinePagingTest {
         app.jellyfin.auth.installSession(Session(serverUrl, "offline-user", "Test", "token", "device"))
         val album = JellyfinItem(id = "cached", name = "Cached album", type = "MusicAlbum")
         AtmosFilter.setEnabled(false)
-        LibraryCache.clear()
-        PagedLibrary.clear()
-        LibraryCache.put("lib_albums:offline-user:SortName:false", listOf(album))
+        app.container.session.libraryCache.clear()
+        app.container.session.pagedLibrary.clear()
+        app.container.session.libraryCache.put("lib_albums:offline-user:SortName:false", listOf(album))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
         try {
@@ -63,8 +63,8 @@ class LibraryOfflinePagingTest {
         } finally {
             player.disconnect()
             app.jellyfin.auth.clear()
-            LibraryCache.clear()
-            PagedLibrary.clear()
+            app.container.session.libraryCache.clear()
+            app.container.session.pagedLibrary.clear()
         }
     }
 }

@@ -54,14 +54,14 @@ class PlaylistMoveTest {
         client = JellyfinClient(ApplicationProvider.getApplicationContext<Context>())
         client.auth.save(Session(server.url("/").toString(), "user", "test", "token", "device"))
         repository = MediaRepository(client, { client.auth.session })
-        LibraryCache.clear()
+        repository.libraryCache.clear()
     }
 
     @After
     fun tearDown() {
         releaseRemoval.countDown()
         client.auth.clear()
-        LibraryCache.clear()
+        repository.libraryCache.clear()
         server.shutdown()
     }
 
@@ -98,7 +98,7 @@ class PlaylistMoveTest {
 
     @Test
     fun `a missing visible row is rejected without a write`() = runBlocking {
-        LibraryCache.put("col:p", listOf(JellyfinItem(id = "a", type = "Audio")))
+        repository.libraryCache.put("col:p", listOf(JellyfinItem(id = "a", type = "Audio")))
         server.enqueue(MockResponse().setBody(itemsBody(listOf(
             Entry("v", "Video"),
             Entry("a", "Audio")
@@ -111,12 +111,12 @@ class PlaylistMoveTest {
         assertTrue("expected a missing-row failure, got $error", error is IllegalStateException)
         assertEquals("Playlist row no longer exists", error?.message)
         assertEquals("no write may be sent", 1, server.requestCount)
-        assertNotNull("no write happened, so the cache is still valid", LibraryCache.peek("col:p"))
+        assertNotNull("no write happened, so the cache is still valid", repository.libraryCache.peek("col:p"))
     }
 
     @Test
     fun `a rejected move surfaces the status and evicts the list`() = runBlocking {
-        LibraryCache.put("col:p", listOf(JellyfinItem(id = "a", type = "Audio")))
+        repository.libraryCache.put("col:p", listOf(JellyfinItem(id = "a", type = "Audio")))
         server.enqueue(MockResponse().setBody(itemsBody(listOf(Entry("a", "Audio")))))
         server.enqueue(MockResponse().setResponseCode(403))
 
@@ -128,7 +128,7 @@ class PlaylistMoveTest {
         assertEquals(403, (error as HttpException).code())
         assertEquals("/Playlists/p/Items?userId=user", server.takeRequest().path)
         assertEquals("/Playlists/p/Items/a/Move/0", server.takeRequest().path)
-        assertNull("a rejected move must not leave the old order cached", LibraryCache.peek("col:p"))
+        assertNull("a rejected move must not leave the old order cached", repository.libraryCache.peek("col:p"))
     }
 
     @Test

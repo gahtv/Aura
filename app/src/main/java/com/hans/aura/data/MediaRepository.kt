@@ -1,5 +1,6 @@
 package com.hans.aura.data
 
+import com.hans.aura.di.SessionScope
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.MediaItem
@@ -45,8 +46,14 @@ class MediaRepository(
      */
     private val playlistWrites: PlaylistWrites = PlaylistWrites(),
     /** Local copy of the library; null or not ready means every query goes to the server. */
-    private val index: LibraryIndex? = null
+    private val index: LibraryIndex? = null,
+    internal val sessionScope: SessionScope = index?.sessionScope ?: SessionScope()
 ) {
+    internal val libraryCache: LibraryCache get() = sessionScope.libraryCache
+    internal val pagedLibrary: PagedLibrary get() = sessionScope.pagedLibrary
+    internal val atmosCatalog: AtmosCatalog get() = sessionScope.atmosCatalog
+    internal val favorites: Favorites get() = sessionScope.favorites
+    internal val atmosBrowse: AtmosBrowse = AtmosBrowse(libraryCache, atmosCatalog, favorites)
     private val _playlistRevisions = MutableStateFlow<Map<String, Long>>(emptyMap())
     internal val playlistRevisions = _playlistRevisions.asStateFlow()
 
@@ -142,8 +149,8 @@ class MediaRepository(
 
     internal fun evictPlaylistLists(playlistId: String) {
         indexedOrders.remove(playlistId)
-        LibraryCache.evict("col:$playlistId")
-        LibraryCache.clearDiskLists()
+        libraryCache.evict("col:$playlistId")
+        libraryCache.clearDiskLists()
         index()?.playlistChanged(playlistId)
     }
 
@@ -186,11 +193,11 @@ class MediaRepository(
         if (userId == userId()) index()?.playlistCreated(created.id, name, trackIds)
         // Serialize invalidation with LibraryViewModel's page writes on Main.
         withContext(Dispatchers.Main.immediate) {
-            LibraryCache.evict("home_playlists:$userId")
+            libraryCache.evict("home_playlists:$userId")
             val prefix = LibraryCache.tabKeyPrefix("Playlists", userId)
-            LibraryCache.evictWhere { it.startsWith(prefix) }
-            PagedLibrary.evictWhere { it.startsWith(prefix) }
-            LibraryCache.clearDiskLists()
+            libraryCache.evictWhere { it.startsWith(prefix) }
+            pagedLibrary.evictWhere { it.startsWith(prefix) }
+            libraryCache.clearDiskLists()
             _playlistRevisions.update { it + (userId to ((it[userId] ?: 0L) + 1)) }
         }
         return created.toDomainItem() as? Playlist
@@ -212,10 +219,10 @@ class MediaRepository(
         playlistWrites.withPlaylist(playlistId) {
             val resp = api().addToPlaylist(playlistId, trackIds.joinToString(","), uid)
             if (!resp.isSuccessful) throw HttpException(resp)
-            LibraryCache.evict("col:$playlistId")
-            LibraryCache.evict("home_playlists:$uid")
-            LibraryCache.evictWhere { it.startsWith("home_pinned:$uid:") }
-            LibraryCache.clearDiskLists()
+            libraryCache.evict("col:$playlistId")
+            libraryCache.evict("home_playlists:$uid")
+            libraryCache.evictWhere { it.startsWith("home_pinned:$uid:") }
+            libraryCache.clearDiskLists()
             index()?.playlistChanged(playlistId)
         }
     }
@@ -267,9 +274,9 @@ class MediaRepository(
         suspend fun store(favorite: Boolean) {
             if (uid == userId()) index()?.setFavorite(item.id, favorite)
         }
-        Favorites.toggle(api(), uid, item, ::store).also {
+        favorites.toggle(api(), uid, item, ::store).also {
             // A sync may have stored the optimistic value meanwhile.
-            if (it == null) store(Favorites.isFavorite(item))
+            if (it == null) store(favorites.isFavorite(item))
         }
     }
 
@@ -320,12 +327,17 @@ class MediaRepository(
 
     /** Manual refresh: drops every cached list and stamps the refresh time. */
     suspend fun refreshAll() = withContext(Dispatchers.IO) {
-        LibraryFilter.clearCaches()
-        AtmosBrowse.clear()
-        LibraryCache.markManualRefresh()
+        clearCaches()
+        atmosBrowse.clear()
+        libraryCache.markManualRefresh()
         index()?.refresh(force = true)
     }
 
     /** Library selection changed: the selection-scoped caches must go. */
-    fun clearCaches() = LibraryFilter.clearCaches()
+    fun clearCaches() {
+        LibraryFilter.clearCaches()
+        libraryCache.clear()
+        pagedLibrary.clear()
+        atmosCatalog.clear()
+    }
 }

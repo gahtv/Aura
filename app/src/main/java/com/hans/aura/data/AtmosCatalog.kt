@@ -16,7 +16,7 @@ import kotlinx.serialization.encodeToString
  * With libraries hidden the scan runs per VISIBLE library (ParentId), so a
  * hidden library's tracks never contribute — and never get fetched at all.
  */
-object AtmosCatalog {
+class AtmosCatalog {
 
     /** Album ids AND track ids that carry at least one Atmos audio stream. */
     data class Catalog(

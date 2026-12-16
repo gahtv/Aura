@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
-import com.hans.aura.data.LibraryCache
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
@@ -119,7 +118,7 @@ fun SettingsScreen(
         // Nothing visible-library related may survive a selection change: the
         // 24h TTL cache, the paged lists and the Atmos scan all hold items that
         // belong to libraries the user may have just switched off.
-        LibraryFilter.clearCaches()
+        app.container.media.clearCaches()
         android.util.Log.i(
             "AURA_LIBS",
             "toggled \"${lib.name}\" (${lib.id}) -> ${if (lib.id in next) "hidden" else "shown"}"
@@ -175,8 +174,8 @@ fun SettingsScreen(
                     fontSize = 13.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-                val lastManual = remember(refreshTick) { LibraryCache.lastManualRefreshAtMs }
-                val lastLoaded = remember(refreshTick) { LibraryCache.lastLoadedAtMs }
+                val lastManual = remember(refreshTick) { app.container.session.libraryCache.lastManualRefreshAtMs }
+                val lastLoaded = remember(refreshTick) { app.container.session.libraryCache.lastLoadedAtMs }
                 androidx.tv.material3.Text(
                     "Last manual refresh: " + com.hans.aura.ui.common.relativeTime(lastManual),
                     fontSize = 14.sp, color = TextPrimary

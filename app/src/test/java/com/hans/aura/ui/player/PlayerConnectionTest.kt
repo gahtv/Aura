@@ -5,8 +5,10 @@ import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track
 import com.hans.aura.data.MediaSource
 import com.hans.aura.data.MediaStream
+import com.hans.aura.player.controller.QueueRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -140,6 +142,67 @@ class PlayerConnectionTest {
         assertEquals(7, ordered.size)
         assertEquals(ordered.toSet().size, ordered.size)
         assertEquals(items.map { it.id }.toSet(), ordered.toSet())
+    }
+
+    // ---- QueueRegistry entry IDs -------------------------------------------
+
+    @Test
+    fun `removing first duplicate retires its entry id and keeps later copy id`() {
+        val registry = QueueRegistry()
+        registry.setQueue(listOf("a", "b", "c", "a"))
+        val initial = registry.syncEntryIds(listOf("a", "b", "c", "a"))
+        assertEquals(4, initial.toSet().size)
+
+        registry.removeFromQueue(0)
+        val afterRemove = registry.syncEntryIds(listOf("b", "c", "a"))
+        assertEquals(listOf(initial[1], initial[2], initial[3]), afterRemove)
+
+        // Adding another copy of "a" allocates a fresh ID rather than recycling
+        // the retired first copy's ID.
+        registry.appendToQueue(listOf("a"))
+        val afterAppend = registry.syncEntryIds(listOf("b", "c", "a", "a"))
+        assertEquals(afterRemove, afterAppend.take(3))
+        assertNotEquals(initial[0], afterAppend[3])
+        assertEquals(4, afterAppend.toSet().size)
+    }
+
+    @Test
+    fun `moving one duplicate past another preserves each entry id`() {
+        val registry = QueueRegistry()
+        registry.setQueue(listOf("a", "b", "a"))
+        val initial = registry.syncEntryIds(listOf("a", "b", "a"))
+
+        registry.moveInQueue(0, 2)
+        val afterMove = registry.syncEntryIds(listOf("b", "a", "a"))
+        assertEquals(listOf(initial[1], initial[2], initial[0]), afterMove)
+    }
+
+    @Test
+    fun `tail reorder preserves prefix and reordered upcoming entry ids`() {
+        val registry = QueueRegistry()
+        registry.setQueue(listOf("cur", "a", "b", "a"))
+        val initial = registry.syncEntryIds(listOf("cur", "a", "b", "a"))
+
+        val planned = registry.planTailReorder(1, listOf("b", "a", "a"))
+        registry.applyPlannedSlots(planned)
+        val afterReorder = registry.syncEntryIds(listOf("cur", "b", "a", "a"))
+        assertEquals(listOf(initial[0], initial[2], initial[1], initial[3]), afterReorder)
+    }
+
+    @Test
+    fun `external timeline mutations keep unchanged prefix and suffix entry ids`() {
+        val registry = QueueRegistry()
+        val initial = registry.syncEntryIds(listOf("a", "b", "c"))
+        assertEquals(3, initial.toSet().size)
+
+        val afterRemoteInsert = registry.syncEntryIds(listOf("a", "x", "b", "c"))
+        assertEquals(initial[0], afterRemoteInsert[0])
+        assertEquals(initial[1], afterRemoteInsert[2])
+        assertEquals(initial[2], afterRemoteInsert[3])
+        assertTrue(afterRemoteInsert[1] !in initial)
+
+        val afterRemoteRemove = registry.syncEntryIds(listOf("a", "b", "c"))
+        assertEquals(initial, afterRemoteRemove)
     }
 
     private fun track(id: String, playCount: Int, lastPlayed: String? = null) =

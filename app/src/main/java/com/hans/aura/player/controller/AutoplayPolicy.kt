@@ -87,8 +87,8 @@ class AutoplayPolicy(
                 }
                 registry.putAll(added)
                 val atEnd = c.mediaItemCount
-                c.addMediaItems(added.map { toMediaItem(it, serverUrl) })
                 registry.appendToQueue(added.map { it.id })
+                c.addMediaItems(added.map { toMediaItem(it, serverUrl) })
                 // ENDED + appended items: step onto the first new track and
                 // re-prepare, otherwise the player sits on the finished last one.
                 c.seekToDefaultPosition(atEnd)

@@ -80,17 +80,6 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
     )
 
     val upcoming = (queue.size - (queueIndex + 1)).coerceAtLeast(0)
-    // A queue can hold the same track twice; count occurrences so every row
-    // keeps a unique lazy key and focus identity.
-    val occurrences = remember(displayQueue) {
-        val seen = HashMap<String, Int>()
-        IntArray(displayQueue.size) { position ->
-            val id = displayQueue[position].value.id
-            val count = seen[id] ?: 0
-            seen[id] = count + 1
-            count
-        }
-    }
 
     Column(
         Modifier
@@ -179,25 +168,24 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
             ) {
                 itemsIndexed(
                     items = displayQueue,
-                    key = { position, entry -> "queue_${entry.value.id}_${occurrences[position]}" },
+                    key = { _, entry -> "queue_${entry.id}" },
                     contentType = { _, _ -> "track" }
                 ) { position, entry ->
-                    val (i, track) = entry
                     TrackRow(
                         index = position + 1,
-                        track = track,
-                        isCurrent = i == queueIndex,
+                        track = entry.track,
+                        isCurrent = entry.queueIndex == queueIndex,
                         focusKeeper = focusKeeper,
-                        focusId = "${track.id}_${occurrences[position]}",
-                        onClick = { player.skipToQueue(i) },
+                        focusId = "queue_${entry.id}",
+                        onClick = { player.skipToQueue(entry.queueIndex) },
                         onLongPress = {
                             ContextMenuHost.open(
                                 ContextMenus.forQueueRow(
                                     player = player,
-                                    index = i,
+                                    index = entry.queueIndex,
                                     size = queue.size,
                                     currentIndex = queueIndex,
-                                    track = track,
+                                    track = entry.track,
                                     reorderable = !shuffle
                                 )
                             )

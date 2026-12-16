@@ -180,10 +180,43 @@ class MirrorServerTest {
         }
     }
 
-    private fun httpRequest(method: String, target: String, token: String? = null): String {
+    @Test
+    fun `no content responses stay empty even when client accepts gzip`() {
+        val token = pairWithClient("GzipClient")
+        val response = httpRequest(
+            method = "POST",
+            target = "/navigate?screen=home",
+            token = token,
+            extraHeaders = listOf("Accept-Encoding: gzip")
+        )
+        assertTrue(statusLine(response).startsWith("HTTP/1.1 204"))
+        assertNoStore(response)
+        assertEquals("", body(response))
+        assertEquals(null, header(response, "content-encoding"))
+        assertEquals(null, header(response, "transfer-encoding"))
+    }
+
+    private fun pairWithClient(name: String): String {
+        val socket = Socket("127.0.0.1", 8099)
+        socket.use {
+            startPairing(it, name)
+            MirrorServer.answerPairing(true)
+            val response = readResponse(it)
+            assertTrue(statusLine(response).startsWith("HTTP/1.1 200"))
+            return Regex(""""token"\s*:\s*"([^"]+)"""").find(body(response))!!.groupValues[1]
+        }
+    }
+
+    private fun httpRequest(
+        method: String,
+        target: String,
+        token: String? = null,
+        extraHeaders: List<String> = emptyList()
+    ): String {
         val request = buildString {
             append("$method $target HTTP/1.1\r\nHost: 127.0.0.1:8099\r\nConnection: close\r\n")
             if (token != null) append("X-Aura-Token: $token\r\n")
+            extraHeaders.forEach { append("$it\r\n") }
             append("\r\n")
         }
         return Socket("127.0.0.1", 8099).use { socket ->

@@ -180,18 +180,25 @@ object MirrorServer {
     fun start() {
         if (started) return
         started = true
+        var server: MirrorHttpServer? = null
         try {
-            val server = MirrorHttpServer(PORT)
-            server.setAsyncRunner(BoundedAsyncRunner())
-            server.start(READ_TIMEOUT_MS, true)
+            server = MirrorHttpServer(PORT).apply {
+                setAsyncRunner(BoundedAsyncRunner())
+                start(READ_TIMEOUT_MS, true)
+            }
             AuraLog.i(AuraTag.MIRROR, "listening on 0.0.0.0:$PORT")
         } catch (t: Throwable) {
+            runCatching { server?.stop() } // best-effort cleanup of unbound socket/pool on start failure
             AuraLog.w(AuraTag.MIRROR, "server stopped: ${t.message}")
             started = false
         }
     }
 
     private class MirrorHttpServer(port: Int) : NanoHTTPD(port) {
+        // LAN control API uses small fixed-length responses; disabling gzip also prevents
+        // NanoHTTPD from emitting a chunked gzip body on 204 No Content when Accept-Encoding: gzip is sent.
+        override fun useGzipWhenAccepted(r: Response): Boolean = false
+
         override fun serve(session: IHTTPSession): Response {
             val path = session.uri
             val method = session.method

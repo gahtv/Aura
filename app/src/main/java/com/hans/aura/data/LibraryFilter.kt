@@ -34,6 +34,8 @@ object LibraryFilter {
     private val cursorCacheLock = Any()
     private var cursors = newCursorCache()
     private val libraryListRefreshMutex = Mutex()
+    private val libraryListCommitLock = Any()
+    private var sessionGeneration: Long = 0L
     @Volatile private var lastLibraryListApi: JellyfinApi? = null
     @Volatile private var lastLibraryListUserId: String? = null
     @Volatile private var lastLibraryListRefreshedAtMs: Long = 0L
@@ -278,22 +280,32 @@ object LibraryFilter {
     }
 
     /** Pulls the user's library list and remembers it (and the hidden set stays). */
-    suspend fun refreshLibraryList(api: JellyfinApi, userId: String): List<LibraryRef> {
+    suspend fun refreshLibraryList(
+        api: JellyfinApi,
+        userId: String,
+        shouldCommit: () -> Boolean = { true }
+    ): List<LibraryRef> {
+        val generation = synchronized(libraryListCommitLock) { sessionGeneration }
         val views = api.getUserViews(userId = userId)
         val libs = views.items.mapNotNull { item ->
             item.id.takeIf { it.isNotBlank() }?.let {
                 LibraryRef(id = it, name = item.name, collectionType = item.collectionType)
             }
         }
-        Prefs.knownLibraries = libs
-        // Ids that no longer exist on the server must not linger in the hidden
-        // set — they would silently filter nothing and confuse the log line.
-        val liveIds = libs.map { it.id }.toSet()
-        val hidden = Prefs.hiddenLibraries
-        if (hidden.any { it !in liveIds }) Prefs.hiddenLibraries = hidden.filter { it in liveIds }.toSet()
-        lastLibraryListApi = api
-        lastLibraryListUserId = userId
-        lastLibraryListRefreshedAtMs = now()
+        val committed = synchronized(libraryListCommitLock) {
+            if (sessionGeneration != generation || !shouldCommit()) return@synchronized false
+            Prefs.knownLibraries = libs
+            // Ids that no longer exist on the server must not linger in the hidden
+            // set — they would silently filter nothing and confuse the log line.
+            val liveIds = libs.map { it.id }.toSet()
+            val hidden = Prefs.hiddenLibraries
+            if (hidden.any { it !in liveIds }) Prefs.hiddenLibraries = hidden.filter { it in liveIds }.toSet()
+            lastLibraryListApi = api
+            lastLibraryListUserId = userId
+            lastLibraryListRefreshedAtMs = now()
+            true
+        }
+        if (!committed) return Prefs.knownLibraries
         logState()
         return libs
     }
@@ -313,13 +325,26 @@ object LibraryFilter {
     suspend fun refreshLibraryListIfStale(
         api: JellyfinApi,
         userId: String,
-        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS
+        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS,
+        shouldCommit: () -> Boolean = { true }
     ): List<LibraryRef> {
         if (isLibraryListFresh(api, userId, maxAgeMs)) return Prefs.knownLibraries
         return libraryListRefreshMutex.withLock {
             if (isLibraryListFresh(api, userId, maxAgeMs)) return@withLock Prefs.knownLibraries
-            refreshLibraryList(api, userId)
+            if (!shouldCommit()) return@withLock Prefs.knownLibraries
+            refreshLibraryList(api, userId, shouldCommit)
         }
+    }
+
+    /** Invalidates any in-flight library-list refresh started under an earlier session. */
+    fun onSessionChanged() {
+        synchronized(libraryListCommitLock) {
+            sessionGeneration++
+            lastLibraryListApi = null
+            lastLibraryListUserId = null
+            lastLibraryListRefreshedAtMs = 0L
+        }
+        synchronized(cursorCacheLock) { cursors = newCursorCache() }
     }
 
     /**
@@ -573,9 +598,11 @@ object LibraryFilter {
     /** Call after any change of the hidden set / library list. */
     fun clearCaches() {
         synchronized(cursorCacheLock) { cursors = newCursorCache() }
-        lastLibraryListApi = null
-        lastLibraryListUserId = null
-        lastLibraryListRefreshedAtMs = 0L
+        synchronized(libraryListCommitLock) {
+            lastLibraryListApi = null
+            lastLibraryListUserId = null
+            lastLibraryListRefreshedAtMs = 0L
+        }
         LibraryCache.clear()
         PagedLibrary.clear()
         AtmosCatalog.clear()

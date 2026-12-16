@@ -20,7 +20,10 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.Session
 import com.hans.aura.search.AuraSearchProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -29,6 +32,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +52,7 @@ class GlobalSearchProviderQueryTest {
     private lateinit var originalKnownLibraries: List<LibraryRef>
     private var originalHiddenLibraries: Set<String> = emptySet()
     private var originalLibraryIndex = false
+    private var originalLauncherTimeoutMs = 0L
     private val session = Session("http://localhost/", "u1", "Test", "token", "device")
 
     @Before
@@ -59,6 +64,7 @@ class GlobalSearchProviderQueryTest {
         originalKnownLibraries = Prefs.knownLibraries
         originalHiddenLibraries = Prefs.hiddenLibraries
         originalLibraryIndex = Prefs.libraryIndex
+        originalLauncherTimeoutMs = app.container.media.launcherSearchTimeoutMs
         Prefs.hiddenLibraries = emptySet()
         Prefs.libraryIndex = false
         LibraryFilter.now = System::currentTimeMillis
@@ -71,6 +77,7 @@ class GlobalSearchProviderQueryTest {
     fun tearDown() {
         app.container.libraryIndex.reset()
         runBlocking { app.container.libraryIndex.running?.join() }
+        app.container.media.launcherSearchTimeoutMs = originalLauncherTimeoutMs
         MusicSources.install(originalSource)
         Prefs.knownLibraries = originalKnownLibraries
         Prefs.hiddenLibraries = originalHiddenLibraries
@@ -347,6 +354,85 @@ class GlobalSearchProviderQueryTest {
                 check(cursor.moveToFirst())
                 assertEquals("Offline Album", cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)))
             }
+        }
+    }
+
+    @Test
+    fun `query returns stale local index promptly when server stalls without responding`() {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+            val serverUrl = server.url("/").toString()
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.media.launcherSearchTimeoutMs = 250L
+            Prefs.libraryIndex = true
+            seedIndexAlbum(
+                serverUrl = serverUrl,
+                albumId = "alb-stalled",
+                name = "Stalled Album",
+                refreshedAtMs = System.currentTimeMillis() - LibraryIndexSync.MIN_INTERVAL_MS - 60_000L
+            )
+
+            val startedNs = System.nanoTime()
+            query("Stalled").use { cursor ->
+                val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
+                assertTrue("Expected prompt fallback on stalled server, took ${elapsedMs}ms", elapsedMs < 5_000L)
+                assertEquals(1, cursor.count)
+                check(cursor.moveToFirst())
+                assertEquals("Stalled Album", cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)))
+            }
+        }
+    }
+
+    @Test
+    fun `delayed old-profile library refresh does not erase new profile hidden libraries`() {
+        MockWebServer().use { server ->
+            val viewsReached = CountDownLatch(1)
+            val releaseOldViews = CountDownLatch(1)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    if (url.encodedPath.endsWith("/UserViews") && url.queryParameter("userId") == "alex") {
+                        viewsReached.countDown()
+                        releaseOldViews.await(5, TimeUnit.SECONDS)
+                        return MockResponse().setBody(
+                            """{"Items":[
+                                {"Id":"lib-music","Name":"Music","CollectionType":"music"},
+                                {"Id":"lib-atmos","Name":"Atmos","CollectionType":"music"}
+                            ],"TotalRecordCount":2,"StartIndex":0}"""
+                        )
+                    }
+                    return MockResponse().setBody("""{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")
+                }
+            }
+            val serverUrl = server.url("/").toString()
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl, userId = "alex", userName = "Alex"))
+            Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib)
+            Prefs.hiddenLibraries = setOf("lib-music")
+            LibraryFilter.clearCaches()
+
+            val oldQuery = thread(start = true) {
+                query("Night Drive").close()
+            }
+            assertTrue("Expected Alex's /UserViews request to start", viewsReached.await(5, TimeUnit.SECONDS))
+
+            // Switch to Sam and hide Jazz (which Alex's /UserViews response does not include).
+            val jazzLib = LibraryRef(id = "lib-jazz", name = "Jazz", collectionType = "music")
+            LibraryFilter.onSessionChanged()
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl, userId = "sam", userName = "Sam"))
+            Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib, jazzLib)
+            Prefs.hiddenLibraries = setOf("lib-music", "lib-jazz")
+
+            releaseOldViews.countDown()
+            oldQuery.join(5_000L)
+            assertFalse("Expected old query thread to finish", oldQuery.isAlive)
+
+            assertEquals(setOf("lib-music", "lib-jazz"), Prefs.hiddenLibraries)
+            assertTrue(Prefs.knownLibraries.any { it.id == "lib-jazz" })
         }
     }
 }

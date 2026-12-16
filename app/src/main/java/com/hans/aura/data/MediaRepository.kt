@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
 
 /**
@@ -309,16 +310,22 @@ class MediaRepository(
             .getOrDefault(ItemsResponse())
     }
 
+    /** Launcher search foreground network budget before falling back to a ready index. */
+    internal var launcherSearchTimeoutMs: Long = DEFAULT_LAUNCHER_SEARCH_TIMEOUT_MS
+
     /**
      * Activity-free search (e.g. TV launcher suggestions): refreshes a stale
      * library list before filtering, serves from the local index only while its
      * snapshot is fresh, and falls back to a filtered server query otherwise
-     * (kicking off a background index sync when enabled).
+     * (kicking off a background index sync when enabled). Foreground network
+     * work is bounded by [timeoutMs] so a stalled server does not block cached
+     * index suggestions.
      */
     internal suspend fun rawSearchFresh(
         term: String,
         limit: Int = 15,
-        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS
+        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS,
+        timeoutMs: Long = launcherSearchTimeoutMs
     ): ItemsResponse = withContext(Dispatchers.IO) {
         val query = LibraryFilter.ItemsQuery(
             includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
@@ -327,28 +334,59 @@ class MediaRepository(
             limit = limit
         )
         MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, null) }
-        val uid = userId() ?: return@withContext ItemsResponse()
-        if (LibraryFilter.hidden().isNotEmpty()) {
+        val initiatingSession = sessionProvider() ?: return@withContext ItemsResponse()
+        val uid = initiatingSession.userId
+        val api = api()
+        val isStillCurrent = {
+            val current = sessionProvider()
+            current != null &&
+                current.userId == initiatingSession.userId &&
+                current.serverUrl == initiatingSession.serverUrl
+        }
+        val deadlineNs = System.nanoTime() + timeoutMs * 1_000_000L
+        fun remainingMs(): Long = ((deadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+
+        if (LibraryFilter.hidden().isNotEmpty() && remainingMs() > 0L) {
             try {
-                LibraryFilter.refreshLibraryListIfStale(api(), uid, maxAgeMs)
+                val refreshed = withTimeoutOrNull(remainingMs()) {
+                    LibraryFilter.refreshLibraryListIfStale(api, uid, maxAgeMs, shouldCommit = isStillCurrent)
+                }
+                if (refreshed == null) {
+                    AuraLog.w(AuraTag.LIBS, "launcher search library list refresh timed out")
+                }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
                 AuraLog.w(AuraTag.LIBS, "launcher search library list refresh failed: ${e.message}")
             }
         }
+        if (!isStillCurrent()) return@withContext ItemsResponse()
+
         val localIndex = index()
         if (localIndex != null) {
             localIndex.browse(query, maxAgeMs = maxAgeMs)?.let { return@withContext it }
             if (localIndex.isOn()) localIndex.refresh()
         }
-        try {
-            LibraryFilter.queryItems(api(), uid, query)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (serverError: Exception) {
-            localIndex?.browse(query) ?: throw serverError
-        }
+
+        val serverBudgetMs = remainingMs()
+        val serverResult = if (serverBudgetMs > 0L) {
+            try {
+                withTimeoutOrNull(serverBudgetMs) {
+                    LibraryFilter.queryItems(api, uid, query)
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (serverError: Exception) {
+                if (!isStillCurrent()) return@withContext ItemsResponse()
+                return@withContext localIndex?.browse(query) ?: throw serverError
+            }
+        } else null
+        if (!isStillCurrent()) return@withContext ItemsResponse()
+        serverResult ?: localIndex?.browse(query) ?: ItemsResponse()
+    }
+
+    private companion object {
+        const val DEFAULT_LAUNCHER_SEARCH_TIMEOUT_MS = 2_500L
     }
 
     /**

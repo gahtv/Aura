@@ -60,7 +60,7 @@ class HomeDuplicateFocusTest {
             override suspend fun atmosAlbumIds() = setOf(album.id)
         })
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val model = HomeViewModel(app)
         val away = mutableStateOf(false)
         val tick = mutableStateOf(0)

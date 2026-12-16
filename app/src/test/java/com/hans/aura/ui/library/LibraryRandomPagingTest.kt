@@ -80,7 +80,7 @@ class LibraryRandomPagingTest {
             }
         })
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val original = LibraryViewModel(app, kind)
         try {

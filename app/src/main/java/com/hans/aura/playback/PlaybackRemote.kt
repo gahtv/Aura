@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.Player
 import com.hans.aura.data.APP_VERSION
 import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.MusicSources
 import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track
 import com.hans.aura.player.controller.QUEUE_ITEM_PARALLELISM
@@ -57,6 +58,7 @@ class PlaybackRemote(
     private var client: OkHttpClient? = null
 
     fun start() {
+        if (MusicSources.current?.reportsPlayState == false) return
         val session = jellyfin.auth.session ?: return
         // One coroutine owns both the retry loop and the keepalive, so stop()
         // (scope cancellation) takes the reconnect loop AND the liveness ping
@@ -199,9 +201,10 @@ class PlaybackRemote(
                     try {
                         // The session can be dropped while the socket lingers
                         // (sign-out) — never assert it into a crash.
-                        val userId = jellyfin.auth.session?.userId ?: return@launch
+                        val source = MusicSources.current ?: return@launch
+                        if (source.sessionSnapshot() == null && jellyfin.auth.session == null) return@launch
                         val items = fetchQueueItems(ids, queueItemPermits) { id ->
-                            jellyfin.api.getItem(itemId = id, userId = userId).toDomainItem() as? Track
+                            source.item(id)?.toDomainItem() as? Track
                                 ?: error("Remote item is not playable audio: $id")
                         }
                         when (command) {

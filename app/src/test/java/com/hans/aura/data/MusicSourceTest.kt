@@ -82,4 +82,69 @@ class MusicSourceTest {
         // /Audio/{id}/lyrics path: the source itself answers null.
         assertNull(source.lyrics("item-1"))
     }
+
+    @Test
+    fun `sessionSnapshot tracks live sign-in switch and sign-out`() {
+        MusicSources.install(source)
+        try {
+            assertNull(source.sessionSnapshot())
+            assertNull(SourceQueries.session())
+
+            client.auth.save(session)
+            val first = source.sessionSnapshot()
+            assertEquals(
+                SourceSessionSnapshot(
+                    serverUrl = "http://192.168.2.166:8096",
+                    userId = "user-1",
+                    accessToken = "tok-123",
+                    deviceId = client.deviceId
+                ),
+                first
+            )
+            assertEquals(first, SourceQueries.session())
+
+            val switched = Session(
+                serverUrl = "https://other.example:8920/",
+                userId = "user-2",
+                userName = "other",
+                accessToken = "tok-456",
+                deviceId = "device-2"
+            )
+            client.auth.save(switched)
+            assertEquals(
+                SourceSessionSnapshot(
+                    serverUrl = "https://other.example:8920",
+                    userId = "user-2",
+                    accessToken = "tok-456",
+                    deviceId = client.deviceId
+                ),
+                source.sessionSnapshot()
+            )
+
+            client.auth.clearSession()
+            assertNull(source.sessionSnapshot())
+            assertNull(SourceQueries.session())
+        } finally {
+            MusicSources.reset()
+        }
+    }
+
+    @Test
+    fun `default MusicSource implementations return safe empty values`() = runTest {
+        val minimal = object : MusicSource by source {
+            override val id: String = "minimal"
+            override val displayName: String = "Minimal"
+            override fun sessionSnapshot(): SourceSessionSnapshot? = super<MusicSource>.sessionSnapshot()
+            override val supportsInstantMix: Boolean get() = super<MusicSource>.supportsInstantMix
+            override suspend fun instantMix(seedId: String, userId: String, limit: Int): List<JellyfinItem> =
+                super<MusicSource>.instantMix(seedId, userId, limit)
+            override fun cachedWebLyricsFound(itemId: String): Boolean? =
+                super<MusicSource>.cachedWebLyricsFound(itemId)
+        }
+
+        assertNull(minimal.sessionSnapshot())
+        assertFalse(minimal.supportsInstantMix)
+        assertTrue(minimal.instantMix("seed-1", "user-1", 25).isEmpty())
+        assertNull(minimal.cachedWebLyricsFound("item-1"))
+    }
 }

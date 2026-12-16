@@ -17,6 +17,8 @@ object SourceQueries {
 
     private fun source(): MusicSource? = MusicSources.current
 
+    fun session(): SourceSessionSnapshot? = MusicSources.current?.sessionSnapshot()
+
     suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) {
         checkNotNull(source()) { "No music source available" }.removeFromPlaylist(playlistId, itemId, occurrence)
     }

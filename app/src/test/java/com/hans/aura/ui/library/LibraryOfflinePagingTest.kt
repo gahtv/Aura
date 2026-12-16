@@ -45,7 +45,7 @@ class LibraryOfflinePagingTest {
         PagedLibrary.clear()
         LibraryCache.put("lib_albums:offline-user:SortName:false", listOf(album))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         try {
             val model = LibraryViewModel(app, "Albums")
             compose.setContent {

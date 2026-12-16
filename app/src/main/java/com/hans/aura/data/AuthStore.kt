@@ -180,6 +180,12 @@ class AuthStore(context: Context) {
             return session?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
         }
 
+        fun authHeader(snapshot: SourceSessionSnapshot?, appName: String, version: String): String {
+            val base = "MediaBrowser Client=\"$appName\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
+                "DeviceId=\"${snapshot?.deviceId.orEmpty()}\", Version=\"$version\""
+            return snapshot?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
+        }
+
         /** Direct-play URL: /Audio/{id}/stream.{container}?static=true serves the original bitstream untouched. */
         fun audioStreamUrl(serverUrl: String, itemId: String, container: String?): String {
             val ext = container?.takeIf { it.isNotBlank() } ?: "mp4"

@@ -29,7 +29,7 @@ class SessionActionsTest {
         app = ApplicationProvider.getApplicationContext()
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         app.jellyfin.auth.clear()
-        player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        player = PlayerConnection(app) { app.jellyfin.auth.session }
     }
 
     @After

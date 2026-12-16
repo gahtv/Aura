@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
-import com.hans.aura.data.JellyfinSource
 import com.hans.aura.data.Lrclib
 import com.hans.aura.data.LyricLine
 import com.hans.aura.data.LyricsResult
@@ -107,8 +106,7 @@ internal fun rememberLyricsState(app: AuraApp, item: Track?): LyricsState {
         // timestamps, so the pane can highlight as the line is sung. A source
         // that has none (or fails to) answers null and nothing changes.
         val timed = runCatching { MusicSources.current?.lyricsTimed(cur.id, cur.isAtmos) }.getOrNull()
-        val sourceWeb = (MusicSources.current as? JellyfinSource)
-            ?.cachedWebLyricsFound(cur.id)
+        val sourceWeb = MusicSources.current?.cachedWebLyricsFound(cur.id)
         state.webChecked = sourceWeb != null
         state.webFound = sourceWeb == true
         if (!timed.isNullOrEmpty()) {

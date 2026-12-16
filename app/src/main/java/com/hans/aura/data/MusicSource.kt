@@ -331,7 +331,8 @@ data class SourceSessionSnapshot(
     val serverUrl: String,
     val userId: String,
     val accessToken: String,
-    val deviceId: String
+    val deviceId: String,
+    val userName: String = ""
 )
 
 /** A playable resource: where to fetch it, and what to send with the request. */

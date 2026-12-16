@@ -79,7 +79,7 @@ fun SettingsScreen(
     // (a plain preference) and hides the sleep-timer row.
     player: com.hans.aura.ui.player.PlayerConnection? = null
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     // Stamps live in LibraryCache (plain fields), so bump a local counter after
     // a manual refresh or the labels would keep showing the pre-refresh values.
     var refreshTick by remember { mutableStateOf(0) }

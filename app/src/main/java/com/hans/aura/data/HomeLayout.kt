@@ -108,11 +108,13 @@ object HomePins {
     /** Changes on every edit; read [ids] for the profile at hand. */
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
-    fun ids(session: Session?): List<String> = session?.let(Prefs::homePins).orEmpty()
+    fun ids(session: Session?): List<String> = session?.let { ids(it.serverUrl, it.userId) }.orEmpty()
+    fun ids(serverUrl: String, userId: String): List<String> = Prefs.homePins(serverUrl, userId)
 
-    fun toggle(session: Session, playlistId: String) {
-        val pins = ids(session)
-        Prefs.setHomePins(session, if (playlistId in pins) pins - playlistId else pins + playlistId)
+    fun toggle(session: Session, playlistId: String) = toggle(session.serverUrl, session.userId, playlistId)
+    fun toggle(serverUrl: String, userId: String, playlistId: String) {
+        val pins = ids(serverUrl, userId)
+        Prefs.setHomePins(serverUrl, userId, if (playlistId in pins) pins - playlistId else pins + playlistId)
         _revision.value++
     }
 }

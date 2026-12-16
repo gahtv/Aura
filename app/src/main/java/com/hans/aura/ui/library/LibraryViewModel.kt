@@ -121,7 +121,7 @@ class LibraryViewModel(
     private var refreshKeySeen = 0
     private var libraryRevisionSeen = app.container.media.libraryRevisions.value
 
-    private val userId: String get() = app.jellyfin.auth.session?.userId ?: ""
+    private val userId: String get() = SourceQueries.session()?.userId ?: ""
     private val playlistUserId = userId.takeIf { kind == "Playlists" }
     private var playlistRevisionSeen = 0L
 

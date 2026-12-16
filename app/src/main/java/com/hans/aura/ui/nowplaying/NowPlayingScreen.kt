@@ -101,7 +101,7 @@ fun NowPlayingScreen(
     onOpenArtist: (Artist) -> Unit = {},
     fromRail: Boolean = false
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val item by player.current.collectAsState()
     val artUrl = item?.albumArtwork?.url(session.serverUrl, maxWidth = 480)
     AuraDynamicTheme(artUrl) {
@@ -120,7 +120,7 @@ private fun NowPlayingContent(
     item: Track?,
     fromRail: Boolean
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val isPlaying by player.isPlaying.collectAsState()
     var lyricsOrigin by remember { mutableStateOf<FocusRequester?>(null) }
     val showLyrics = lyricsOrigin != null

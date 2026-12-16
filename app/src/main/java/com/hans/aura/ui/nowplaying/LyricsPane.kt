@@ -198,7 +198,6 @@ fun LyricsPane(
             }
             loadedLines.isEmpty() -> if (!ambient) {
                 NoLyricsState(
-                    app = app,
                     item = item,
                     webChecked = lyrics.webChecked,
                     webFound = lyrics.webFound,

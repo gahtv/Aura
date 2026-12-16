@@ -92,7 +92,7 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
     /** One poller per catalog album, so repeated Imports cannot fork a second chain. */
     private val importJobs = mutableMapOf<String, Job>()
 
-    private val userId: String get() = app.jellyfin.auth.session?.userId ?: ""
+    private val userId: String get() = SourceQueries.session()?.userId ?: ""
 
     private val source: MusicSource? get() = MusicSources.current
 

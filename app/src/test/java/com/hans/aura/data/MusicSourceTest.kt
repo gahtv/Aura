@@ -97,7 +97,8 @@ class MusicSourceTest {
                     serverUrl = "http://192.168.2.166:8096",
                     userId = "user-1",
                     accessToken = "tok-123",
-                    deviceId = client.deviceId
+                    deviceId = client.deviceId,
+                    userName = "hans"
                 ),
                 first
             )
@@ -116,7 +117,8 @@ class MusicSourceTest {
                     serverUrl = "https://other.example:8920",
                     userId = "user-2",
                     accessToken = "tok-456",
-                    deviceId = client.deviceId
+                    deviceId = client.deviceId,
+                    userName = "other"
                 ),
                 source.sessionSnapshot()
             )

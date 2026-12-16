@@ -109,7 +109,7 @@ fun ArtistScreen(
         factory = viewModelFactory { initializer { ArtistViewModel(app, artist.id) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val contentReady =
         state.albums != null || state.topTracks != null || state.error != null
@@ -139,7 +139,7 @@ private fun ArtistContent(
     state: ArtistUiState,
     artUrl: String?
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val current by player.current.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 

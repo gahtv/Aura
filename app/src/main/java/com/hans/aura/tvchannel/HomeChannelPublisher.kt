@@ -72,6 +72,9 @@ object HomeChannelPublisher {
                     deletePrograms(context.applicationContext.contentResolver, channelId)
                     Log.i(TAG, "cleared programs for channelId=$channelId")
                 }
+            }.onFailure { e ->
+                // Non-TV devices / rejected providers fail like publish(): clearing is best-effort.
+                Log.w(TAG, "channel clear skipped: ${e.message}")
             }
         }
     }

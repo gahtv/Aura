@@ -287,6 +287,7 @@ private fun NowPlayingContent(
                     if (ambientHidden) {
                         ambientHidden = false
                         android.util.Log.d("AURA_NP", "ambient=off")
+                        // Best-effort focus restore after ambient wake; a missing target is safe to skip.
                         runCatching { playPauseFocus.requestFocus() }
                         // Back, media and volume keys do not depend on what is focused:
                         // they must act on the first press, not only wake the controls.

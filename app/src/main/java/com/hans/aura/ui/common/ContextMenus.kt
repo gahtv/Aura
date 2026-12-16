@@ -11,6 +11,7 @@ import com.hans.aura.model.Track
 import com.hans.aura.data.HomePins
 import com.hans.aura.data.Mixes
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.hans.aura.data.SourceQueries
@@ -141,7 +142,7 @@ object ContextMenus {
             actions.add(
                 ContextAction("View album", R.drawable.ic_album) {
                     scope.launch {
-                        runCatching { SourceQueries.item(albumId) }
+                        runCatchingCancellable { SourceQueries.item(albumId) }
                             .onSuccess { (it as? CollectionItem)?.let(onOpenCollection) }
                             .onFailure { Log.w(TAG, "view album $albumId failed: ${it.message}") }
                     }
@@ -220,7 +221,7 @@ object ContextMenus {
         if (artistId == null || onOpenArtist == null) return null
         return ContextAction("View artist", R.drawable.ic_person) {
             scope.launch {
-                runCatching { SourceQueries.item(artistId) }
+                runCatchingCancellable { SourceQueries.item(artistId) }
                     .onSuccess { (it as? Artist)?.let(onOpenArtist) }
                     .onFailure { Log.w(TAG, "view artist $artistId failed: ${it.message}") }
             }
@@ -281,7 +282,7 @@ object ContextMenus {
             )
             return
         }
-        runCatching {
+        runCatchingCancellable {
             app.container.media.movePlaylistItemToVisibleIndex(
                 move.playlistId, move.itemId, newIndex
             )
@@ -307,7 +308,7 @@ object ContextMenus {
             Log.w(TAG, "album tracks ${album.id} skipped: no session")
             return null
         }
-        return runCatching {
+        return runCatchingCancellable {
             SourceQueries.tracklist(album.id)
         }.onFailure { Log.w(TAG, "album tracks ${album.id} failed: ${it.message}") }
             .getOrNull()

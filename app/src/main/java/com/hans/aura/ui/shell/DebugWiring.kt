@@ -13,6 +13,7 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
+import com.hans.aura.util.runCatchingCancellable
 
 /**
  * Debug deep-link wiring (adb extras, see ui/DebugNav.kt): jump straight to a
@@ -48,7 +49,7 @@ internal fun DebugWiring(
                 return@collect
             }
             if (link.autoplay) {
-                runCatching {
+                runCatchingCancellable {
                     val result = SourceQueries.randomTracks(limit = 1)
                     if (result.items.isNotEmpty()) player.playQueue(result.items, 0, resume = false)
                     android.util.Log.d(
@@ -64,7 +65,7 @@ internal fun DebugWiring(
             // logcat (AURA_MENU / AURA_QUEUE) so tests need no screenshots.
             link.menuItem?.let { itemId ->
                 kotlinx.coroutines.delay(1000)
-                runCatching {
+                runCatchingCancellable {
                     val item = SourceQueries.item(itemId) ?: error("Item not found: $itemId")
                     val spec = when (item) {
                         is Track -> ContextMenus.forTrack(

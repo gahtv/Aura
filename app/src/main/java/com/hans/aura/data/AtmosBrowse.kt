@@ -1,6 +1,7 @@
 package com.hans.aura.data
 
 import android.util.Log
+import com.hans.aura.util.runCatchingCancellable
 
 /**
  * The "Atmos only" browse path: albums and tracks restricted to the ids found by
@@ -49,7 +50,7 @@ class AtmosBrowse(
         libraryCache.get(key)?.let { if (it.isNotEmpty()) return it }
         val fetched = mutableListOf<JellyfinItem>()
         for (chunk in ids.toList().chunked(CHUNK)) {
-            runCatching {
+            runCatchingCancellable {
                 api.getItems(
                     userId = userId,
                     includeItemTypes = type,

@@ -53,6 +53,7 @@ import com.hans.aura.ui.theme.FocusOutline
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import com.hans.aura.util.runCatchingCancellable
 
 /**
  * Settings: server/session info and the three ways out of a session (sign in
@@ -98,7 +99,7 @@ fun SettingsScreen(
     LaunchedEffect(libsTick) {
         libsLoading = true
         libsError = null
-        runCatching {
+        runCatchingCancellable {
             app.container.media.refreshLibraryList()
         }.onSuccess {
             libraries = it

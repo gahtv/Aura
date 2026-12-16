@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 
 /**
  * Liked songs / favourite albums.
@@ -104,6 +105,9 @@ class Favorites(
         set(item.id, now, inFlight = true)
         val resp: retrofit2.Response<UserData> = try {
             if (now) api.markFavorite(item.id, userId) else api.unmarkFavorite(item.id, userId)
+        } catch (c: CancellationException) {
+            // Keep structured cancellation intact; do not roll back an in-flight toggle.
+            throw c
         } catch (t: Throwable) {
             set(item.id, before)
             Log.w(TAG, "item=${item.id} now=$before code=ERR error=${t.message}")
@@ -111,6 +115,7 @@ class Favorites(
         }
         if (!resp.isSuccessful) {
             set(item.id, before)
+            // Best-effort error body for logging; the status code already drives the rollback.
             val body = runCatching { resp.errorBody()?.string()?.take(200) }.getOrNull()
             Log.w(TAG, "item=${item.id} now=$before code=${resp.code()} error=$body")
             return null

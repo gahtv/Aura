@@ -64,6 +64,7 @@ import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -136,7 +137,7 @@ fun LoginScreen(
         error = null
         qcJob = scope.launch {
             val api = app.jellyfin.apiForServer(server)
-            val enabled = runCatching { api.quickConnectEnabled() }.getOrElse { e ->
+            val enabled = runCatchingCancellable { api.quickConnectEnabled() }.getOrElse { e ->
                 busy = false
                 error = "Could not reach the server. Check the URL: ${e.message}"
                 android.util.Log.i("AURA_QC", "enabled check failed: ${e.message}")
@@ -148,7 +149,7 @@ fun LoginScreen(
                 android.util.Log.i("AURA_QC", "disabled on $server")
                 return@launch
             }
-            val res = runCatching { api.quickConnectInitiate() }.getOrElse { e ->
+            val res = runCatchingCancellable { api.quickConnectInitiate() }.getOrElse { e ->
                 busy = false
                 error = "Quick Connect could not start: ${e.message}"
                 android.util.Log.i("AURA_QC", "initiate failed: ${e.message}")
@@ -168,10 +169,11 @@ fun LoginScreen(
             // Poll for up to ~4 minutes; the user has to pick up another device.
             repeat(120) {
                 delay(2000)
-                val state = runCatching { api.quickConnectConnect(res.secret) }.getOrNull()
+                // A failed poll is transient and retried next tick; cancellation is rethrown.
+                val state = runCatchingCancellable { api.quickConnectConnect(res.secret) }.getOrNull()
                 if (state?.authenticated == true) {
                     android.util.Log.i("AURA_QC", "authorised — exchanging the secret for a token")
-                    runCatching { app.jellyfin.signInWithQuickConnect(server, res.secret) }
+                    runCatchingCancellable { app.jellyfin.signInWithQuickConnect(server, res.secret) }
                         .onSuccess { s ->
                             android.util.Log.i(
                                 "AURA_QC",
@@ -225,7 +227,7 @@ fun LoginScreen(
         busy = true
         error = null
         scope.launch {
-            runCatching { app.jellyfin.signIn(serverUrl, username, password) }
+            runCatchingCancellable { app.jellyfin.signIn(serverUrl, username, password) }
                 .onSuccess { onSignedIn() }
                 .onFailure { e ->
                     error = when {

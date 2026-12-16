@@ -4,6 +4,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import com.hans.aura.di.SessionScope
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
+import com.hans.aura.util.runCatchingCancellable
 import java.text.Normalizer
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -158,7 +159,7 @@ class LibraryIndex(
         dirtyPlaylists.clear()
         _status.value = Status.Idle
         scope.launch {
-            runCatching { dao.deleteAllScopes() }
+            runCatchingCancellable { dao.deleteAllScopes() }
                 .onFailure { AuraLog.w(AuraTag.INDEX, "library index clear failed: ${it.message}") }
         }
     }

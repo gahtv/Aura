@@ -593,6 +593,22 @@ picking any other sort or filter clears the letter first.
 
 ## Guardrails
 
+- **No speculative abstractions (YAGNI)** — build for shipped features and concrete backends.
+  Do not add factory patterns, plugin seams, or decoder/adapter infrastructure for hypothetical
+  future features; abstract only when a second concrete case exists.
+- **No new global stateful singletons** — instantiate stateful stores in `AppContainer` (or a
+  replaceable `SessionScope`) and pass them via constructors. Do not add new mutable global
+  `object` stores that require manual `.clear()` lists on sign-out or profile switch.
+- **Cap file sizes (~350 lines) and refactor before adding** — before adding a feature to an
+  oversized file (> ~350 lines), split its responsibilities into clean modules first, keep
+  tests green, and only then add the new feature.
+- **No silent catch blocks or unverified comments** — every `catch` / `runCatching` must either
+  propagate an error state to the UI/caller, retry with backoff, or carry a 1-line comment
+  justifying why dropping the failure is safe. Never trust comments—verify referenced callers,
+  symbols, and invariants exist in code.
+- **No hand-rolled protocols or security boundaries** — never write raw TCP/HTTP parsers,
+  custom auth schemes, or custom serialization from scratch when a small, standard library
+  exists.
 - `gradle/libs.versions.toml` — every dependency coordinate; no versions in the module file.
 - `app/lint-baseline.xml` + `abortOnError = true` — existing findings are frozen, a **new**
   lint error fails the build. Shrink the baseline over time rather than fixing 200 findings.

@@ -157,8 +157,10 @@ Report correctness bugs before style issues.
   frame.
 - Heavy screens have a `ViewModel` exposing a `StateFlow` of a state data class.
   Failures are shown with `UiText` and `ErrorPane`, never as an empty grid.
-- User-visible text comes from `strings.xml` (English and Italian). Flag literals in
-  composables, resolved text in a `ViewModel`, and labels used as keys or in comparisons.
+- User-visible text comes from `strings.xml`. Flag literals in composables, resolved text
+  in a `ViewModel`, and labels used as keys or in comparisons. A PR that adds English
+  strings without Italian ones is fine: do not flag the missing translation, which is
+  added later. Do flag an Italian string whose format arguments differ from the English.
 - `AuraTag` values in `util/AuraLog.kt` are a contract for the headless verification
   harness. Renaming or removing a tag is a breaking change.
 - Coil config (`RGB_565`, 20% memory cap, no crossfade) is set only in

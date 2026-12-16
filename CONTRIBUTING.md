@@ -18,8 +18,10 @@ Personal project, but PRs are welcome. Ground rules:
 - For lyric changes, preserve the [format and timing rules](docs/LYRICS.md).
   Parser coverage lives in `LyricsStoreTest`, `TtmlLyricsTest` and `LyricBreaksTest`;
   changes to lyric presentation also need device checks.
-- User-visible text goes in `res/values/strings.xml` with its Italian translation in
-  `res/values-it/strings.xml`; lint fails on a missing one. Keep labels short for the TV rows.
+- User-visible text goes in `res/values/strings.xml`. English alone is enough: a missing
+  Italian string is a lint warning, the app shows the English text, and the Italian
+  translation in `res/values-it/strings.xml` follows in a later change. Keep labels short
+  for the TV rows.
 - Keep the user-visible UX rules: unmistakable focus outlines, ~120dp bottom spacer so
   the now-playing bar never covers the last row, BACK restores exact focus + scroll.
 

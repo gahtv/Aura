@@ -22,7 +22,7 @@ sealed interface UiText {
 @Composable
 fun UiText.resolve(): String = when (this) {
     is UiText.Raw -> value
-    is UiText.Res -> stringResource(id, *args.map { it.toString() }.toTypedArray())
+    is UiText.Res -> if (args.isEmpty()) stringResource(id) else stringResource(id, *args.map { it.toString() }.toTypedArray())
 }
 
 /** The failure's own message, or [fallback] when it has none. */

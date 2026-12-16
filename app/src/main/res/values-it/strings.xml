@@ -246,6 +246,7 @@
     <string name="search_voice_unavailable">Ricerca vocale non disponibile su questo dispositivo</string>
     <string name="search_recent">Ricerche recenti</string>
     <string name="search_recent_hint">Tieni premuto OK per rimuovere una ricerca recente</string>
+    <string name="search_clear_history">Cancella cronologia</string>
     <string name="search_no_results">Nessun risultato per “%1$s”</string>
     <string name="search_albums_playlists">Album e playlist</string>
     <string name="search_remote_tip">Suggerimento: cerca più in fretta dal telefono con Aura Remote</string>
@@ -331,8 +332,12 @@
     <string name="settings_web_lyrics_note">Quando il server non ha il testo di un brano, lo cerca su LRCLIB. %1$s invia brano, artista, album e durata: nient\'altro.</string>
     <string name="settings_profiles">Profili</string>
     <string name="settings_add_account">Aggiungi account</string>
+    <string name="settings_add_account_title">Aggiungere un account?</string>
+    <string name="settings_add_account_message">La riproduzione si ferma e la libreria in cache viene svuotata. Tornerai alla schermata di accesso con %1$s già inserito, pronto per entrare con un altro account. I profili salvati restano.</string>
     <string name="settings_session">Sessione</string>
     <string name="settings_sign_out">Esci</string>
+    <string name="settings_sign_out_title">Uscire?</string>
+    <string name="settings_sign_out_message">La riproduzione si ferma e la libreria in cache viene svuotata. Tornerai alla schermata di accesso con %1$s già inserito. Gli altri profili salvati restano su questa TV.</string>
 
     <!-- Remote pairing prompt -->
     <string name="pairing_title">Consentire il controllo remoto?</string>

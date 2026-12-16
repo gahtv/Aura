@@ -109,7 +109,7 @@
     <string name="home_hero_playlist">PLAYLIST</string>
     <string name="home_hero_track">TRACK</string>
     <plurals name="home_hero_playlist_tracks">
-        <item quantity="one">%1$d tracks</item>
+        <item quantity="one">%1$d track</item>
         <item quantity="other">%1$d tracks</item>
     </plurals>
 

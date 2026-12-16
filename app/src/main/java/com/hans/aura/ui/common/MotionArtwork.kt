@@ -78,6 +78,7 @@ fun MotionArtwork(
             if (source?.servesMotionArtwork != true || itemId.isNullOrBlank()) {
                 null
             } else {
+                // Best-effort motion artwork lookup: fall back to the static cover on URL resolution failure.
                 runCatching { source.motionArtworkUrl(itemId) }.getOrNull()
             }
         }

@@ -68,7 +68,17 @@ class JellyfinSource(
     override suspend fun albumBio(itemId: String): String? = bio(itemId)
 
     private suspend fun bio(itemId: String): String? {
-        if (!bios.containsKey(itemId)) item(itemId)
+        if (!bios.containsKey(itemId)) {
+            try {
+                item(itemId)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                // Best-effort editorial bio fetch: fall back to no bio on server/network failure.
+                android.util.Log.w("AURA_DETAIL", "bio fetch failed for item=$itemId: ${e.message}")
+                return null
+            }
+        }
         return bios[itemId]?.takeIf { it.isNotBlank() }
     }
 

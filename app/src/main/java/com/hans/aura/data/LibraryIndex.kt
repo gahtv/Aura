@@ -121,7 +121,14 @@ class LibraryIndex(
     }
 
     private suspend fun sync(session: Session, key: String, force: Boolean) {
-        val ready = runCatching { dao.scope(key)?.ready == true }.getOrDefault(false)
+        val ready = try {
+            dao.scope(key)?.ready == true
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Best-effort scope check: if the local DB read fails, treat index as not ready and let sync run.
+            false
+        }
         val sync = LibraryIndexSync(this, api(), session.userId, key)
         try {
             val result = sync.run(force)

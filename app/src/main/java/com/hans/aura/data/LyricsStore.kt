@@ -184,7 +184,9 @@ object LyricsStore {
             throw e
         } catch (e: HttpException) {
             return if (e.code() == 404) emptyList() else null
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // Transient fetch failure: returning null skips caching so the next view retries.
+            android.util.Log.w("AURA_LYRICS", "server lyrics fetch failed for item=$itemId: ${e.message}")
             return null
         }
         return parseResponseOffMain(response, isSpatial)
@@ -261,7 +263,15 @@ object LyricsStore {
      */
     suspend fun fetchPreferred(api: JellyfinApi, itemId: String, isSpatial: Boolean = false): List<LyricLine> {
         (MusicSources.current as? JellyfinSource)?.let { return it.jellyfinLyrics(itemId, isSpatial) }
-        val fromSource = runCatching { MusicSources.current?.lyrics(itemId) }.getOrNull()
+        val fromSource = try {
+            MusicSources.current?.lyrics(itemId)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            // Best-effort source lyrics read: fall through to the server /Audio/{id}/lyrics endpoint.
+            android.util.Log.w("AURA_LYRICS", "source lyrics read failed for item=$itemId: ${e.message}")
+            null
+        }
         if (!fromSource.isNullOrBlank()) {
             val parsed = withContext(Dispatchers.Default) { parseLyricsText(fromSource, isSpatial) }
             android.util.Log.i("AURA_LYRICS", "source item=$itemId chars=${fromSource.length} lines=${parsed.size}")

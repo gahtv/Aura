@@ -5,6 +5,8 @@ import com.hans.aura.model.Artist
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Track
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -231,5 +233,12 @@ suspend fun MediaRepository.atmosAlbumIds(): Set<String> = withContext(Dispatche
 suspend fun MediaRepository.atmosCatalog(): AtmosCatalog.Catalog = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosCatalog() }
     val uid = userId() ?: return@withContext AtmosCatalog.Catalog()
-    runCatching { atmosCatalog.catalog(api(), uid) }.getOrDefault(AtmosCatalog.Catalog())
+    try {
+        atmosCatalog.catalog(api(), uid)
+    } catch (c: CancellationException) {
+        throw c
+    } catch (e: Exception) {
+        AuraLog.w(AuraTag.ATMOS, "atmos catalog scan failed: ${e.message}", e)
+        throw e
+    }
 }

@@ -113,7 +113,11 @@ internal suspend fun queryItemsImpl(api: JellyfinApi, userId: String, q: Library
                     imageTypeLimit = q.imageTypeLimit,
                     nameStartsWithOrGreater = q.nameStartsWithOrGreater
                 )
-            }.onFailure { if (it is CancellationException) throw it }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                // Best-effort fanout: a playlist query failure must not discard matched music-library items.
+                Log.w(LIBS_TAG, "playlist query failed: ${it.message}")
+            }
         )
     } else emptyList()
     LibraryFilter.cursorStore.logStrategy(q.includeItemTypes, libs)
@@ -196,7 +200,11 @@ internal suspend fun queryItemsBoundedImpl(
                             imageTypeLimit = q.imageTypeLimit,
                             nameStartsWithOrGreater = q.nameStartsWithOrGreater
                         )
-                    }.onFailure { if (it is CancellationException) throw it }
+                    }.onFailure {
+                        if (it is CancellationException) throw it
+                        // Best-effort bounded fanout: drop failed playlist branch so library matches still return.
+                        Log.w(LIBS_TAG, "playlist query failed: ${it.message}")
+                    }
                     completed.add(result)
                 })
             } else emptyList()

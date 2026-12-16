@@ -16,6 +16,7 @@ object DeviceNames {
     @Volatile private var name: String = "Android TV"
 
     fun init(context: Context) {
+        // Best-effort device name lookup: restricted Settings.Global falls back to Build.MODEL / "Android TV".
         val global = runCatching {
             Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
         }.getOrNull()?.trim()

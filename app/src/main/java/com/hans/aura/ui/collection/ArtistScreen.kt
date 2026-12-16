@@ -149,8 +149,14 @@ private fun ArtistContent(
     var showBioDialog by remember { mutableStateOf(false) }
     var sourceBio by remember(artist.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(artist.id) {
-        sourceBio = runCatching { com.hans.aura.data.MusicSources.current?.artistBio(artist.id) }
-            .getOrNull()
+        sourceBio = try {
+            com.hans.aura.data.MusicSources.current?.artistBio(artist.id)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Best-effort editorial bio fetch: fall back to the artist's overview field on failure.
+            null
+        }
     }
     val bio = sourceBio?.takeIf { it.isNotBlank() } ?: state.overview
 

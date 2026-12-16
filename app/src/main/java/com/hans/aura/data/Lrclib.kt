@@ -151,6 +151,7 @@ class Lrclib {
             }
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return null
+            // Best-effort third-party JSON parse: malformed LRCLIB body falls back to search/no-lyrics.
             return runCatching { parseResponse(body) }.getOrNull()
         }
     }
@@ -168,6 +169,7 @@ class Lrclib {
             }
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return emptyList()
+            // Best-effort third-party JSON parse: malformed LRCLIB search response treats track as unfound.
             return runCatching { json.decodeFromString(trackListSerializer, body) }.getOrDefault(emptyList())
         }
     }

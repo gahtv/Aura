@@ -84,7 +84,12 @@ class AuthStore(context: Context) {
     val savedSessions: List<Session>
         get() {
             val raw = prefs.getString(KEY_SAVED_SESSIONS, null) ?: return emptyList()
+            // Best-effort decode: corrupt saved-sessions JSON drops to empty list so sign-in stays usable.
             return runCatching { json.decodeFromString(sessionsSerializer, raw) }
+                .onFailure { e ->
+                    // Never log raw JSON or exception message here because saved sessions contain access tokens.
+                    android.util.Log.w("AURA_AUTH", "saved sessions decode failed (${e::class.java.simpleName})")
+                }
                 .getOrDefault(emptyList())
                 .map(::normalizeSession)
         }

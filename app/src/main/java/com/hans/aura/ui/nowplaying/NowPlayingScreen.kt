@@ -124,7 +124,8 @@ private fun NowPlayingContent(
     val isPlaying by player.isPlaying.collectAsState()
     var lyricsOrigin by remember { mutableStateOf<FocusRequester?>(null) }
     val showLyrics = lyricsOrigin != null
-    // Own scope for the heart toggle (a favourite write is fire-and-forget).
+    // Screen-local work; favourite writes run on the session mutation scope so
+    // leaving this screen does not cancel them.
     val npScope = rememberCoroutineScope()
 
     // Tell the mirror link which face of this screen is up, so a remote shows
@@ -519,7 +520,7 @@ private fun NowPlayingContent(
                                         favorite = currentItem?.let { app.container.session.favorites.isFavorite(it) } == true,
                                         onToggleFavorite = currentItem?.let { cur ->
                                             {
-                                                npScope.launch {
+                                                app.container.mutations.scope.launch {
                                                     app.container.media.toggleFavorite(cur)
                                                 }
                                             }

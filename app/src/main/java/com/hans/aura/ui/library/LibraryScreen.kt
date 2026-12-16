@@ -354,7 +354,7 @@ internal fun LibraryScreen(
                             onLongPress = { trackMenu(track) },
                             favorite = app.container.session.favorites.isFavorite(track),
                             onToggleFavorite = {
-                                scope.launch {
+                                app.container.mutations.scope.launch {
                                     app.container.media.toggleFavorite(track)
                                 }
                             }
@@ -413,7 +413,7 @@ internal fun LibraryScreen(
                             } else null,
                             onToggleFavorite = if (kind != "Artists") {
                                 {
-                                    scope.launch {
+                                    app.container.mutations.scope.launch {
                                         app.container.media.toggleFavorite(item)
                                     }
                                 }

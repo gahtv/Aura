@@ -154,7 +154,7 @@ object ContextMenus {
         }
         // Liked songs sit FIRST — above "Play next" and above the playlist
         // reorder rows (inserted after them so nothing can push it down).
-        actions.add(0, favoriteAction(app, scope, track))
+        actions.add(0, favoriteAction(app, track))
         return ContextMenuSpec(
             title = track.name,
             subtitle = track.artistNames.ifBlank { null },
@@ -197,7 +197,7 @@ object ContextMenus {
         return ContextMenuSpec(
             title = album.name,
             subtitle = (album as? Album)?.let { it.albumArtist ?: it.artistNames.ifBlank { null } },
-            actions = listOf(favoriteAction(app, scope, album)) + actions
+            actions = listOf(favoriteAction(app, album)) + actions
         )
     }
 
@@ -235,7 +235,6 @@ object ContextMenus {
      */
     private fun favoriteAction(
         app: AuraApp,
-        scope: CoroutineScope,
         item: com.hans.aura.model.MediaItem
     ): ContextAction {
         val liked = app.container.session.favorites.isFavorite(item)
@@ -243,7 +242,9 @@ object ContextMenus {
             if (liked) "Remove from favorites" else "Add to favorites",
             if (liked) R.drawable.ic_favorite_fill1 else R.drawable.ic_favorite
         ) {
-            scope.launch {
+            // Session mutation scope: dismissing the menu or leaving the screen must not
+            // cancel the write; sign-out / profile switch still cancels it on reset.
+            app.container.mutations.scope.launch {
                 val userId = SourceQueries.session()?.userId
                 if (userId == null) {
                     Log.w(TAG, "favourite toggle skipped: no session")

@@ -79,12 +79,12 @@ per-device token registry.
 
 HTTP is unencrypted and the listener is not restricted to a particular interface or
 subnet. Use only on a trusted LAN; do not expose port 8099 to the internet. Responses
-are standard HTTP/1.1 and all include `Cache-Control: no-store`. Pair requests wait for
-consent on a bounded pool of HTTP workers; other requests can proceed during pairing.
-Pairing prompts are serialized. Clients should use a pairing timeout longer than 90
-seconds. Incomplete requests are dropped after 2 seconds without input; this read
-timeout does not limit the consent wait. At capacity (8 active and 16 queued
-connections), new connections are closed.
+are standard HTTP/1.1 and all include `Cache-Control: no-store`. Pair requests suspend
+while waiting for consent; other requests can proceed during pairing. Pairing prompts
+are serialized. Clients should use a pairing timeout longer than 90 seconds. Incomplete
+requests are dropped after 2 seconds without input; this idle timeout does not limit the
+consent wait. Oversized or malformed request lines/headers are rejected immediately with
+400 and the connection is closed.
 
 ### State and navigation
 

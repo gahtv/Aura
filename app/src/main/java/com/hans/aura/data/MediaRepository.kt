@@ -339,5 +339,6 @@ class MediaRepository(
         libraryCache.clear()
         pagedLibrary.clear()
         atmosCatalog.clear()
+        AtmosFilter.resetCatalog()
     }
 }

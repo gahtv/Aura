@@ -735,6 +735,7 @@ class LibraryFilterTest {
         hide("lib-movies", "lib-playlists", "lib-mixed")
         val catalog = AtmosCatalog()
         catalog.clear()
+        AtmosFilter.resetCatalog()
         val tracks = mapOf<String?, List<JellyfinItem>>(
             "lib-music" to listOf(Fixtures.track("track").copy(albumId = "album"))
         )
@@ -751,6 +752,7 @@ class LibraryFilterTest {
         assertEquals(1, catalog.size)
         assertEquals(setOf("track"), AtmosFilter.trackIds())
         catalog.clear()
+        AtmosFilter.resetCatalog()
     }
 
     // ---- cache suffix -------------------------------------------------------

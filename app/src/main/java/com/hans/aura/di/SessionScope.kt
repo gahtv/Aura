@@ -2,12 +2,50 @@ package com.hans.aura.di
 
 import android.content.Context
 import com.hans.aura.data.AtmosCatalog
+import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.CacheDisk
 import com.hans.aura.data.Favorites
 import com.hans.aura.data.LibraryCache
+import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.Lrclib
 import com.hans.aura.data.PagedLibrary
+import com.hans.aura.ui.library.SortMode
+import com.hans.aura.ui.library.sortModesFor
 import com.hans.aura.ui.theme.ArtworkSeedCache
+
+/**
+ * Session-owned Library browse view preferences: the selected sort per tab
+ * (Liked has its own key) and the per-view "Only Atmos" pill override. Held
+ * here instead of file-private singletons so sign-out and profile switches
+ * clear them with the rest of the session.
+ */
+class LibraryViewPrefs {
+    private val sortModes = mutableMapOf<String, SortMode>()
+    private val atmosOverrides = mutableMapOf<String, Boolean>()
+
+    @Synchronized
+    fun sortMode(key: String, kind: String): SortMode =
+        sortModes[key] ?: sortModesFor(kind).first()
+
+    @Synchronized
+    fun setSortMode(key: String, mode: SortMode) {
+        sortModes[key] = mode
+    }
+
+    @Synchronized
+    fun atmosOverride(key: String): Boolean = atmosOverrides[key] ?: false
+
+    @Synchronized
+    fun setAtmosOverride(key: String, on: Boolean) {
+        atmosOverrides[key] = on
+    }
+
+    @Synchronized
+    fun clear() {
+        sortModes.clear()
+        atmosOverrides.clear()
+    }
+}
 
 /**
  * Owns every session-scoped in-memory and disk-backed cache store.
@@ -22,7 +60,8 @@ class SessionScope(
     val atmosCatalog: AtmosCatalog = AtmosCatalog(),
     val favorites: Favorites = Favorites(libraryCache, pagedLibrary),
     val artworkSeeds: ArtworkSeedCache = ArtworkSeedCache(),
-    val lrclib: Lrclib = Lrclib()
+    val lrclib: Lrclib = Lrclib(),
+    val libraryViewPrefs: LibraryViewPrefs = LibraryViewPrefs()
 ) {
     /** Pre-clear store sizes captured atomically by [reset] for `AURA_AUTH` logs. */
     data class EvictedCounts(
@@ -57,8 +96,13 @@ class SessionScope(
         favorites.clear()
         pagedLibrary.clear()
         atmosCatalog.clear()
+        AtmosFilter.resetCatalog()
         artworkSeeds.clear()
         lrclib.clear()
+        libraryViewPrefs.clear()
+        // In-flight library-list refreshes and paged cursors belong to the old
+        // session; reset them here so every teardown path owns this.
+        LibraryFilter.onSessionChanged()
         return counts
     }
 }

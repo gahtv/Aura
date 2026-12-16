@@ -180,6 +180,9 @@ object LibraryFilter {
         }
     }
 
+    internal val sessionGenerationSnapshot: Long
+        get() = synchronized(libraryListCommitLock) { sessionGeneration }
+
     /** Invalidates any in-flight library-list refresh started under an earlier session. */
     fun onSessionChanged() {
         synchronized(libraryListCommitLock) {

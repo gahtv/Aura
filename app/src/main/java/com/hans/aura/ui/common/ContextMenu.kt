@@ -92,7 +92,21 @@ object ContextMenuHost {
         pickerInvoker = invoker
         pickerTracks = tracks
     }
-    fun close() { current = null; pickerTracks = null; lastInvoker = null; pickerInvoker = null }
+    fun close() {
+        val main = android.os.Looper.getMainLooper()
+        if (main != null && android.os.Looper.myLooper() != main) {
+            android.os.Handler(main).post { clear() }
+        } else {
+            clear()
+        }
+    }
+
+    private fun clear() {
+        current = null
+        pickerTracks = null
+        lastInvoker = null
+        pickerInvoker = null
+    }
 }
 
 /**

@@ -54,6 +54,14 @@ object AtmosFilter {
         catalog = c
     }
 
+    /**
+     * Drops the session-scoped catalog (sign-out / profile switch) without
+     * touching [on], which mirrors the persisted Preference.
+     */
+    fun resetCatalog() {
+        catalog = AtmosCatalog.Catalog()
+    }
+
     fun albumIds(): Set<String> = catalog.albumIds
     fun trackIds(): Set<String> = catalog.trackIds
 

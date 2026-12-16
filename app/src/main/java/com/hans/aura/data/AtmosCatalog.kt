@@ -141,6 +141,5 @@ class AtmosCatalog {
         generation++
         cache.clear()
         disk?.write { clearAtmos() }
-        AtmosFilter.adopt(Catalog())
     }
 }

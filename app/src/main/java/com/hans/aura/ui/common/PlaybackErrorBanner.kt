@@ -1,5 +1,6 @@
 package com.hans.aura.ui.common
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +26,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.hans.aura.ui.player.PlaybackError
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
@@ -47,16 +47,19 @@ fun PlaybackErrorBanner(
     canRetry: Boolean,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    claimFocus: Boolean = true
 ) {
+    BackHandler(enabled = claimFocus, onBack = onDismiss)
+
     val primaryFocus = remember { FocusRequester() }
-    LaunchedEffect(canRetry) {
-        primaryFocus.requestFocusOnFrame()
+    LaunchedEffect(canRetry, claimFocus) {
+        if (claimFocus) primaryFocus.requestFocusOnFrame()
     }
 
     Row(
         modifier
-            .widthIn(max = 760.dp)
+            .widthIn(max = AuraSizes.errorBannerMaxWidth)
             .clip(AuraShapes.sheet)
             .background(AuraColors.PillBackgroundRaised)
             .border(AuraSizes.focusBorder, AuraColors.ErrorText, AuraShapes.sheet)

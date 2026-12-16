@@ -209,6 +209,7 @@ class PlaybackController(
         val sink = listener ?: return
         sink.onAttached(c)
         sink.onIsPlayingChanged(c.isPlaying)
+        c.playerError?.let { sink.onPlayerError(it) }
     }
 
     /**

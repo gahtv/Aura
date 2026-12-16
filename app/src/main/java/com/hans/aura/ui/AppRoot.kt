@@ -346,8 +346,10 @@ fun AppRoot() {
                 )
             }
         }
-        // Long-press context menus + their playlist picker, always on top.
-        ContextMenuHosts(app)
+        val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
+        val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
+            com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
+            pairingRequest != null
 
         playbackError?.let { error ->
             PlaybackErrorBanner(
@@ -355,11 +357,15 @@ fun AppRoot() {
                 canRetry = currentForAutoShow != null,
                 onRetry = player::retryPlayback,
                 onDismiss = player::clearPlaybackError,
+                claimFocus = !modalOverlayOpen,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = AuraSizes.bottomBarClearance)
             )
         }
+
+        // Long-press context menus + their playlist picker, always on top.
+        ContextMenuHosts(app)
 
         // Pairing consent (USB-debugging style): drawn last so nothing can sit
         // over it, and it owns focus while it is up.

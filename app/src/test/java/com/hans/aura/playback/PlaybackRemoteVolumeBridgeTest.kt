@@ -5,12 +5,17 @@ import android.content.Context
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.Session
 import com.hans.aura.data.ha.HaVolumeConfig
 import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.data.ha.HomeAssistantClient
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import java.lang.reflect.Proxy
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -201,6 +206,157 @@ class PlaybackRemoteVolumeBridgeTest {
         assertEquals(false, c.state.value.muted)
     }
 
+    @Test
+    fun `target switch serializes capabilities posts so delayed reset cannot overtake hydrated commands`() {
+        val allowAvrHydrate = CountDownLatch(1)
+        val initialPosted = CountDownLatch(1)
+        val resetPostStarted = CountDownLatch(1)
+        val releaseResetPost = CountDownLatch(1)
+        val finalPosted = CountDownLatch(1)
+        val inFlight = AtomicInteger(0)
+        val maxInFlight = AtomicInteger(0)
+        val postedCommands = Collections.synchronizedList(mutableListOf<List<String>>())
+        val jellyfinSocket = AtomicReference<WebSocket?>(null)
+
+        val tvState = stateJson(level = 0.30f, muted = false, entityId = "media_player.tv", name = "Living Room TV")
+        val avrState = stateJson(level = 0.45f, muted = false, entityId = "media_player.avr", name = "Living Room AVR")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                if (msg["type"]?.jsonPrimitive?.content == "auth") {
+                                    webSocket.send("""{"type":"auth_ok"}""")
+                                }
+                            }
+                        }
+                    )
+                    path == "/api/states/media_player.tv" && request.method == "GET" ->
+                        MockResponse().setBody(tvState)
+                    path == "/api/states/media_player.avr" && request.method == "GET" -> {
+                        allowAvrHydrate.await(5, TimeUnit.SECONDS)
+                        MockResponse().setBody(avrState)
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+
+        val jellyfinServer = MockWebServer()
+        jellyfinServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/socket")) {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            jellyfinSocket.set(webSocket)
+                        }
+
+                        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = Unit
+                    })
+                }
+                if (path == "/Sessions/Capabilities/Full" && request.method == "POST") {
+                    val active = inFlight.incrementAndGet()
+                    maxInFlight.accumulateAndGet(active, ::maxOf)
+                    try {
+                        val body = request.body.readUtf8()
+                        val cmds = Json.parseToJsonElement(body).jsonObject
+                            .getValue("SupportedCommands").jsonArray
+                            .map { it.jsonPrimitive.content }
+                        val hasVolume = "SetVolume" in cmds
+                        if (!hasVolume && initialPosted.count == 0L) {
+                            resetPostStarted.countDown()
+                            releaseResetPost.await(5, TimeUnit.SECONDS)
+                        }
+                        postedCommands.add(cmds)
+                        if (hasVolume && initialPosted.count > 0L) {
+                            initialPosted.countDown()
+                        } else if (hasVolume && resetPostStarted.count == 0L) {
+                            finalPosted.countDown()
+                        }
+                        return MockResponse().setResponseCode(204)
+                    } finally {
+                        inFlight.decrementAndGet()
+                    }
+                }
+                return MockResponse().setResponseCode(404)
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        jellyfinServer.start()
+        try {
+            config = HaVolumeConfig(
+                enabled = true,
+                serverUrl = server.url("/").toString().trimEnd('/'),
+                accessToken = "token",
+                entityId = "media_player.tv",
+                entityName = "Living Room TV",
+                volumeStepPercent = 5,
+                bridgeJellyfinVolume = true
+            )
+            val c = HomeAssistantVolumeController(
+                client = HomeAssistantClient(),
+                configProvider = { config },
+                debounceMs = 40L
+            )
+            controller = c
+            c.refreshConfig()
+            awaitState { it.entityId == "media_player.tv" && it.supportsSet && it.connected }
+
+            val jfUrl = jellyfinServer.url("/").toString().trimEnd('/')
+            jellyfin.auth.installSession(Session(jfUrl, "user", "Test", "jf-token", "device-1"))
+            val r = createRemote(c)
+            r.start()
+
+            assertTrue("initial capabilities should be posted", initialPosted.await(5, TimeUnit.SECONDS))
+
+            // Switch target: refreshConfig() resets capabilities while AVR state fetch is still pending.
+            config = config.copy(entityId = "media_player.avr", entityName = "Living Room AVR")
+            c.refreshConfig()
+
+            assertTrue("reset capabilities POST should start", resetPostStarted.await(5, TimeUnit.SECONDS))
+
+            // Hydrate the AVR while the reset POST is still in-flight on the server.
+            allowAvrHydrate.countDown()
+            awaitState { it.entityId == "media_player.avr" && it.supportsSet }
+            Thread.sleep(80)
+            assertEquals("hydrated POST must wait for in-flight reset POST", 1, maxInFlight.get())
+
+            // Complete the delayed reset POST and verify the coalesced hydrated POST follows it.
+            releaseResetPost.countDown()
+            assertTrue("hydrated capabilities POST should follow reset", finalPosted.await(5, TimeUnit.SECONDS))
+            assertEquals("capabilities POSTs must never overlap", 1, maxInFlight.get())
+            assertEquals(
+                baseCommands + listOf(
+                    "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
+                ),
+                postedCommands.last()
+            )
+        } finally {
+            releaseResetPost.countDown()
+            allowAvrHydrate.countDown()
+            remote?.stop()
+            remote = null
+            jellyfinSocket.get()?.close(1000, null)
+            jellyfinServer.shutdown()
+            jellyfin.auth.clear()
+        }
+    }
+
     private fun startController(
         level: Float,
         muted: Boolean,
@@ -325,8 +481,13 @@ class PlaybackRemoteVolumeBridgeTest {
         remote.handle(message)
     }
 
-    private fun stateJson(level: Float, muted: Boolean): String =
-        """{"entity_id":"media_player.avr","state":"on","attributes":{""" +
-            """"friendly_name":"Aura Dummy AVR","supported_features":1036,""" +
+    private fun stateJson(
+        level: Float,
+        muted: Boolean,
+        entityId: String = "media_player.avr",
+        name: String = "Aura Dummy AVR"
+    ): String =
+        """{"entity_id":"$entityId","state":"on","attributes":{""" +
+            """"friendly_name":"$name","supported_features":1036,""" +
             """"volume_level":$level,"is_volume_muted":$muted}}"""
 }

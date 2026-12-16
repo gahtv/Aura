@@ -18,9 +18,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
+import kotlin.coroutines.resume
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -59,7 +62,8 @@ class PlaybackRemote(
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val main = Handler(Looper.getMainLooper())
     private var ws: WebSocket? = null
-    private var client: OkHttpClient? = null
+    @Volatile private var client: OkHttpClient? = null
+    private val capabilitiesPublishRequests = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
         val session = jellyfin.auth.session ?: return
@@ -75,6 +79,15 @@ class PlaybackRemote(
                 while (true) {
                     delay(30_000)
                     ws?.send(buildJsonObject { put("MessageType", "KeepAlive") }.toString())
+                }
+            }
+            launch {
+                // Single serialized capabilities publisher shared by WebSocket
+                // onOpen and HA volume state updates. Coalesces bursts while a
+                // POST is in flight so an earlier reset can never overtake a
+                // later hydrated capability list on the server.
+                for (trigger in capabilitiesPublishRequests) {
+                    postCapabilities(session.accessToken, session.deviceId, session.serverUrl)
                 }
             }
             launch {
@@ -94,7 +107,7 @@ class PlaybackRemote(
                     if (next != advertised) {
                         advertised = next
                         AuraLog.i(AuraTag.REMOTE, "ha volume commands=$next; refreshing capabilities")
-                        postCapabilities(session.accessToken, session.deviceId, session.serverUrl)
+                        requestCapabilitiesPublish()
                     }
                 }
             }
@@ -102,8 +115,13 @@ class PlaybackRemote(
         }
     }
 
+    private fun requestCapabilitiesPublish() {
+        capabilitiesPublishRequests.trySend(Unit)
+    }
+
     /** Raw POST — the Retrofit path didn't bind capabilities reliably on Jellyfin 12. */
-    private fun postCapabilities(token: String, deviceId: String, serverUrl: String) {
+    private suspend fun postCapabilities(token: String, deviceId: String, serverUrl: String) {
+        val http = client ?: return
         val volume = haVolume
         val bridgeActive = volume?.isJellyfinBridgeActive() == true
         val body = capabilitiesJson(bridgeActive, volume?.state?.value)
@@ -116,17 +134,27 @@ class PlaybackRemote(
             )
             .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
             .build()
-        val http = client ?: return
-        http.newCall(req).enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
-                AuraLog.w(AuraTag.REMOTE, "capabilities failed: ${e.message}")
-            }
+        val call = http.newCall(req)
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            try {
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        AuraLog.w(AuraTag.REMOTE, "capabilities failed: ${e.message}")
+                        if (cont.isActive) cont.resume(Unit)
+                    }
 
-            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                AuraLog.i(AuraTag.REMOTE, "capabilities posted: ${response.code}")
-                response.close()
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        AuraLog.i(AuraTag.REMOTE, "capabilities posted: ${response.code}")
+                        response.close()
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                })
+            } catch (e: Exception) {
+                AuraLog.w(AuraTag.REMOTE, "capabilities enqueue failed: ${e.message}")
+                if (cont.isActive) cont.resume(Unit)
             }
-        })
+        }
     }
 
     private suspend fun connectWithRetry(token: String, deviceId: String, serverUrl: String) {
@@ -170,7 +198,7 @@ class PlaybackRemote(
                     put("MessageType", "SessionsStart")
                     put("Data", "0,1500,3000")
                 }.toString())
-                postCapabilities(token, deviceId, serverUrl)
+                requestCapabilitiesPublish()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -360,6 +388,7 @@ class PlaybackRemote(
      * service and keep the process's network stack alive.
      */
     fun stop() {
+        capabilitiesPublishRequests.close()
         scope.cancel()
         runCatching { ws?.close(1001, "app closing") }
         ws = null

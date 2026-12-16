@@ -55,7 +55,7 @@
     <string name="volume_normalization_track">Track</string>
     <string name="volume_normalization_album">Album</string>
     <string name="screensaver_title">Screensaver</string>
-    <string name="screensaver_hint">Select Aura in the TV\'s screensaver settings to see your music while the TV is idle. A clock is shown when nothing is playing.</string>
+    <string name="screensaver_hint">Select Aura in the TV\'s screensaver settings to see your music while the TV is idle. A clock is shown when nothing is playing. Google TV only offers Ambient mode there: use Also inside Aura instead.</string>
     <string name="screensaver_cover">Cover</string>
     <string name="screensaver_lyrics">Lyrics</string>
     <string name="screensaver_visualizer">Visualizer</string>

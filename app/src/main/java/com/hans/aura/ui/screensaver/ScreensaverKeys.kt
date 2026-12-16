@@ -1,11 +1,12 @@
 package com.hans.aura.ui.screensaver
 
 import android.view.KeyEvent
+import com.hans.aura.ui.player.PlayerConnection
 
 /**
  * Keys that act on the music and not on the screen: they leave a screensaver up.
- * A window that does not handle them hands them to the platform, which controls
- * the volume or the active media session, exactly as on any other screen.
+ * Transport keys act on the app's player ([handleTransportKey]); the rest go to the
+ * platform, which controls the volume, exactly as on any other screen.
  */
 internal fun isPlaybackKey(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_MEDIA_PLAY,
@@ -21,4 +22,41 @@ internal fun isPlaybackKey(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_VOLUME_DOWN,
     KeyEvent.KEYCODE_VOLUME_MUTE -> true
     else -> false
+}
+
+/** What a transport key asks of the player. */
+internal enum class Transport { TOGGLE, PLAY, PAUSE, NEXT, PREVIOUS }
+
+internal fun transportFor(keyCode: Int): Transport? = when (keyCode) {
+    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> Transport.TOGGLE
+    KeyEvent.KEYCODE_MEDIA_PLAY -> Transport.PLAY
+    KeyEvent.KEYCODE_MEDIA_PAUSE -> Transport.PAUSE
+    KeyEvent.KEYCODE_MEDIA_NEXT -> Transport.NEXT
+    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Transport.PREVIOUS
+    else -> null
+}
+
+/**
+ * Acts on a transport key with the app's own player while a screensaver is up. Some
+ * devices (Google TV Streamer) never hand a key the window passed on to the media
+ * session, so the screensaver does not rely on the platform for these. True: the key
+ * is ours, press and release; it acts once, on the press. False: the platform has it,
+ * as before, when there is no player or the key is not a transport key.
+ */
+internal fun handleTransportKey(event: KeyEvent, player: PlayerConnection?): Boolean =
+    performTransportKey(event, player?.let { p -> { transport: Transport -> p.perform(transport) } })
+
+internal fun performTransportKey(event: KeyEvent, perform: ((Transport) -> Unit)?): Boolean {
+    val transport = transportFor(event.keyCode) ?: return false
+    if (perform == null) return false
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) perform(transport)
+    return true
+}
+
+private fun PlayerConnection.perform(transport: Transport) = when (transport) {
+    Transport.TOGGLE -> playPause()
+    Transport.PLAY -> if (!isPlaying.value) playPause() else Unit
+    Transport.PAUSE -> if (isPlaying.value) playPause() else Unit
+    Transport.NEXT -> next()
+    Transport.PREVIOUS -> previous()
 }

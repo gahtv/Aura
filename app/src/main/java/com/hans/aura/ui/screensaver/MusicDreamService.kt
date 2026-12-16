@@ -74,7 +74,7 @@ class MusicDreamService : DreamService() {
     private val keys = DreamKeys()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = when (keys.route(event)) {
-        DreamKeys.Route.PLATFORM -> false
+        DreamKeys.Route.PLAYBACK -> handleTransportKey(event, (application as AuraApp).container.player.value)
         DreamKeys.Route.DREAM -> super.dispatchKeyEvent(event)
         DreamKeys.Route.SWALLOW -> true
     }
@@ -85,15 +85,16 @@ class MusicDreamService : DreamService() {
  * on a key it is given: on the press, or on the release of a confirm key where
  * `dream_handles_confirm_keys` is set (Android 16). A release is passed on only after
  * its press: one pressed before the dream opened, for example on "Start now", must not
- * end it at once.
+ * end it at once. Playback keys never wake it: transport keys act on the app's player,
+ * volume keys go to the platform.
  */
 internal class DreamKeys {
-    enum class Route { PLATFORM, DREAM, SWALLOW }
+    enum class Route { PLAYBACK, DREAM, SWALLOW }
 
     private val pressed = mutableSetOf<Int>()
 
     fun route(event: KeyEvent): Route = when {
-        isPlaybackKey(event.keyCode) -> Route.PLATFORM
+        isPlaybackKey(event.keyCode) -> Route.PLAYBACK
         event.action == KeyEvent.ACTION_DOWN -> {
             pressed += event.keyCode
             Route.DREAM

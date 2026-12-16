@@ -103,15 +103,15 @@ class IdleScreensaverTest {
     }
 
     @Test
-    fun mediaAndVolumeKeysReachThePlatformAndLeaveItUp() {
+    fun mediaKeysReachThePlayerVolumeKeysThePlatformAndItStaysUp() {
         show()
         idle()
-        for (code in listOf(
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_VOLUME_UP
-        )) {
-            assertEquals(false, key(KeyEvent.ACTION_DOWN, code))
-            assertEquals(false, key(KeyEvent.ACTION_UP, code))
+        for (code in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT)) {
+            assertEquals(true, key(KeyEvent.ACTION_DOWN, code))
+            assertEquals(true, key(KeyEvent.ACTION_UP, code))
         }
+        assertEquals(false, key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP))
+        assertEquals(false, key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP))
         advance(1_000)
         assertTrue(state.showing)
     }
@@ -231,5 +231,5 @@ class IdleScreensaverTest {
         key(KeyEvent.ACTION_DOWN, code).also { key(KeyEvent.ACTION_UP, code) }
 
     private fun key(action: Int, code: Int, repeat: Int = 0): Boolean? =
-        compose.runOnUiThread<Boolean?> { state.onKey(KeyEvent(0, 0, action, code, repeat)) }
+        compose.runOnUiThread<Boolean?> { state.onKey(KeyEvent(0, 0, action, code, repeat), app.container.player.value) }
 }

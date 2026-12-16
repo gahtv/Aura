@@ -70,12 +70,13 @@ class IdleScreensaver {
     /**
      * Sees every key before the app does. Null: not ours, carry on. Otherwise the
      * result of `dispatchKeyEvent`: true swallows the key, and false hands it to the
-     * platform past the hidden screen, which might use a media key for itself.
+     * platform past the hidden screen, which controls the volume. Transport keys act
+     * on [player] and leave the screensaver up.
      */
-    fun onKey(event: KeyEvent): Boolean? {
+    fun onKey(event: KeyEvent, player: PlayerConnection? = null): Boolean? {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         return when {
-            showing && isPlaybackKey(event.keyCode) -> false
+            showing && isPlaybackKey(event.keyCode) -> handleTransportKey(event, player)
             showing && pressed -> {
                 dismissKey = event.keyCode
                 dismiss()

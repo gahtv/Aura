@@ -124,6 +124,21 @@ class MusicDreamServiceTest {
     }
 
     @Test
+    fun withAPlayerTheDreamKeepsMediaKeysAndStaysUp() {
+        app.connectPlayer(Fixtures.domainTrack("Song"), playing = true)
+        val activity = attach()
+        dream.onDreamingStarted()
+        for (code in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+            assertTrue(dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+            assertTrue(dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)))
+        }
+        assertFalse("volume stays with the platform",
+            dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)))
+        assertFalse(activity.isFinishing)
+        dream.onDetachedFromWindow()
+    }
+
+    @Test
     fun aConfirmKeyReleaseFollowsItsPress() {
         val keys = DreamKeys()
         val center = KeyEvent.KEYCODE_DPAD_CENTER
@@ -133,7 +148,7 @@ class MusicDreamServiceTest {
         // Android 16 wakes on this release; older versions already woke on the press.
         assertEquals(DreamKeys.Route.DREAM, keys.route(KeyEvent(KeyEvent.ACTION_UP, center)))
         assertEquals("only once", DreamKeys.Route.SWALLOW, keys.route(KeyEvent(KeyEvent.ACTION_UP, center)))
-        assertEquals(DreamKeys.Route.PLATFORM,
+        assertEquals(DreamKeys.Route.PLAYBACK,
             keys.route(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
     }
 

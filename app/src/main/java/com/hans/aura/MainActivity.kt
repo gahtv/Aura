@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // First of all: the key that ends the screensaver does nothing else, so
         // neither its press nor its release can move focus underneath.
-        screensaver.onKey(event)?.let { return it }
+        screensaver.onKey(event, (application as AuraApp).container.player.value)?.let { return it }
         return if (BuildConfig.DEBUG) {
             FocusTrace.withKey(event) { focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) } }
         } else focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) }

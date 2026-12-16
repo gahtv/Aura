@@ -155,7 +155,11 @@ internal class MirrorRequestTimeoutGate(private val timeoutSeconds: Int) : Chann
 
     override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
         if (msg is HttpResponse) {
-            closeAfterResponse = !HttpUtil.isKeepAlive(msg)
+            if (closeAfterResponse) {
+                HttpUtil.setKeepAlive(msg, false)
+            } else {
+                closeAfterResponse = !HttpUtil.isKeepAlive(msg)
+            }
         }
         if (msg is LastHttpContent) {
             promise.addListener { future ->

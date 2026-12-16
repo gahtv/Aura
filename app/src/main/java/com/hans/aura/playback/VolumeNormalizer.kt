@@ -100,6 +100,12 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
         gain = pendingGain
     }
 
+    /** A reset processor starts at unity, like a new one: no gain carries over to the next use. */
+    override fun onReset() {
+        pendingGain = 1f
+        gain = 1f
+    }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val output = replaceOutputBuffer(inputBuffer.remaining())
         while (inputBuffer.hasRemaining()) {

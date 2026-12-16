@@ -103,4 +103,17 @@ class VolumeNormalizerTest {
         assertEquals(AudioProcessor.AudioFormat.NOT_SET, processor.configure(format))
         assertFalse(processor.isActive)
     }
+
+    @Test
+    fun `a reset processor starts again at unity`() {
+        val processor = GainAudioProcessor()
+        val format = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)
+        processor.setNextGain(0.5f)
+        processor.configure(format)
+        processor.flush()
+        assertTrue(processor.isActive)
+        processor.reset()
+        assertEquals(AudioProcessor.AudioFormat.NOT_SET, processor.configure(format))
+        assertFalse(processor.isActive)
+    }
 }

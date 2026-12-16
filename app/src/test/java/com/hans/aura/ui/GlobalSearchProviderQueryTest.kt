@@ -96,7 +96,7 @@ class GlobalSearchProviderQueryTest {
         runBlocking(Dispatchers.IO) {
             val dao = app.container.cacheDatabase.libraryIndexDao()
             dao.deleteAllScopes()
-            val key = "${serverUrl.trimEnd('/')}|${session.userId}|*"
+            val key = "${serverUrl.trimEnd('/')}|${session.userId}|*|v${com.hans.aura.data.LibraryIndex.PAYLOAD_VERSION}"
             val scopeId = dao.insertScope(
                 IndexScope(
                     key = key,

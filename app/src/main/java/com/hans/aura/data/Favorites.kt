@@ -24,19 +24,16 @@ import androidx.compose.runtime.setValue
  * survive restarts anyway because they live on the server and come back in
  * every item's UserData.
  */
-object Favorites {
-    private const val TAG = "AURA_FAV"
-
-    /** Hard ceiling on the client-side favourite scan (library selection on). */
-    private const val MAX_SCAN = 20_000
-
+class Favorites(
+    private val libraryCache: LibraryCache = LibraryCache(),
+    private val pagedLibrary: PagedLibrary = PagedLibrary()
+) {
     /** id -> isFavorite, for items toggled this session. Wins over UserData. */
     private var overrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
 
     /** When each override was made, as a [mark]; [IN_FLIGHT] until the server has answered. */
     private val madeAt = HashMap<String, Long>()
     private var lastMark = 0L
-    private const val IN_FLIGHT = Long.MAX_VALUE
 
     @Synchronized
     fun clear() {
@@ -126,7 +123,7 @@ object Favorites {
             store(after)
         } finally {
             evictCaches(userId, item)
-            LibraryCache.clearDiskLists()
+            libraryCache.clearDiskLists()
         }
         return after
     }
@@ -146,8 +143,8 @@ object Favorites {
      * be cached under multiple sorts and library selections.
      */
     private fun evictCaches(userId: String, item: MediaItem) {
-        LibraryCache.evict("home_recent:$userId")
-        (item as? Track)?.albumId?.let { LibraryCache.evict("col:$it") }
+        libraryCache.evict("home_recent:$userId")
+        (item as? Track)?.albumId?.let { libraryCache.evict("col:$it") }
         fun isLikedAtmosKey(key: String) = key.substringBefore('#').endsWith(":fav")
         fun isAffectedPage(key: String): Boolean =
             key.startsWith("lib_tracks:$userId:") || key.startsWith("lib_liked:$userId:") ||
@@ -156,11 +153,11 @@ object Favorites {
                     ":Random:" !in key) ||
                 (key.startsWith("lib_atmos_tracks:$userId:") && isLikedAtmosKey(key))
 
-        LibraryCache.evictWhere { key ->
+        libraryCache.evictWhere { key ->
             isAffectedPage(key) ||
                 (key.startsWith("atmos_audio:$userId:") && isLikedAtmosKey(key))
         }
-        PagedLibrary.evictWhere(::isAffectedPage)
+        pagedLibrary.evictWhere(::isAffectedPage)
         Log.d(TAG, "evict item=${item.id} album=${(item as? Track)?.albumId ?: "-"} userId=$userId")
     }
 
@@ -223,5 +220,13 @@ object Favorites {
             totalRecordCount = all.size,
             startIndex = startIndex
         )
+    }
+
+    private companion object {
+        const val TAG = "AURA_FAV"
+
+        /** Hard ceiling on the client-side favourite scan (library selection on). */
+        const val MAX_SCAN = 20_000
+        const val IN_FLIGHT = Long.MAX_VALUE
     }
 }

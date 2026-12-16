@@ -20,8 +20,10 @@ import com.hans.aura.AuraApp
 import com.hans.aura.BuildConfig
 import com.hans.aura.data.APP_NAME
 import com.hans.aura.data.AuthStore
+import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.ResumePoints
+import com.hans.aura.data.SourceSessionSnapshot
 import com.hans.aura.model.Track
 import com.hans.aura.data.Session
 import com.hans.aura.data.invalidateHistoryOnSuccess
@@ -125,7 +127,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 // A track start is the play event. Jellyfin learns it from the session
                 // reports; a backend with its own history has to be told.
-                val source = app.container.source
+                val source = MusicSources.current ?: app.container.source
                 if (mediaItem == null || !source.hasPlayHistory) return
                 val id = mediaItem.mediaId
                 if (id.isBlank()) return
@@ -147,8 +149,13 @@ class PlaybackService : MediaSessionService() {
         // /socket remote-control channel are Jellyfin server concepts. A source
         // without them gets neither, so nothing 404s on every tick and no
         // socket reconnect loop is ever started.
-        if (app.container.source.reportsPlayState) {
-            reporter = PlaybackReporter(app.jellyfin, player, onPlayReported = app.container.libraryIndex::recordPlay) {
+        if (MusicSources.current?.reportsPlayState == true) {
+            reporter = PlaybackReporter(
+                app.jellyfin,
+                player,
+                onPlayReported = app.container.libraryIndex::recordPlay,
+                libraryCache = app.container.session.libraryCache
+            ) {
                 audioOutput.released
             }
                 .also { it.start() }
@@ -200,12 +207,13 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildMediaItem(item: Track): MediaItem {
         val app = application as AuraApp
+        val source = MusicSources.current ?: app.container.source
         // The URI is the source's business, not the service's: a build can point
         // at a different backend without this file changing.
-        val uri = app.container.source.streamUri(
+        val uri = source.streamUri(
             itemId = item.id,
             container = item.container,
-            serverUrl = app.jellyfin.auth.session?.serverUrl
+            serverUrl = source.sessionSnapshot()?.serverUrl
         )
         return MediaItem.Builder()
             .setMediaId(item.id)
@@ -226,10 +234,7 @@ class PlaybackService : MediaSessionService() {
         // Direct-play HTTP source. The Authorization header is resolved per
         // DataSource creation, not once at service construction: a server switch
         // or a re-sign-in must never stream with the previous token/host.
-        val httpFactory = AuthDataSourceFactory(
-            sessionProvider = { app.jellyfin.auth.session },
-            deviceIdProvider = { app.jellyfin.deviceId }
-        )
+        val httpFactory = AuthDataSourceFactory { MusicSources.current?.sessionSnapshot() }
 
         val renderersFactory = NormalizingRenderersFactory(
             context,
@@ -298,27 +303,29 @@ class PlaybackService : MediaSessionService() {
  * the previous device id ("playback", which was not even this install's).
  * Reading session + device id lazily costs nothing and cannot go stale.
  */
-private class AuthDataSourceFactory(
-    private val sessionProvider: () -> Session?,
-    private val deviceIdProvider: () -> String
+internal class AuthDataSourceFactory(
+    private val snapshotProvider: () -> SourceSessionSnapshot? = { MusicSources.current?.sessionSnapshot() }
 ) : DataSource.Factory {
 
     // media3 marks the header-setter as unstable; the surface is unchanged in 1.6.
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    override fun createDataSource(): DataSource =
-        DefaultHttpDataSource.Factory()
+    override fun createDataSource(): DataSource {
+        val snapshot = snapshotProvider()
+        val factory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(
+        if (snapshot != null) {
+            factory.setDefaultRequestProperties(
                 mapOf(
                     "Authorization" to AuthStore.authHeader(
-                        sessionProvider(),
-                        deviceIdProvider(),
+                        snapshot,
                         APP_NAME,
                         BuildConfig.VERSION_NAME
                     )
                 )
             )
-            .createDataSource()
+        }
+        return factory.createDataSource()
+    }
 }
 
 /**
@@ -332,6 +339,7 @@ internal class PlaybackReporter(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
     ),
     private val onPlayReported: suspend (itemId: String) -> Unit = {},
+    private val libraryCache: com.hans.aura.data.LibraryCache? = null,
     private val isOutputReleased: () -> Boolean = { false }
 ) {
     private var playSessionId: String = java.util.UUID.randomUUID().toString()
@@ -345,6 +353,7 @@ internal class PlaybackReporter(
     private var lastTicksForCurrent = 0L
 
     fun start() {
+        if (MusicSources.current?.reportsPlayState == false) return
         // The service belongs to the session that started it, including ticks during teardown.
         val session = jellyfin.auth.session
         this.session = session
@@ -387,7 +396,7 @@ internal class PlaybackReporter(
                                             positionTicks = oldTicks,
                                             mediaSourceId = oldId
                                         )
-                                    ).invalidateHistoryOnSuccess(oldId)
+                                    ).invalidateHistoryOnSuccess(oldId, libraryCache)
                                 }.onFailure {
                                     AuraLog.w(AuraTag.REPORT, "stop failed: ${it.message}")
                                 }
@@ -411,7 +420,7 @@ internal class PlaybackReporter(
                         )
                         scope.launch {
                             runCatching {
-                                val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id)
+                                val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id, libraryCache)
                                 if (response.isSuccessful && jellyfin.auth.session?.userId == session?.userId) {
                                     onPlayReported(id)
                                 }
@@ -473,7 +482,7 @@ internal class PlaybackReporter(
                                         positionTicks = ticks,
                                         mediaSourceId = oldId
                                     )
-                                ).invalidateHistoryOnSuccess(oldId)
+                                ).invalidateHistoryOnSuccess(oldId, libraryCache)
                             }.onFailure {
                                 AuraLog.w(AuraTag.REPORT, "stop failed: ${it.message}")
                             }

@@ -164,6 +164,7 @@ class TrackWaveforms internal constructor(
 
     private fun read(file: File): TrackWaveform? {
         if (file.length() != TrackWaveform.SIZE.toLong()) return null
+        // Best-effort cache read: a missing or racing cache file simply triggers a fresh waveform decode.
         val levels = runCatching { file.readBytes() }.getOrNull() ?: return null
         // Last use decides what is dropped first.
         file.setLastModified(System.currentTimeMillis())

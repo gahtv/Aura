@@ -48,7 +48,7 @@ class HomeLayoutViewModelTest {
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         app.jellyfin.auth.installSession(session)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         HomeLayouts.reset()
         originalSource = MusicSources.current!!
         MusicSources.install(object : MusicSource by originalSource {
@@ -107,7 +107,7 @@ class HomeLayoutViewModelTest {
         closeModels()
         HomeLayouts.reset()
         MusicSources.install(originalSource)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         app.jellyfin.auth.clear()
     }
 

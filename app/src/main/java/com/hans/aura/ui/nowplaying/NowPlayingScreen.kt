@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
-import com.hans.aura.data.Favorites
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
@@ -103,7 +102,7 @@ fun NowPlayingScreen(
     onOpenArtist: (Artist) -> Unit = {},
     fromRail: Boolean = false
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val item by player.current.collectAsState()
     val artUrl = item?.albumArtwork?.url(session.serverUrl, maxWidth = 480)
     AuraDynamicTheme(artUrl) {
@@ -122,7 +121,7 @@ private fun NowPlayingContent(
     item: Track?,
     fromRail: Boolean
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val isPlaying by player.isPlaying.collectAsState()
     var lyricsOrigin by remember { mutableStateOf<FocusRequester?>(null) }
     val showLyrics = lyricsOrigin != null
@@ -530,7 +529,7 @@ private fun NowPlayingContent(
                                         player = player,
                                         isPlaying = isPlaying,
                                         playPauseFocus = playPauseFocus,
-                                        favorite = currentItem?.let { Favorites.isFavorite(it) } == true,
+                                        favorite = currentItem?.let { app.container.session.favorites.isFavorite(it) } == true,
                                         onToggleFavorite = currentItem?.let { cur ->
                                             {
                                                 npScope.launch {

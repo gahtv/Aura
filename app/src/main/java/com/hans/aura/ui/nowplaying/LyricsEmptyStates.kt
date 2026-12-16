@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
-import com.hans.aura.AuraApp
 import com.hans.aura.data.LyricCredits
+import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.AutoFitMarqueeText
 import com.hans.aura.ui.common.url
@@ -69,7 +69,6 @@ internal fun NoTrackLyricsState() {
  */
 @Composable
 internal fun NoLyricsState(
-    app: AuraApp,
     item: Track?,
     webChecked: Boolean,
     webFound: Boolean,
@@ -84,7 +83,7 @@ internal fun NoLyricsState(
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
     ) {
         if (item != null) {
-            LyricsTrackCard(app = app, item = item)
+            LyricsTrackCard(item = item)
             Spacer(Modifier.height(AuraSpacing.lg))
         }
         androidx.tv.material3.Text(
@@ -111,9 +110,9 @@ internal fun NoLyricsState(
 
 /** Album art + title/artist/album card for the no-lyrics state (not focusable). */
 @Composable
-private fun LyricsTrackCard(app: AuraApp, item: Track) {
+private fun LyricsTrackCard(item: Track) {
     val colors = MaterialTheme.colorScheme
-    val artworkUrl = app.jellyfin.auth.session?.let {
+    val artworkUrl = SourceQueries.session()?.let {
         item.artwork?.url(it.serverUrl, maxWidth = 240)
     }
     val shape = AuraShapes.card

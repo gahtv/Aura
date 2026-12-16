@@ -141,7 +141,7 @@ class TransportBarFocusTest {
 
     private fun newPlayer(app: AuraApp): PlayerConnection {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        return PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        return PlayerConnection(app) { app.jellyfin.auth.session }
     }
 
     private fun press(focusedLabel: String, key: Key) {

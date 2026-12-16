@@ -2,14 +2,12 @@ package com.hans.aura.di
 
 import android.content.Context
 import androidx.room.Room
-import com.hans.aura.data.CacheDatabase
-import com.hans.aura.data.CacheDisk
-import com.hans.aura.data.AtmosCatalog
 import com.hans.aura.BuildConfig
 import com.hans.aura.data.AtmosFilter
+import com.hans.aura.data.CacheDatabase
+import com.hans.aura.data.CacheDisk
 import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.JellyfinClient
-import com.hans.aura.data.LibraryCache
 import com.hans.aura.data.LibraryIndex
 import com.hans.aura.data.MediaRepository
 import com.hans.aura.data.MusicSource
@@ -143,8 +141,10 @@ class SessionMutations {
  * processor. The order matters and is asserted by the store contracts:
  *
  *  1. [Prefs]        — file-backed prefs; every other store reads it.
- *  2. [LibraryCache] — TTL cache; keys are suffixed by the library selection
- *                      that Prefs owns, so Prefs must be initialised first.
+ *  2. [SessionScope] — session-scoped caches (`LibraryCache`, `PagedLibrary`,
+ *                      `AtmosCatalog`, `Favorites`, `ArtworkSeedCache`, `Lrclib`);
+ *                      keys are suffixed by the library selection Prefs owns, so
+ *                      Prefs must be initialised first.
  *  3. [AtmosFilter]  — mirrors Prefs.atmosOnly as Compose state ("after Prefs");
  *                      [HomeLayouts] mirrors the Home layout the same way.
  *  4. [MirrorServer] — device name + stored pairing token (needs the app ctx).
@@ -158,6 +158,9 @@ class AppContainer(context: Context) {
     val cacheDatabase = Room.databaseBuilder(appContext, CacheDatabase::class.java, "aura-cache.db")
         .addMigrations(*CacheDatabase.MIGRATIONS).build()
     private val cacheDisk = CacheDisk(cacheDatabase.cacheDao())
+
+    /** Session-scoped caches cleared atomically on sign-out / profile switch. */
+    val session: SessionScope
 
     /** Retrofit-backed Jellyfin client (auth store, api, device id). */
     val jellyfin: JellyfinClient
@@ -204,17 +207,26 @@ class AppContainer(context: Context) {
 
     init {
         Prefs.init(appContext)
-        LibraryCache.init(appContext)
-        LibraryCache.install(cacheDisk)
-        AtmosCatalog.install(cacheDisk)
+        session = SessionScope(appContext, cacheDisk)
         AtmosFilter.load()
         HomeLayouts.load()
         MirrorServer.init(appContext)
 
         jellyfin = JellyfinClient(appContext)
-        libraryIndex = LibraryIndex(cacheDatabase.libraryIndexDao(), { jellyfin.api }, { jellyfin.auth.session })
-        media = MediaRepository(jellyfin, { jellyfin.auth.session }, playlistWrites, libraryIndex)
-        source = BackendFactory.create(jellyfin, media)
+        libraryIndex = LibraryIndex(
+            cacheDatabase.libraryIndexDao(),
+            { jellyfin.api },
+            { jellyfin.auth.session },
+            sessionScope = session
+        )
+        media = MediaRepository(
+            jellyfin,
+            { jellyfin.auth.session },
+            playlistWrites,
+            libraryIndex,
+            sessionScope = session
+        )
+        source = BackendFactory.create(jellyfin, media, session.lrclib)
         // Hand the same instance to the call sites that live outside this graph
         // (the queue builder and the playback service).
         MusicSources.install(source)

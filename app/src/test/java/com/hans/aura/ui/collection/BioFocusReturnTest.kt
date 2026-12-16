@@ -86,7 +86,7 @@ class BioFocusReturnTest {
 
     @Test
     fun albumBioBackRestoresMore() {
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         setContent {
             CollectionScreen(app, Album("album", "Test album"), player, onBack = {})
         }
@@ -95,7 +95,7 @@ class BioFocusReturnTest {
 
     @Test
     fun artistBioBackRestoresMore() {
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         setContent {
             ArtistScreen(app, Artist("artist", "Test artist"), player, onBack = {}, onOpenCollection = {})
         }

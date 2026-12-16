@@ -6,7 +6,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.ResumePoints
 import com.hans.aura.model.Track
 import com.hans.aura.data.Session
@@ -63,7 +62,6 @@ data class QueueEntry(
  */
 class PlayerConnection(
     context: Context,
-    private val jellyfin: JellyfinClient,
     private val sessionProvider: () -> Session?
 ) {
 
@@ -79,8 +77,6 @@ class PlayerConnection(
     private val playback = PlaybackController(context)
 
     private val autoplay = AutoplayPolicy(
-        jellyfin = jellyfin,
-        sessionProvider = sessionProvider,
         registry = registry,
         scope = scope
     ) { block -> onMainThread(block) }
@@ -94,6 +90,9 @@ class PlayerConnection(
     /** Set by [teardown]/[disconnect]: never re-attach after the connection closes. */
     @Volatile
     private var closed = false
+
+    @Volatile
+    private var connectFailure: Throwable? = null
 
     private var playStartTrace: PerfTrace.Section? = null
 
@@ -137,6 +136,7 @@ class PlayerConnection(
     init {
         playback.setListener(object : PlaybackController.Listener {
             override fun onAttached(c: MediaController) {
+                connectFailure = null
                 _hasLoadedMedia.value = c.currentMediaItem != null
                 syncItem(c, c.currentMediaItem?.mediaId)
                 readQueue(c)
@@ -184,11 +184,28 @@ class PlayerConnection(
             override fun onPlayerError(error: PlaybackException) {
                 _playbackError.value = error.toPlaybackError()
             }
+
+            override fun onConnectFailed(error: Throwable) {
+                // Record the failure and surface it when the user initiates playback,
+                // rather than popping a focus-stealing error banner while browsing.
+                connectFailure = error
+            }
         })
         playback.connect()
     }
 
     private fun controller(): MediaController? = playback.controller.value
+
+    private fun controllerOrSurfaceError(): MediaController? {
+        controller()?.let { return it }
+        connectFailure?.let { err ->
+            _playbackError.value = PlaybackError(
+                message = "Could not connect to playback service.",
+                detail = err::class.java.simpleName
+            )
+        }
+        return null
+    }
 
     /** Resolve a mediaId to a Track, fetching from the server when the
      *  item wasn't queued by this UI (e.g. remote "Play On" casts). */
@@ -209,7 +226,8 @@ class PlayerConnection(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AuraLog.w(AuraTag.PLAY, "current-track metadata fetch failed for mediaId=$mediaId: ${e.message}", e)
                     return@launch
                 }
                 // Only publish if this is still the current item.
@@ -244,7 +262,8 @@ class PlayerConnection(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AuraLog.w(AuraTag.PLAY, "queue metadata fetch failed for ${missing.size} item(s): ${e.message}", e)
                     _queueReady.value = true
                     return@launch
                 }
@@ -291,7 +310,7 @@ class PlayerConnection(
         playWhenReady: Boolean = true,
         resume: Boolean? = null
     ) {
-        val c = controller() ?: return
+        val c = controllerOrSurfaceError() ?: return
         val session = sessionProvider() ?: return
         _playbackError.value = null
 
@@ -354,9 +373,14 @@ class PlayerConnection(
     /** Late resume for items whose server playback state the browse query didn't return. */
     private fun resumeAfterFetch(c: MediaController, session: Session, item: Track) {
         scope.launch {
-            val full = runCatching {
+            val full = try {
                 SourceQueries.item(item.id) as? Track
-            }.getOrNull() ?: return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AuraLog.w(AuraTag.PLAY, "late resume fetch failed for item=${item.id}: ${e.message}", e)
+                return@launch
+            } ?: return@launch
             registry.put(full)
             AuraLog.d(
                 AuraTag.RESUME,
@@ -381,7 +405,7 @@ class PlayerConnection(
 
     /** Insert after the current track ("Play Next"); starts playback if idle. */
     fun playNext(items: List<Track>) {
-        val c = controller() ?: return
+        val c = controllerOrSurfaceError() ?: return
         val serverUrl = sessionProvider()?.serverUrl ?: return
         registry.putAll(items)
         val wasEmpty = c.mediaItemCount == 0
@@ -397,7 +421,7 @@ class PlayerConnection(
 
     /** Append at the end of the queue; starts playback if idle. */
     fun addToQueue(items: List<Track>) {
-        val c = controller() ?: return
+        val c = controllerOrSurfaceError() ?: return
         val serverUrl = sessionProvider()?.serverUrl ?: return
         registry.putAll(items)
         val wasEmpty = c.mediaItemCount == 0
@@ -617,7 +641,9 @@ class PlayerConnection(
         val items = registry.clear()
         playback.setListener(null)
         playback.controller.value?.let { c ->
+            // Best-effort teardown: controller may already be dead when leaving the session.
             runCatching { c.stop() }
+            // Best-effort teardown: clearing items on an already-disconnected controller is safe to drop.
             runCatching { c.clearMediaItems() }
         }
         playback.release()
@@ -637,6 +663,7 @@ class PlayerConnection(
         autoplay.reset()
         // The ticker and any in-flight metadata fetch belong to the dead session.
         scope.cancel()
+        // Best-effort teardown: service may already be stopped or unbound on sign-out.
         runCatching {
             appContext.stopService(
                 android.content.Intent(appContext, PlaybackService::class.java)

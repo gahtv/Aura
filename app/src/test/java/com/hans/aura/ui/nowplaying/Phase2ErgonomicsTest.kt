@@ -83,7 +83,7 @@ class Phase2ErgonomicsTest {
     fun dimModeToggleUpdatesState() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         compose.mainClock.autoAdvance = false
 
         var toggled = false
@@ -128,7 +128,7 @@ class Phase2ErgonomicsTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val engine = ExoPlayer.Builder(app).build()
         val session = MediaSession.Builder(app, engine).build()
         val future = MediaController.Builder(app, session.token).buildAsync()
@@ -178,7 +178,7 @@ class Phase2ErgonomicsTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         ReflectionHelpers.getField<MutableStateFlow<com.hans.aura.model.Track?>>(player, "_currentItem").value =
             Fixtures.domainTrack("Ambient Song")
         ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_isPlaying").value = true
@@ -215,7 +215,7 @@ class Phase2ErgonomicsTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         ReflectionHelpers.getField<MutableStateFlow<com.hans.aura.model.Track?>>(player, "_currentItem").value =
             Fixtures.domainTrack("Ambient Song")
         ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_isPlaying").value = true

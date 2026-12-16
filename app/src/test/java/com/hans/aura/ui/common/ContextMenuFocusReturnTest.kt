@@ -186,7 +186,7 @@ class ContextMenuFocusReturnTest {
 
     private fun assertQueueFocusReturns(key: Key) {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { null }
+        val player = PlayerConnection(app) { null }
         val a = Fixtures.domainTrack("Song A")
         val tracks = listOf(a, Fixtures.domainTrack("Song B"), a)
         ReflectionHelpers.getField<MutableStateFlow<List<Track>>>(player, "_queue").value = tracks
@@ -247,7 +247,7 @@ class ContextMenuFocusReturnTest {
         app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         installPlaylist(listOf("A", "B", "A"))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         var focusTick by mutableIntStateOf(0)
         compose.setContent {
             AuraTheme {
@@ -293,7 +293,7 @@ class ContextMenuFocusReturnTest {
         app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val removals = installPlaylist(listOf("A", "B", "A", "C", "A"))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         compose.setContent {
             AuraTheme {
                 Box {
@@ -356,7 +356,7 @@ class ContextMenuFocusReturnTest {
         // The picker renders only while signed in.
         app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val a = Fixtures.domainTrack("Song A")
         val tracks = listOf(a, Fixtures.domainTrack("Song B"), a)
         compose.setContent {

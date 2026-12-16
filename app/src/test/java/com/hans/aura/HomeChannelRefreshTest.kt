@@ -6,7 +6,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
-import com.hans.aura.data.LibraryCache
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
@@ -46,7 +45,7 @@ class HomeChannelRefreshTest {
         Prefs.init(app)
         Prefs.file()!!.edit().clear().commit()
         Prefs.tvChannelId = 7L
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         ShadowContentResolver.registerProviderInternal("android.media.tv", provider)
         HomeChannelPublisherTest.BrowsableRequests.onRequest = {}
         val source = MusicSources.current!!
@@ -67,7 +66,7 @@ class HomeChannelRefreshTest {
     fun tearDown() {
         app.jellyfin.auth.clear()
         MusicSources.reset()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         Prefs.file()!!.edit().clear().commit()
     }
 

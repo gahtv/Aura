@@ -20,6 +20,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -48,6 +50,7 @@ class PlaybackController(
         fun onPlaybackStateChanged(c: MediaController, state: Int)
         fun onTimelineChanged(c: MediaController)
         fun onPlayerError(error: PlaybackException) {}
+        fun onConnectFailed(error: Throwable) {}
     }
 
     private val appContext = context.applicationContext
@@ -144,10 +147,17 @@ class PlaybackController(
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).setListener(sessionListener).buildAsync()
         future.addListener({
-            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            val c = try {
+                future.get()
+            } catch (e: Exception) {
+                AuraLog.e(AuraTag.PLAY, "MediaController connection failed: ${e.message}", e)
+                if (!released) listener?.onConnectFailed(e)
+                return@addListener
+            }
             // A teardown/disconnect may land while the controller is still
             // connecting; never re-attach a controller after that.
             if (released) {
+                // Best-effort teardown: controller was abandoned before connect completed.
                 runCatching { c.release() }
                 return@addListener
             }
@@ -222,6 +232,7 @@ class PlaybackController(
         released = true
         handler.removeCallbacksAndMessages(null)
         driftCheckScheduled = false
+        // Best-effort teardown: controller may already be released or disconnected.
         _controller.value?.let { c -> runCatching { c.release() } }
         _controller.value = null
         _clock.value = PlaybackAnchor(anchorUptimeMs = SystemClock.uptimeMillis())

@@ -23,6 +23,18 @@ interface MusicSource {
     /** Human-readable backend name; diagnostics only, never UI copy. */
     val displayName: String
 
+    /** Current session snapshot (read live, never cached), or null when signed out / stateless. */
+    fun sessionSnapshot(): SourceSessionSnapshot? = null
+
+    /** True when this backend can generate an Instant Mix from a seed item. */
+    val supportsInstantMix: Boolean get() = false
+
+    suspend fun instantMix(seedId: String, userId: String, limit: Int = 25): List<JellyfinItem> =
+        emptyList()
+
+    /** Cached result of a web-lyrics fallback lookup for [itemId], or null when not checked. */
+    fun cachedWebLyricsFound(itemId: String): Boolean? = null
+
     // ---- Streaming ---------------------------------------------------------
 
     /**
@@ -94,20 +106,20 @@ interface MusicSource {
     val playHistoryItemType: String get() = "Audio"
 
     suspend fun recentlyPlayed(limit: Int = 20): List<JellyfinItem> =
-        if (!hasPlayHistory || limit <= 0) emptyList() else runCatching {
-            browse(LibraryFilter.ItemsQuery(
+        if (!hasPlayHistory || limit <= 0) emptyList() else browse(
+            LibraryFilter.ItemsQuery(
                 includeItemTypes = playHistoryItemType,
                 sortBy = "DatePlayed", sortOrder = "Descending", limit = limit
-            )).items
-        }.getOrDefault(emptyList())
+            )
+        ).items
 
     suspend fun recentArtists(limit: Int = 20): List<JellyfinItem> =
-        if (!hasPlayHistory || playHistoryItemType != "Audio" || limit <= 0) emptyList() else runCatching {
-            browse(LibraryFilter.ItemsQuery(
+        if (!hasPlayHistory || playHistoryItemType != "Audio" || limit <= 0) emptyList() else browse(
+            LibraryFilter.ItemsQuery(
                 includeItemTypes = "MusicArtist",
                 sortBy = "DatePlayed", sortOrder = "Descending", limit = limit
-            )).items
-        }.getOrDefault(emptyList())
+            )
+        ).items
 
     /**
      * Record one play. Backends with their own history (the index) implement
@@ -313,6 +325,15 @@ interface MusicSource {
     /** Library selection changed: selection-scoped caches must go. */
     fun clearCaches()
 }
+
+/** Backend-agnostic snapshot of the active session; always read live from [MusicSource.sessionSnapshot]. */
+data class SourceSessionSnapshot(
+    val serverUrl: String,
+    val userId: String,
+    val accessToken: String,
+    val deviceId: String,
+    val userName: String = ""
+)
 
 /** A playable resource: where to fetch it, and what to send with the request. */
 data class PlaybackTarget(

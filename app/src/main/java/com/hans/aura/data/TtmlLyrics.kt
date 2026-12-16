@@ -136,6 +136,7 @@ internal object TtmlLyrics {
 
     private data class Word(val start: Double, val text: String, val end: Double?, val limit: Double)
 
+    // Best-effort XML parse: malformed external TTML falls back to empty lyrics so the pane degrades gracefully.
     fun parse(raw: String, isSpatial: Boolean = false): List<LyricLine> = runCatching {
         val parser = Xml.newPullParser()
         parser.setInput(raw.reader())

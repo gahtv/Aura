@@ -1,10 +1,9 @@
 package com.hans.aura.player.controller
 
-import androidx.media3.session.MediaController
 import androidx.media3.common.Player
-import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.MusicSource
+import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
-import com.hans.aura.data.Session
 import com.hans.aura.data.toTracks
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
@@ -21,10 +20,9 @@ import kotlinx.coroutines.launch
  * off, or twice for the same seed.
  */
 class AutoplayPolicy(
-    private val jellyfin: JellyfinClient,
-    private val sessionProvider: () -> Session?,
     private val registry: QueueRegistry,
     private val scope: CoroutineScope,
+    private val sourceProvider: () -> MusicSource? = { MusicSources.current },
     private val postMain: (block: () -> Unit) -> Unit
 ) {
     /** Seed id of the last autoplay continuation, so one track end appends once. */
@@ -37,7 +35,7 @@ class AutoplayPolicy(
         autoplayInFlight = false
     }
 
-    fun maybeContinue(c: MediaController) {
+    fun maybeContinue(c: Player) {
         fun skip(why: String) {
             AuraLog.d(AuraTag.AUTOPLAY, "skip: $why")
         }
@@ -52,7 +50,9 @@ class AutoplayPolicy(
         if (autoplayInFlight) return skip("in flight")
         val seed = c.getMediaItemAt(c.mediaItemCount - 1).mediaId
         if (seed == lastAutoplaySeed) return skip("same seed $seed")
-        val session = sessionProvider() ?: return
+        val source = sourceProvider()
+        if (source == null || !source.supportsInstantMix) return skip("instant mix unsupported")
+        val session = source.sessionSnapshot() ?: return skip("no session")
         val serverUrl = session.serverUrl
         // Read the player on the main thread; the coroutine below must not.
         val known = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }.toSet()
@@ -61,14 +61,11 @@ class AutoplayPolicy(
         autoplayInFlight = true
         scope.launch {
             val added = runCatching {
-                val resp = jellyfin.api.instantMix(
-                    seed,
-                    session.userId,
-                    limit = 40,
-                    fields = "PrimaryImageAspectRatio,MediaSources,UserData",
-                    enableUserData = true
+                source.instantMix(
+                    seedId = seed,
+                    userId = session.userId,
+                    limit = 40
                 )
-                resp.items
                     .filter { it.id !in known && it.type != "MusicAlbum" }
                     .distinctBy { it.id }
                     .take(20)

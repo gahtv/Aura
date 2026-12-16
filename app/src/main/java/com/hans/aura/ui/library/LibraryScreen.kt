@@ -94,11 +94,11 @@ internal fun LibraryScreen(
     initialFocus: Boolean = false,
     viewModel: LibraryViewModel = viewModel(
         // The tabs share a ViewModel store within the signed-in session.
-        key = "library:${if (likedOnly) "Liked" else kind}:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "library:${if (likedOnly) "Liked" else kind}:${com.hans.aura.data.SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { LibraryViewModel(app, kind, likedOnly) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val items = state.items
     val hasMoreItems = items.size < state.total
@@ -352,7 +352,7 @@ internal fun LibraryScreen(
                             focusKeeper = focusKeeper,
                             onFocused = { focusedId = it },
                             onLongPress = { trackMenu(track) },
-                            favorite = com.hans.aura.data.Favorites.isFavorite(track),
+                            favorite = app.container.session.favorites.isFavorite(track),
                             onToggleFavorite = {
                                 scope.launch {
                                     app.container.media.toggleFavorite(track)
@@ -409,7 +409,7 @@ internal fun LibraryScreen(
                                 (item as? CollectionItem)?.let { collection -> { albumMenu(collection) } }
                             } else null,
                             favorite = if (kind != "Artists") {
-                                com.hans.aura.data.Favorites.isFavorite(item)
+                                app.container.session.favorites.isFavorite(item)
                             } else null,
                             onToggleFavorite = if (kind != "Artists") {
                                 {

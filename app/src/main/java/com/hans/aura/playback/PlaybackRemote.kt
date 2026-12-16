@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.Player
 import com.hans.aura.data.APP_VERSION
 import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.MusicSources
 import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.data.toDomainItem
@@ -66,6 +67,7 @@ class PlaybackRemote(
     private val capabilitiesPublishRequests = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
+        if (MusicSources.current?.reportsPlayState == false) return
         val session = jellyfin.auth.session ?: return
         // One coroutine owns both the retry loop and the keepalive, so stop()
         // (scope cancellation) takes the reconnect loop AND the liveness ping
@@ -218,7 +220,12 @@ class PlaybackRemote(
     }
 
     internal fun handle(text: String) {
-        val obj = runCatching { json.decodeFromString<JsonObject>(text) }.getOrNull() ?: return
+        val obj = runCatching { json.decodeFromString<JsonObject>(text) }
+            .onFailure { e ->
+                // Best-effort WS frame decode: ignore malformed frames without tearing down the socket.
+                AuraLog.w(AuraTag.REMOTE, "ignoring malformed ws message: ${e.message}")
+            }
+            .getOrNull() ?: return
         val type = obj["MessageType"]?.jsonPrimitive?.content ?: return
         if (type != "KeepAlive") AuraLog.i(AuraTag.REMOTE, "ws message: ${text.take(300)}")
         val data = obj["Data"] as? JsonObject
@@ -252,9 +259,10 @@ class PlaybackRemote(
                     try {
                         // The session can be dropped while the socket lingers
                         // (sign-out) — never assert it into a crash.
-                        val userId = jellyfin.auth.session?.userId ?: return@launch
+                        val source = MusicSources.current ?: return@launch
+                        if (source.sessionSnapshot() == null && jellyfin.auth.session == null) return@launch
                         val items = fetchQueueItems(ids, queueItemPermits) { id ->
-                            jellyfin.api.getItem(itemId = id, userId = userId).toDomainItem() as? Track
+                            source.item(id)?.toDomainItem() as? Track
                                 ?: error("Remote item is not playable audio: $id")
                         }
                         when (command) {
@@ -390,11 +398,14 @@ class PlaybackRemote(
     fun stop() {
         capabilitiesPublishRequests.close()
         scope.cancel()
+        // Best-effort teardown: socket may already be closed or failed during service destroy.
         runCatching { ws?.close(1001, "app closing") }
         ws = null
         isSocketClosed = true
         client?.let { c ->
+            // Best-effort teardown: dispatcher pool may already be shut down.
             runCatching { c.dispatcher.executorService.shutdown() }
+            // Best-effort teardown: pool eviction failure on shutdown is safe to drop.
             runCatching { c.connectionPool.evictAll() }
         }
         client = null

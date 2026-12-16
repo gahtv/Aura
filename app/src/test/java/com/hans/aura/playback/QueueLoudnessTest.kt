@@ -105,7 +105,7 @@ class QueueLoudnessTest {
     /** The UI's own commands, across the MediaController boundary into the session's player. */
     private fun withConnection(test: (PlayerConnection, MediaController, ExoPlayer) -> Unit) {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val connection = PlayerConnection(app, app.jellyfin) { account }
+        val connection = PlayerConnection(app) { account }
         val engine = ExoPlayer.Builder(app).build()
         val session = MediaSession.Builder(app, engine).build()
         val future = MediaController.Builder(app, session.token).buildAsync()

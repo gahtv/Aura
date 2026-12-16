@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
  * pages + total alive while the user navigates away and back, so scroll
  * position and focus restoration work across full library depths.
  */
-object PagedLibrary {
+class PagedLibrary {
     data class Page(
         val items: List<JellyfinItem>,
         val total: Int,

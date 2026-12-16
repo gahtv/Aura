@@ -135,7 +135,7 @@ class QueueFocusTest {
         }
     ): PlayerConnection {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { null }
+        val player = PlayerConnection(app) { null }
         ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_queueReady").value = true
         ReflectionHelpers.getField<MutableStateFlow<List<Track>>>(player, "_queue").value = tracks
         ReflectionHelpers.getField<MutableStateFlow<List<QueueEntry>>>(player, "_playOrder").value =

@@ -305,13 +305,13 @@ object Prefs {
             p()?.edit()?.putStringSet(KEY_HOME_HIDDEN, value.toSet())?.apply()
         }
 
-    private fun homePinsKey(session: Session): String =
-        KEY_HOME_PINS + Uri.encode(session.serverUrl.trimEnd('/')) + "/" + Uri.encode(session.userId)
+    private fun homePinsKey(serverUrl: String, userId: String): String =
+        KEY_HOME_PINS + Uri.encode(serverUrl.trimEnd('/')) + "/" + Uri.encode(userId)
 
     /** Playlist ids pinned to Home by this server + user, in pin order. */
-    fun homePins(session: Session): List<String> = stringList(homePinsKey(session))
+    fun homePins(serverUrl: String, userId: String): List<String> = stringList(homePinsKey(serverUrl, userId))
 
-    fun setHomePins(session: Session, ids: List<String>) = putStringList(homePinsKey(session), ids)
+    fun setHomePins(serverUrl: String, userId: String, ids: List<String>) = putStringList(homePinsKey(serverUrl, userId), ids)
 
     // ---- Start screen ------------------------------------------------------
     private const val KEY_START_SCREEN = "start_screen"
@@ -481,12 +481,15 @@ object ResumePoints {
         val raw = prefs?.getString(KEY, null)
         // Entries are "key:positionMs:epochMs"; the encoded key has no colons or pipes.
         val parsed = if (raw.isNullOrBlank()) mutableMapOf() else
+            // Best-effort decode: corrupt resume-points string resets to empty map rather than blocking playback.
             runCatching {
                 raw.split('|').mapNotNull { entry ->
                     val id = entry.substringBefore(':', "")
                     val value = entry.substringAfter(':', "")
                     if (id.isBlank() || value.isBlank()) null else id to value
                 }.toMap().toMutableMap()
+            }.onFailure { e ->
+                android.util.Log.w("AURA_RESUME", "resume points decode failed: ${e::class.java.simpleName}")
             }.getOrElse { mutableMapOf() }
         cache = parsed
         parsed

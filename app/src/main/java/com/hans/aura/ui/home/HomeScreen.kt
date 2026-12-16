@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.HomeSection
+import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
@@ -126,11 +127,11 @@ fun HomeScreen(
     focusTick: Int = 0,
     onOpenSettings: () -> Unit = {},
     viewModel: HomeViewModel = viewModel(
-        key = "home:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "home:${SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { HomeViewModel(app) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = SourceQueries.session() ?: return
     val serverUrl = session.serverUrl
     val state by viewModel.state.collectAsState()
     // A customized Home with nothing left to draw says so instead of staying blank.

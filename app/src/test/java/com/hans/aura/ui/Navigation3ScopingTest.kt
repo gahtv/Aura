@@ -84,7 +84,7 @@ class Navigation3ScopingTest {
     fun tearDown() {
         MusicSources.reset()
         app.jellyfin.auth.clear()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
     }
 
     // ---------------------------------------------------------------------
@@ -386,7 +386,7 @@ class Navigation3ScopingTest {
         AtmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.init(app)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
     }
 
     private fun renderApp() {

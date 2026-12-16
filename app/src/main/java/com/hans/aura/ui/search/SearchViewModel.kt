@@ -9,6 +9,7 @@ import com.hans.aura.data.CatalogHit
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,7 +62,8 @@ data class CatalogUiState(
     val loading: Boolean = false,
     val imports: Map<String, CatalogImport> = emptyMap(),
     /** Incremented when an import finishes and the library should be re-read. */
-    val libraryChangedTick: Int = 0
+    val libraryChangedTick: Int = 0,
+    val error: String? = null
 )
 
 /** One in-flight (or finished) import, as the row shows it. */
@@ -92,7 +94,7 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
     /** One poller per catalog album, so repeated Imports cannot fork a second chain. */
     private val importJobs = mutableMapOf<String, Job>()
 
-    private val userId: String get() = app.jellyfin.auth.session?.userId ?: ""
+    private val userId: String get() = SourceQueries.session()?.userId ?: ""
 
     private val source: MusicSource? get() = MusicSources.current
 
@@ -144,7 +146,14 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
         Log.d(TAG, "import id=${hit.id} title=${hit.title}")
         importJobs[hit.id] = viewModelScope.launch {
             val jobId = withContext(Dispatchers.IO) {
-                runCatching { src.importFromCatalog(hit.id) }.getOrNull()
+                try {
+                    src.importFromCatalog(hit.id)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    Log.w(TAG, "import id=${hit.id} start failed: ${e.message}")
+                    null
+                }
             }
             if (jobId.isNullOrBlank()) {
                 Log.w(TAG, "import id=${hit.id} did not start")
@@ -159,8 +168,15 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
         repeat(JOB_MAX_POLLS) {
             delay(JOB_POLL_MS)
             val jobState = withContext(Dispatchers.IO) {
-                runCatching { source?.catalogImportState(jobId) }.getOrNull()
-            } ?: return@repeat // transient (offline, 5xx): keep trying
+                try {
+                    source?.catalogImportState(jobId)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    // Transient poll failure (offline, 5xx): keep retrying until JOB_MAX_POLLS.
+                    null
+                }
+            } ?: return@repeat
 
             when (val label = jobLabel(jobState)) {
                 null -> Unit
@@ -169,7 +185,14 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
                     // navigation host for a library refresh: the album has to be
                     // in /v1/library by the time Albums re-reads it.
                     withContext(Dispatchers.IO) {
-                        runCatching { source?.refreshAll() }
+                        try {
+                            source?.refreshAll()
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (e: Exception) {
+                            // Best-effort post-import cache refresh; libraryChangedTick still triggers a reload.
+                            Log.w(TAG, "post-import refreshAll failed: ${e.message}")
+                        }
                     }
                     _state.update { st ->
                         st.copy(
@@ -209,7 +232,7 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
                 it.copy(
                     tracks = emptyList(), albums = emptyList(), artists = emptyList(),
                     searching = false, error = null,
-                    catalog = it.catalog.copy(hits = emptyList(), loading = false)
+                    catalog = it.catalog.copy(hits = emptyList(), loading = false, error = null)
                 )
             }
             return
@@ -225,11 +248,10 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
 
     private suspend fun runSearch(term: String) {
         _state.update { it.copy(searching = true) }
-        runCatching {
-            withContext(Dispatchers.IO) {
+        try {
+            val result = withContext(Dispatchers.IO) {
                 SourceQueries.searchLibrary(term)
             }
-        }.onSuccess { result ->
             _state.update {
                 it.copy(
                     tracks = result.items.filterIsInstance<Track>(),
@@ -239,7 +261,9 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
                     error = null
                 )
             }
-        }.onFailure { e ->
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
             Log.w(TAG, "search term=\"$term\" failed: ${e.message}")
             _state.update {
                 it.copy(
@@ -255,12 +279,27 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
     private suspend fun searchCatalog(term: String) {
         val src = source ?: return
         if (!src.supportsCatalogImport) return
-        _state.update { it.copy(catalog = it.catalog.copy(loading = true)) }
-        val hits = withContext(Dispatchers.IO) {
-            runCatching { src.catalogSearch(term) }.getOrDefault(emptyList())
+        _state.update { it.copy(catalog = it.catalog.copy(loading = true, error = null)) }
+        try {
+            val hits = withContext(Dispatchers.IO) { src.catalogSearch(term) }
+            Log.d(TAG, "catalog term=\"$term\" hits=${hits.size}")
+            _state.update {
+                it.copy(catalog = it.catalog.copy(hits = hits, loading = false, error = null))
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            Log.w(TAG, "catalog term=\"$term\" failed: ${e.message}")
+            _state.update {
+                it.copy(
+                    catalog = it.catalog.copy(
+                        hits = emptyList(),
+                        loading = false,
+                        error = e.message ?: "Catalog search failed"
+                    )
+                )
+            }
         }
-        Log.d(TAG, "catalog term=\"$term\" hits=${hits.size}")
-        _state.update { it.copy(catalog = it.catalog.copy(hits = hits, loading = false)) }
     }
 
     override fun onCleared() {

@@ -1,6 +1,7 @@
 package com.hans.aura.data
 
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.hans.aura.di.SessionScope
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
 import java.text.Normalizer
@@ -40,7 +41,8 @@ class LibraryIndex(
     private val session: () -> Session?,
     private val enabled: () -> Boolean = { Prefs.libraryIndex },
     internal val now: () -> Long = System::currentTimeMillis,
-    private val writer: CoroutineDispatcher = backgroundWriter()
+    private val writer: CoroutineDispatcher = backgroundWriter(),
+    internal val sessionScope: SessionScope = SessionScope()
 ) {
     sealed interface Status {
         data object Idle : Status
@@ -119,7 +121,14 @@ class LibraryIndex(
     }
 
     private suspend fun sync(session: Session, key: String, force: Boolean) {
-        val ready = runCatching { dao.scope(key)?.ready == true }.getOrDefault(false)
+        val ready = try {
+            dao.scope(key)?.ready == true
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Best-effort scope check: if the local DB read fails, treat index as not ready and let sync run.
+            false
+        }
         val sync = LibraryIndexSync(this, api(), session.userId, key)
         try {
             val result = sync.run(force)
@@ -161,7 +170,7 @@ class LibraryIndex(
     fun switchedOff() {
         reset()
         _revision.update { it + 1 }
-        PagedLibrary.evictWhere { it.startsWith("lib_") }
+        sessionScope.pagedLibrary.evictWhere { it.startsWith("lib_") }
     }
 
     internal fun isOn(): Boolean = enabled()
@@ -177,10 +186,10 @@ class LibraryIndex(
 
     /** Random pages stay, or the list would be drawn again under the user; they only lose [removed]. */
     private fun publishChange(removed: Set<String>) {
-        if (removed.isNotEmpty()) PagedLibrary.removeItems(removed)
+        if (removed.isNotEmpty()) sessionScope.pagedLibrary.removeItems(removed)
         _revision.update { it + 1 }
-        PagedLibrary.evictWhere { it.startsWith("lib_") && ":Random:" !in it }
-        LibraryCache.evictWhere { key -> STALE_AFTER_SYNC.any(key::startsWith) }
+        sessionScope.pagedLibrary.evictWhere { it.startsWith("lib_") && ":Random:" !in it }
+        sessionScope.libraryCache.evictWhere { key -> STALE_AFTER_SYNC.any(key::startsWith) }
     }
 
     // The payload version ends the key: rows saved without a field the app now reads
@@ -457,7 +466,7 @@ class LibraryIndex(
                 AuraLog.w(AuraTag.INDEX, "playlist refetch failed id=$playlistId: ${e.message}")
             }
         }
-        job.invokeOnCompletion { if (it == null) PagedLibrary.evictWhere { k -> k.startsWith("lib_playlists:") } }
+        job.invokeOnCompletion { if (it == null) sessionScope.pagedLibrary.evictWhere { k -> k.startsWith("lib_playlists:") } }
     }
 
     companion object {

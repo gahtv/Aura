@@ -18,8 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
-import com.hans.aura.data.JellyfinSource
-import com.hans.aura.data.Lrclib
 import com.hans.aura.data.LyricLine
 import com.hans.aura.data.LyricsResult
 import com.hans.aura.data.MusicSources
@@ -32,6 +30,7 @@ import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -106,9 +105,16 @@ internal fun rememberLyricsState(app: AuraApp, item: Track?): LyricsState {
         // Word-timed lyrics first: they carry the same lines plus per-word
         // timestamps, so the pane can highlight as the line is sung. A source
         // that has none (or fails to) answers null and nothing changes.
-        val timed = runCatching { MusicSources.current?.lyricsTimed(cur.id, cur.isAtmos) }.getOrNull()
-        val sourceWeb = (MusicSources.current as? JellyfinSource)
-            ?.cachedWebLyricsFound(cur.id)
+        val timed = try {
+            MusicSources.current?.lyricsTimed(cur.id, cur.isAtmos)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            // Best-effort timed-lyrics fetch: fall back to LRC / server lyrics below.
+            android.util.Log.w("AURA_LYRICS", "timed lyrics fetch failed for item=${cur.id}: ${e.message}")
+            null
+        }
+        val sourceWeb = MusicSources.current?.cachedWebLyricsFound(cur.id)
         state.webChecked = sourceWeb != null
         state.webFound = sourceWeb == true
         if (!timed.isNullOrEmpty()) {
@@ -130,7 +136,7 @@ internal fun rememberLyricsState(app: AuraApp, item: Track?): LyricsState {
             return@LaunchedEffect
         }
         // In-process cache inside Lrclib: re-entering the pane does not re-query.
-        val result = Lrclib.lookupResult(cur)
+        val result = app.container.session.lrclib.lookupResult(cur)
         val remote = result.lines
         state.instrumental = result == LyricsResult.Instrumental
         state.webChecked = true

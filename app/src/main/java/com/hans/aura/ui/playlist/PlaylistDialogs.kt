@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,14 +50,34 @@ import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.countLabel
 import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSpacing
+import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.Surface
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.hans.aura.data.SourceQueries
+
+internal sealed interface PlaylistPickerLoadState {
+    data object Loading : PlaylistPickerLoadState
+    data class Loaded(val playlists: List<Playlist>) : PlaylistPickerLoadState
+    data class Error(val message: String) : PlaylistPickerLoadState
+}
+
+internal suspend fun loadPickerPlaylists(
+    fetch: suspend () -> List<Playlist> = { SourceQueries.playlists(limit = 100).items }
+): PlaylistPickerLoadState = try {
+    PlaylistPickerLoadState.Loaded(fetch())
+} catch (c: CancellationException) {
+    throw c
+} catch (e: Exception) {
+    android.util.Log.w("AURA_MENU", "load playlists failed: ${e.message}")
+    PlaylistPickerLoadState.Error(e.message ?: "Couldn't load playlists")
+}
 
 /**
  * Pick an existing playlist (or type a name for a new one) to add tracks to.
@@ -72,7 +93,7 @@ fun PlaylistPickerDialog(
     // Every mutation below needs a user id; without a session there is nothing
     // to add to, so the dialog simply does not render (it can only be opened
     // while signed in).
-    val userId = app.jellyfin.auth.session?.userId ?: return
+    val userId = SourceQueries.session()?.userId ?: return
     // BACK dismisses the dialog; without this it pops the screen underneath.
     androidx.activity.compose.BackHandler { onDismiss() }
     // Pull focus INTO the dialog immediately and trap it here — otherwise the
@@ -81,7 +102,8 @@ fun PlaylistPickerDialog(
     LaunchedEffect(Unit) {
         firstFocus.requestFocusOnFrame()
     }
-    var playlists by remember { mutableStateOf<List<Playlist>?>(null) }
+    var loadState by remember { mutableStateOf<PlaylistPickerLoadState>(PlaylistPickerLoadState.Loading) }
+    var loadTrigger by remember { mutableIntStateOf(0) }
     var creatingName by remember { mutableStateOf<String?>(null) }
     var newName by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -125,15 +147,12 @@ fun PlaylistPickerDialog(
         }
     }
 
-    LaunchedEffect(Unit) {
-        runCatching {
-            SourceQueries.playlists(limit = 100).items
-        }.onSuccess {
-            playlists = it
-        }.onFailure { playlists = emptyList() }
+    LaunchedEffect(loadTrigger) {
+        loadState = PlaylistPickerLoadState.Loading
+        loadState = loadPickerPlaylists()
     }
 
-    val loaded = playlists
+    val loaded = (loadState as? PlaylistPickerLoadState.Loaded)?.playlists
     Box(
         Modifier
             .fillMaxSize()
@@ -225,17 +244,29 @@ fun PlaylistPickerDialog(
                 Spacer(Modifier.height(12.dp))
             }
 
-            when {
-                loaded == null -> androidx.tv.material3.Text("Loading playlists\u2026", color = TextSecondary)
-                loaded.isEmpty() -> {
+            when (val current = loadState) {
+                is PlaylistPickerLoadState.Error -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(AuraSpacing.sm)) {
+                        androidx.tv.material3.Text(
+                            "Couldn't load playlists: ${current.message}",
+                            color = AuraColors.ErrorText,
+                            fontSize = AuraTypography.bodySmall
+                        )
+                        androidx.tv.material3.Button(onClick = { loadTrigger++ }) {
+                            androidx.tv.material3.Text("Retry")
+                        }
+                    }
+                }
+                PlaylistPickerLoadState.Loading ->
+                    androidx.tv.material3.Text("Loading playlists\u2026", color = TextSecondary)
+                is PlaylistPickerLoadState.Loaded -> if (current.playlists.isEmpty()) {
                     if (creatingName == null) {
                         androidx.tv.material3.Text(
                             "No playlists yet \u2014 create one above",
                             color = TextSecondary
                         )
                     }
-                }
-                else -> {
+                } else {
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -244,7 +275,7 @@ fun PlaylistPickerDialog(
                             .focusGroup()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        loaded.forEach { pl ->
+                        current.playlists.forEach { pl ->
                             var rowFocused by remember(pl.id) { mutableStateOf(false) }
                             Box(
                                 Modifier

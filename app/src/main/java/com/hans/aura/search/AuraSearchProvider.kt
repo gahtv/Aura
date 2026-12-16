@@ -42,6 +42,7 @@ class AuraSearchProvider : ContentProvider() {
         val session = app.jellyfin.auth.session ?: return emptyCursor()
         // Go through the same source seam as in-app search, with freshness
         // checks for process starts that never create an activity.
+        // Best-effort TV launcher suggestion query: ContentProvider must return an empty cursor on server failure.
         val page = runCatching {
             runBlocking { SourceQueries.searchLibraryFresh(rawQuery.trim(), limit = 15) }
         }.getOrElse { MediaPage(emptyList(), 0) }

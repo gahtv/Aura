@@ -33,6 +33,11 @@ object LibraryFilter {
     private val INCREMENTAL_CURSOR_SORTS = setOf("SortName")
     private val cursorCacheLock = Any()
     private var cursors = newCursorCache()
+    private val libraryListRefreshMutex = Mutex()
+    @Volatile private var lastLibraryListApi: JellyfinApi? = null
+    @Volatile private var lastLibraryListUserId: String? = null
+    @Volatile private var lastLibraryListRefreshedAtMs: Long = 0L
+    internal var now: () -> Long = System::currentTimeMillis
 
     private fun newCursorCache() = LinkedHashMap<CursorKey, CursorState>(MAX_CURSOR_SHAPES, 0.75f, true)
 
@@ -286,8 +291,35 @@ object LibraryFilter {
         val liveIds = libs.map { it.id }.toSet()
         val hidden = Prefs.hiddenLibraries
         if (hidden.any { it !in liveIds }) Prefs.hiddenLibraries = hidden.filter { it in liveIds }.toSet()
+        lastLibraryListApi = api
+        lastLibraryListUserId = userId
+        lastLibraryListRefreshedAtMs = now()
         logState()
         return libs
+    }
+
+    private fun isLibraryListFresh(api: JellyfinApi, userId: String, maxAgeMs: Long): Boolean {
+        if (Prefs.knownLibraries.isEmpty()) return false
+        if (lastLibraryListApi !== api || lastLibraryListUserId != userId) return false
+        val refreshedAt = lastLibraryListRefreshedAtMs
+        return refreshedAt > 0L && now() - refreshedAt in 0 until maxAgeMs
+    }
+
+    /**
+     * Re-reads /UserViews only when this process has not refreshed the list for
+     * [api]/[userId] within [maxAgeMs]. Serialized so concurrent launcher queries
+     * share one refresh.
+     */
+    suspend fun refreshLibraryListIfStale(
+        api: JellyfinApi,
+        userId: String,
+        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS
+    ): List<LibraryRef> {
+        if (isLibraryListFresh(api, userId, maxAgeMs)) return Prefs.knownLibraries
+        return libraryListRefreshMutex.withLock {
+            if (isLibraryListFresh(api, userId, maxAgeMs)) return@withLock Prefs.knownLibraries
+            refreshLibraryList(api, userId)
+        }
     }
 
     /**
@@ -541,6 +573,9 @@ object LibraryFilter {
     /** Call after any change of the hidden set / library list. */
     fun clearCaches() {
         synchronized(cursorCacheLock) { cursors = newCursorCache() }
+        lastLibraryListApi = null
+        lastLibraryListUserId = null
+        lastLibraryListRefreshedAtMs = 0L
         LibraryCache.clear()
         PagedLibrary.clear()
         AtmosCatalog.clear()

@@ -204,6 +204,8 @@ class JellyfinSource(
 
     override suspend fun search(term: String, limit: Int): ItemsResponse = media.rawSearch(term, limit)
 
+    override suspend fun searchFresh(term: String, limit: Int): ItemsResponse = media.rawSearchFresh(term, limit)
+
     override suspend fun genres(): List<JellyfinItem> = media.rawGenres()
 
     override suspend fun atmosAlbums(

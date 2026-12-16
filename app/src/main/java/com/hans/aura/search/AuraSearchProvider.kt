@@ -40,10 +40,10 @@ class AuraSearchProvider : ContentProvider() {
 
         val app = context?.applicationContext as? AuraApp ?: return emptyCursor()
         val session = app.jellyfin.auth.session ?: return emptyCursor()
-        // Go through the same browse path as in-app search: it respects the
-        // library selection, hidden libraries and the installed source.
+        // Go through the same source seam as in-app search, with freshness
+        // checks for process starts that never create an activity.
         val page = runCatching {
-            runBlocking { SourceQueries.searchLibrary(rawQuery.trim(), limit = 15) }
+            runBlocking { SourceQueries.searchLibraryFresh(rawQuery.trim(), limit = 15) }
         }.getOrElse { MediaPage(emptyList(), 0) }
 
         return buildCursor(page.items, session.serverUrl)

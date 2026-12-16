@@ -6,6 +6,8 @@ import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -305,6 +307,48 @@ class MediaRepository(
         )
         index()?.browse(query) ?: runCatching { LibraryFilter.queryItems(api(), uid, query) }
             .getOrDefault(ItemsResponse())
+    }
+
+    /**
+     * Activity-free search (e.g. TV launcher suggestions): refreshes a stale
+     * library list before filtering, serves from the local index only while its
+     * snapshot is fresh, and falls back to a filtered server query otherwise
+     * (kicking off a background index sync when enabled).
+     */
+    internal suspend fun rawSearchFresh(
+        term: String,
+        limit: Int = 15,
+        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS
+    ): ItemsResponse = withContext(Dispatchers.IO) {
+        val query = LibraryFilter.ItemsQuery(
+            includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
+            recursive = true,
+            searchTerm = term,
+            limit = limit
+        )
+        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, null) }
+        val uid = userId() ?: return@withContext ItemsResponse()
+        if (LibraryFilter.hidden().isNotEmpty()) {
+            try {
+                LibraryFilter.refreshLibraryListIfStale(api(), uid, maxAgeMs)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                AuraLog.w(AuraTag.LIBS, "launcher search library list refresh failed: ${e.message}")
+            }
+        }
+        val localIndex = index()
+        if (localIndex != null) {
+            localIndex.browse(query, maxAgeMs = maxAgeMs)?.let { return@withContext it }
+            if (localIndex.isOn()) localIndex.refresh()
+        }
+        try {
+            LibraryFilter.queryItems(api(), uid, query)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (serverError: Exception) {
+            localIndex?.browse(query) ?: throw serverError
+        }
     }
 
     /**

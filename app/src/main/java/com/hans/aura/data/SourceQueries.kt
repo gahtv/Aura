@@ -124,6 +124,13 @@ object SourceQueries {
         )
     )
 
+    /**
+     * Library search for callers running without an activity (e.g. TV launcher
+     * suggestions), refreshing stale library metadata and bypassing a stale index.
+     */
+    suspend fun searchLibraryFresh(term: String, limit: Int = 15): MediaPage<MediaItem> =
+        (source()?.searchFresh(term, limit) ?: ItemsResponse()).toDomainPage()
+
     suspend fun artists(
         sortBy: String = "SortName",
         sortOrder: String = "Ascending",

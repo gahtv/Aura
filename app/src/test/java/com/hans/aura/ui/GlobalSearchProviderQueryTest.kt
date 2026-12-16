@@ -6,15 +6,25 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
+import com.hans.aura.data.IndexItem
+import com.hans.aura.data.IndexKind
+import com.hans.aura.data.IndexPayload
+import com.hans.aura.data.IndexScope
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.LibraryFilter
+import com.hans.aura.data.LibraryIndexSync
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.Session
 import com.hans.aura.search.AuraSearchProvider
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -51,16 +61,21 @@ class GlobalSearchProviderQueryTest {
         originalLibraryIndex = Prefs.libraryIndex
         Prefs.hiddenLibraries = emptySet()
         Prefs.libraryIndex = false
+        LibraryFilter.now = System::currentTimeMillis
         LibraryFilter.clearCaches()
+        app.container.libraryIndex.reset()
         provider = Robolectric.setupContentProvider(AuraSearchProvider::class.java, "com.hans.aura.search")
     }
 
     @After
     fun tearDown() {
+        app.container.libraryIndex.reset()
+        runBlocking { app.container.libraryIndex.running?.join() }
         MusicSources.install(originalSource)
         Prefs.knownLibraries = originalKnownLibraries
         Prefs.hiddenLibraries = originalHiddenLibraries
         Prefs.libraryIndex = originalLibraryIndex
+        LibraryFilter.now = System::currentTimeMillis
         LibraryFilter.clearCaches()
         app.jellyfin.auth.clear()
     }
@@ -69,6 +84,47 @@ class GlobalSearchProviderQueryTest {
         Uri.parse("content://com.hans.aura.search/search_suggest_query/$term"),
         null, null, arrayOf(term), null
     )
+
+    private fun seedIndexAlbum(serverUrl: String, albumId: String, name: String, refreshedAtMs: Long) =
+        runBlocking(Dispatchers.IO) {
+            val dao = app.container.cacheDatabase.libraryIndexDao()
+            dao.deleteAllScopes()
+            val key = "${serverUrl.trimEnd('/')}|${session.userId}|*"
+            val scopeId = dao.insertScope(
+                IndexScope(
+                    key = key,
+                    ready = true,
+                    watermarkMs = refreshedAtMs,
+                    refreshedAtMs = refreshedAtMs,
+                    fullPassAtMs = refreshedAtMs
+                )
+            )
+            val item = JellyfinItem(id = albumId, name = name, type = "MusicAlbum", sortName = name)
+            val pks = dao.insertItems(
+                listOf(
+                    IndexItem(
+                        scopeId = scopeId,
+                        kind = IndexKind.ALBUM,
+                        id = albumId,
+                        name = name,
+                        sortName = name,
+                        cleanName = name.lowercase(),
+                        album = null,
+                        albumId = null,
+                        albumArtist = null,
+                        year = null,
+                        dateCreatedMs = null,
+                        runTimeTicks = null,
+                        favorite = false,
+                        playCount = 0,
+                        lastPlayedMs = null,
+                        positionTicks = null,
+                        atmos = false
+                    )
+                )
+            )
+            dao.insertPayloads(listOf(IndexPayload(itemPk = pks.single(), json = Json.encodeToString(item))))
+        }
 
     @Test
     fun `signed-out and blank queries return an empty cursor`() {
@@ -122,6 +178,16 @@ class GlobalSearchProviderQueryTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val url = request.requestUrl!!
+                    if (url.encodedPath.endsWith("/UserViews")) {
+                        return MockResponse().setBody(
+                            """{"Items":[
+                                {"Id":"lib-music","Name":"Music","CollectionType":"music"},
+                                {"Id":"lib-atmos","Name":"Atmos","CollectionType":"music"},
+                                {"Id":"lib-movies","Name":"Movies","CollectionType":"movies"},
+                                {"Id":"lib-mixed","Name":"Mixed"}
+                            ],"TotalRecordCount":4,"StartIndex":0}"""
+                        )
+                    }
                     parents += url.queryParameter("ParentId")
                     return MockResponse().setBody(
                         """{"Items":[{"Id":"alb-1","Name":"Visible","Type":"MusicAlbum"}],"TotalRecordCount":1,"StartIndex":0}"""
@@ -139,6 +205,148 @@ class GlobalSearchProviderQueryTest {
             }
             assertFalse(parents.contains("lib-music"))
             assertTrue(parents.containsAll(listOf("lib-atmos", "lib-mixed")))
+        }
+    }
+
+    @Test
+    fun `query refreshes stale library list before filtering when hidden libraries exist`() {
+        MockWebServer().use { server ->
+            val viewsCalls = AtomicInteger(0)
+            val parents = java.util.Collections.synchronizedList(mutableListOf<String?>())
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    if (url.encodedPath.endsWith("/UserViews")) {
+                        viewsCalls.incrementAndGet()
+                        return MockResponse().setBody(
+                            """{"Items":[
+                                {"Id":"lib-music","Name":"Music","CollectionType":"music"},
+                                {"Id":"lib-atmos","Name":"Atmos","CollectionType":"music"},
+                                {"Id":"lib-new","Name":"New Music","CollectionType":"music"}
+                            ],"TotalRecordCount":3,"StartIndex":0}"""
+                        )
+                    }
+                    val parentId = url.queryParameter("ParentId")
+                    parents += parentId
+                    val body = if (parentId == "lib-new") {
+                        """{"Items":[{"Id":"alb-new","Name":"Night Drive","Type":"MusicAlbum"}],"TotalRecordCount":1,"StartIndex":0}"""
+                    } else {
+                        """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""
+                    }
+                    return MockResponse().setBody(body)
+                }
+            }
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = server.url("/").toString()))
+            // Stored list predates lib-new; no activity ever ran AppRoot's refresh hook.
+            Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib)
+            Prefs.hiddenLibraries = setOf("lib-music")
+            LibraryFilter.clearCaches()
+
+            query("Night Drive").use { cursor ->
+                assertEquals(1, cursor.count)
+                check(cursor.moveToFirst())
+                assertEquals("Night Drive", cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)))
+            }
+            assertEquals(1, viewsCalls.get())
+            assertFalse(parents.contains("lib-music"))
+            assertTrue(parents.containsAll(listOf("lib-atmos", "lib-new")))
+
+            // Repeating immediately reuses the fresh library list without another /Views call.
+            query("Night Drive").use { cursor -> assertEquals(1, cursor.count) }
+            assertEquals(1, viewsCalls.get())
+        }
+    }
+
+    @Test
+    fun `query bypasses stale local index to find newly added music`() {
+        MockWebServer().use { server ->
+            val itemRequests = AtomicInteger(0)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    if (url.queryParameter("SearchTerm") != null) {
+                        itemRequests.incrementAndGet()
+                        return MockResponse().setBody(
+                            """{"Items":[{"Id":"alb-new","Name":"Night Drive","Type":"MusicAlbum"}],"TotalRecordCount":1,"StartIndex":0}"""
+                        )
+                    }
+                    return MockResponse().setBody("""{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")
+                }
+            }
+            val serverUrl = server.url("/").toString()
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            Prefs.libraryIndex = true
+            seedIndexAlbum(
+                serverUrl = serverUrl,
+                albumId = "alb-old",
+                name = "Old Album",
+                refreshedAtMs = System.currentTimeMillis() - LibraryIndexSync.MIN_INTERVAL_MS - 60_000L
+            )
+
+            query("Night Drive").use { cursor ->
+                assertEquals(1, cursor.count)
+                check(cursor.moveToFirst())
+                assertEquals("Night Drive", cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)))
+            }
+            assertEquals(1, itemRequests.get())
+        }
+    }
+
+    @Test
+    fun `query uses fresh local index without hitting server`() {
+        MockWebServer().use { server ->
+            val requests = AtomicInteger(0)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    requests.incrementAndGet()
+                    return MockResponse().setResponseCode(500)
+                }
+            }
+            val serverUrl = server.url("/").toString()
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            Prefs.libraryIndex = true
+            seedIndexAlbum(
+                serverUrl = serverUrl,
+                albumId = "alb-cached",
+                name = "Cached Album",
+                refreshedAtMs = System.currentTimeMillis()
+            )
+
+            query("Cached").use { cursor ->
+                assertEquals(1, cursor.count)
+                check(cursor.moveToFirst())
+                assertEquals("Cached Album", cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)))
+            }
+            assertEquals(0, requests.get())
+        }
+    }
+
+    @Test
+    fun `query falls back to stale local index when server is unreachable`() {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(500)
+            }
+            val serverUrl = server.url("/").toString()
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            Prefs.libraryIndex = true
+            seedIndexAlbum(
+                serverUrl = serverUrl,
+                albumId = "alb-offline",
+                name = "Offline Album",
+                refreshedAtMs = System.currentTimeMillis() - LibraryIndexSync.MIN_INTERVAL_MS - 60_000L
+            )
+
+            query("Offline").use { cursor ->
+                assertEquals(1, cursor.count)
+                check(cursor.moveToFirst())
+                assertEquals("Offline Album", cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)))
+            }
         }
     }
 }

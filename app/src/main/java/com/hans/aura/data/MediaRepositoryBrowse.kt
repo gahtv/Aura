@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import retrofit2.HttpException
 
 internal const val DEFAULT_LAUNCHER_SEARCH_TIMEOUT_MS = 2_500L
 
@@ -74,7 +75,12 @@ internal suspend fun MediaRepository.rawBrowse(
 internal suspend fun MediaRepository.rawItem(itemId: String): JellyfinItem? = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.item(itemId) }
     val uid = userId() ?: return@withContext null
-    runCatching { api().getItem(itemId = itemId, userId = uid) }.getOrNull()
+    try {
+        api().getItem(itemId = itemId, userId = uid)
+    } catch (e: HttpException) {
+        // HTTP 404 legitimately means the item does not exist; propagate other server/network errors.
+        if (e.code() == 404) null else throw e
+    }
 }
 
 // ---- Artist ------------------------------------------------------------
@@ -82,48 +88,43 @@ internal suspend fun MediaRepository.rawItem(itemId: String): JellyfinItem? = wi
 /** Albums by an album artist, both FLAC and Atmos copies (no dedupe). */
 internal suspend fun MediaRepository.rawArtistAlbums(artistId: String, limit: Int = 100): List<JellyfinItem> =
     withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistAlbums(artistId, limit) }
+        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistAlbums(artistId, limit) }
         val uid = userId() ?: return@withContext emptyList()
-        runCatching {
-            LibraryFilter.queryItems(
-                api(), uid,
-                LibraryFilter.ItemsQuery(
-                    includeItemTypes = "MusicAlbum",
-                    albumArtistIds = artistId,
-                    recursive = true,
-                    sortBy = "ProductionYear",
-                    sortOrder = "Descending",
-                    limit = limit
-                )
-            ).items
-        }.getOrDefault(emptyList())
+        LibraryFilter.queryItems(
+            api(), uid,
+            LibraryFilter.ItemsQuery(
+                includeItemTypes = "MusicAlbum",
+                albumArtistIds = artistId,
+                recursive = true,
+                sortBy = "ProductionYear",
+                sortOrder = "Descending",
+                limit = limit
+            )
+        ).items
     }
 
 /** Most-played tracks of an album artist. */
 internal suspend fun MediaRepository.rawArtistTopTracks(artistId: String, limit: Int = 10): List<JellyfinItem> =
     withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistTopTracks(artistId, limit) }
+        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistTopTracks(artistId, limit) }
         val uid = userId() ?: return@withContext emptyList()
-        runCatching {
-            LibraryFilter.queryItems(
-                api(), uid,
-                LibraryFilter.ItemsQuery(
-                    includeItemTypes = "Audio",
-                    albumArtistIds = artistId,
-                    recursive = true,
-                    sortBy = "PlayCount",
-                    sortOrder = "Descending",
-                    limit = limit
-                )
-            ).items
-        }.getOrDefault(emptyList())
+        LibraryFilter.queryItems(
+            api(), uid,
+            LibraryFilter.ItemsQuery(
+                includeItemTypes = "Audio",
+                albumArtistIds = artistId,
+                recursive = true,
+                sortBy = "PlayCount",
+                sortOrder = "Descending",
+                limit = limit
+            )
+        ).items
     }
 
 internal suspend fun MediaRepository.rawSimilarArtists(artistId: String, limit: Int = 20): List<JellyfinItem> =
     withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext emptyList()
-        runCatching { api().getSimilarArtists(artistId, uid, limit = limit).items }
-            .getOrDefault(emptyList())
+        api().getSimilarArtists(artistId, uid, limit = limit).items
     }
 
 // ---- Search / genres ---------------------------------------------------
@@ -140,8 +141,7 @@ internal suspend fun MediaRepository.rawSearch(term: String, limit: Int = 60): I
         sortOrder = "Ascending",
         limit = limit
     )
-    index()?.browse(query) ?: runCatching { LibraryFilter.queryItems(api(), uid, query) }
-        .getOrDefault(ItemsResponse())
+    index()?.browse(query) ?: LibraryFilter.queryItems(api(), uid, query)
 }
 
 /**
@@ -229,7 +229,7 @@ internal suspend fun MediaRepository.rawGenres(): List<JellyfinItem> = withConte
     var total = Int.MAX_VALUE
     var pages = 0
     while (start < total && pages < 12) {
-        val result = runCatching {
+        val result = try {
             LibraryFilter.queryItems(
                 api(), uid,
                 LibraryFilter.ItemsQuery(
@@ -242,7 +242,13 @@ internal suspend fun MediaRepository.rawGenres(): List<JellyfinItem> = withConte
                     fields = "Genres"
                 )
             )
-        }.getOrNull() ?: break
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            // Best-effort genre-artwork scan: stop paging and return the genres already collected.
+            AuraLog.w(AuraTag.GENRES, "genre scan page start=$start failed: ${e.message}")
+            break
+        }
         result.items.forEach { item ->
             val artPair = (item.albumId ?: item.id) to (item.albumPrimaryImageTag ?: item.primaryImageTag)
             item.genres.orEmpty().forEach { g ->

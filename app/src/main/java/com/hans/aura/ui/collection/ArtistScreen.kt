@@ -85,11 +85,42 @@ import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
 
-private enum class ArtistTab(val label: String) {
+internal enum class ArtistTab(val label: String) {
     DISCOGRAPHY("Discography"),
     POPULAR("Popular"),
     SIMILAR("Similar Artists")
 }
+
+internal fun artistAvailableTabs(
+    visibleAlbums: List<*>,
+    visibleTracks: List<*>,
+    similarArtists: List<*>,
+    albumsError: String?,
+    topTracksError: String?,
+    similarError: String?
+): List<ArtistTab> = buildList {
+    if (
+        visibleAlbums.isNotEmpty() || albumsError != null ||
+        (visibleTracks.isEmpty() && topTracksError == null &&
+            similarArtists.isEmpty() && similarError == null)
+    ) {
+        add(ArtistTab.DISCOGRAPHY)
+    }
+    if (visibleTracks.isNotEmpty() || topTracksError != null) add(ArtistTab.POPULAR)
+    if (similarArtists.isNotEmpty() || similarError != null) add(ArtistTab.SIMILAR)
+}
+
+internal fun activeArtistTabError(
+    tab: ArtistTab,
+    albumsError: String?,
+    topTracksError: String?,
+    similarError: String?,
+    fallbackError: String?
+): String? = when (tab) {
+    ArtistTab.DISCOGRAPHY -> albumsError
+    ArtistTab.POPULAR -> topTracksError
+    ArtistTab.SIMILAR -> similarError
+} ?: fallbackError
 
 private val artistGridCardSize = 176.dp
 
@@ -149,8 +180,14 @@ private fun ArtistContent(
     var showBioDialog by remember { mutableStateOf(false) }
     var sourceBio by remember(artist.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(artist.id) {
-        sourceBio = runCatching { com.hans.aura.data.MusicSources.current?.artistBio(artist.id) }
-            .getOrNull()
+        sourceBio = try {
+            com.hans.aura.data.MusicSources.current?.artistBio(artist.id)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Best-effort editorial bio fetch: fall back to the artist's overview field on failure.
+            null
+        }
     }
     val bio = sourceBio?.takeIf { it.isNotBlank() } ?: state.overview
 
@@ -168,15 +205,18 @@ private fun ArtistContent(
     val visibleAlbums = state.visibleAlbums
     val visibleTracks = state.visibleTopTracks
     val similarArtists = state.similar.orEmpty()
+    val albumsError = state.albumsError
+    val topTracksError = state.topTracksError
+    val similarError = state.similarError
 
-    val availableTabs = remember(visibleAlbums, visibleTracks, similarArtists) {
-        buildList {
-            if (visibleAlbums.isNotEmpty() || (visibleTracks.isEmpty() && similarArtists.isEmpty())) {
-                add(ArtistTab.DISCOGRAPHY)
-            }
-            if (visibleTracks.isNotEmpty()) add(ArtistTab.POPULAR)
-            if (similarArtists.isNotEmpty()) add(ArtistTab.SIMILAR)
-        }
+    val availableTabs = remember(
+        visibleAlbums, visibleTracks, similarArtists,
+        albumsError, topTracksError, similarError
+    ) {
+        artistAvailableTabs(
+            visibleAlbums, visibleTracks, similarArtists,
+            albumsError, topTracksError, similarError
+        )
     }
     var selectedTab by rememberSaveable(artist.id) { mutableStateOf(ArtistTab.DISCOGRAPHY) }
     val activeTab = if (selectedTab in availableTabs) selectedTab else availableTabs.first()
@@ -284,15 +324,20 @@ private fun ArtistContent(
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
 
+                val activeError = activeArtistTabError(
+                    activeTab, albumsError, topTracksError, similarError, state.error
+                )
                 if (state.error != null && !state.hasContent) {
                     ErrorPane(
                         message = "Couldn't load from server",
-                        detail = state.error,
+                        detail = activeError,
                         onRetry = { viewModel.retry() }
                     )
                 } else {
                     when (activeTab) {
-                        ArtistTab.DISCOGRAPHY -> ArtistGrid(contentFocus, leftFocus) {
+                        ArtistTab.DISCOGRAPHY -> if (visibleAlbums.isEmpty() && albumsError != null) {
+                            ArtistSectionError(albumsError) { viewModel.retry() }
+                        } else ArtistGrid(contentFocus, leftFocus) {
                             items(
                                 items = visibleAlbums,
                                 key = { "album_${it.id}" },
@@ -312,7 +357,9 @@ private fun ArtistContent(
                             }
                         }
 
-                        ArtistTab.POPULAR -> LazyColumn(
+                        ArtistTab.POPULAR -> if (visibleTracks.isEmpty() && topTracksError != null) {
+                            ArtistSectionError(topTracksError) { viewModel.retry() }
+                        } else LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(contentFocus)
@@ -348,7 +395,9 @@ private fun ArtistContent(
                             }
                         }
 
-                        ArtistTab.SIMILAR -> ArtistGrid(contentFocus, leftFocus) {
+                        ArtistTab.SIMILAR -> if (similarArtists.isEmpty() && similarError != null) {
+                            ArtistSectionError(similarError) { viewModel.retry() }
+                        } else ArtistGrid(contentFocus, leftFocus) {
                             items(
                                 items = similarArtists,
                                 key = { "similar_${it.id}" },
@@ -384,6 +433,15 @@ private fun ArtistContent(
             )
         }
     }
+}
+
+@Composable
+private fun ArtistSectionError(error: String, onRetry: () -> Unit) {
+    ErrorPane(
+        message = "Couldn't load from server",
+        detail = error,
+        onRetry = onRetry
+    )
 }
 
 @Composable

@@ -410,7 +410,8 @@ fun SearchScreen(
                     hits = state.catalog.hits,
                     serverUrl = session.serverUrl,
                     imports = state.catalog.imports,
-                    onImport = { hit -> viewModel.importCatalogAlbum(hit) }
+                    onImport = { hit -> viewModel.importCatalogAlbum(hit) },
+                    error = state.catalog.error
                 )
             }
 

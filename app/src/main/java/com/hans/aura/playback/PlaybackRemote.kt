@@ -167,7 +167,12 @@ class PlaybackRemote(
     }
 
     private fun handle(text: String) {
-        val obj = runCatching { json.decodeFromString<JsonObject>(text) }.getOrNull() ?: return
+        val obj = runCatching { json.decodeFromString<JsonObject>(text) }
+            .onFailure { e ->
+                // Best-effort WS frame decode: ignore malformed frames without tearing down the socket.
+                AuraLog.w(AuraTag.REMOTE, "ignoring malformed ws message: ${e.message}")
+            }
+            .getOrNull() ?: return
         val type = obj["MessageType"]?.jsonPrimitive?.content ?: return
         if (type != "KeepAlive") AuraLog.i(AuraTag.REMOTE, "ws message: ${text.take(300)}")
         val data = obj["Data"] as? JsonObject
@@ -317,11 +322,14 @@ class PlaybackRemote(
      */
     fun stop() {
         scope.cancel()
+        // Best-effort teardown: socket may already be closed or failed during service destroy.
         runCatching { ws?.close(1001, "app closing") }
         ws = null
         isSocketClosed = true
         client?.let { c ->
+            // Best-effort teardown: dispatcher pool may already be shut down.
             runCatching { c.dispatcher.executorService.shutdown() }
+            // Best-effort teardown: pool eviction failure on shutdown is safe to drop.
             runCatching { c.connectionPool.evictAll() }
         }
         client = null

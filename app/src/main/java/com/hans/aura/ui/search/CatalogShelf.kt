@@ -34,7 +34,9 @@ import com.hans.aura.data.AuthStore
 import com.hans.aura.data.CatalogHit
 import com.hans.aura.ui.common.AtmosChip
 import com.hans.aura.ui.theme.Accent
+import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
+import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
@@ -53,13 +55,24 @@ fun CatalogShelf(
     hits: List<CatalogHit>,
     serverUrl: String,
     imports: Map<String, CatalogImport>,
-    onImport: (CatalogHit) -> Unit
+    onImport: (CatalogHit) -> Unit,
+    error: String? = null
 ) {
-    if (hits.isEmpty()) return
+    if (hits.isEmpty() && error == null) return
     Text(
         "From the catalog", style = MaterialTheme.typography.headlineSmall, color = TextPrimary,
         modifier = Modifier.padding(horizontal = 56.dp, vertical = 6.dp)
     )
+    if (error != null && hits.isEmpty()) {
+        Text(
+            "Couldn't search catalog: $error",
+            fontSize = AuraTypography.bodySmall,
+            color = AuraColors.ErrorText,
+            modifier = Modifier.padding(horizontal = 56.dp, vertical = 4.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        return
+    }
     Text(
         "Albums the library doesn't have yet \u2014 OK imports one.",
         fontSize = 13.sp, color = TextSecondary,

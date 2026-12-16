@@ -395,12 +395,15 @@ object ResumePoints {
         val raw = prefs?.getString(KEY, null)
         // Entries are "key:positionMs:epochMs"; the encoded key has no colons or pipes.
         val parsed = if (raw.isNullOrBlank()) mutableMapOf() else
+            // Best-effort decode: corrupt resume-points string resets to empty map rather than blocking playback.
             runCatching {
                 raw.split('|').mapNotNull { entry ->
                     val id = entry.substringBefore(':', "")
                     val value = entry.substringAfter(':', "")
                     if (id.isBlank() || value.isBlank()) null else id to value
                 }.toMap().toMutableMap()
+            }.onFailure { e ->
+                android.util.Log.w("AURA_RESUME", "resume points decode failed: ${e::class.java.simpleName}")
             }.getOrElse { mutableMapOf() }
         cache = parsed
         parsed

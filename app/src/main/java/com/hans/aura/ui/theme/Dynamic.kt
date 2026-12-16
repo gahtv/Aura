@@ -78,6 +78,7 @@ internal fun rememberArtworkSeed(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            // Best-effort palette decode: artwork load/decode failure falls back to the static theme seed.
             null
         }
     }

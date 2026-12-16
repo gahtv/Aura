@@ -397,15 +397,15 @@ class SourceQueriesTest {
     }
 
     @Test
-    fun `generic history contains browse failures and skips unsupported history`() = runTest {
+    fun `generic history propagates browse failures and skips unsupported history`() = runTest {
         val source = object : MusicSource by MusicSources.current!! {
             override suspend fun recentlyPlayed(limit: Int) = super<MusicSource>.recentlyPlayed(limit)
             override suspend fun recentArtists(limit: Int) = super<MusicSource>.recentArtists(limit)
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse =
                 error("unavailable")
         }
-        assertTrue(source.recentlyPlayed().isEmpty())
-        assertTrue(source.recentArtists().isEmpty())
+        assertThrows(IllegalStateException::class.java) { runBlocking { source.recentlyPlayed() } }
+        assertThrows(IllegalStateException::class.java) { runBlocking { source.recentArtists() } }
 
         var queried = false
         val unsupported = object : MusicSource by source {

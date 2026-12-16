@@ -11,6 +11,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -232,6 +234,78 @@ class MirrorServerTest {
         val health = httpRequest("GET", "/health")
         assertEquals("HTTP/1.1 200 OK", statusLine(health))
         assertEquals("ok", body(health))
+    }
+
+    @Test
+    fun oversizedRequestBodyIsRejectedWith413BeforePairing() {
+        val bodyPayload = "x".repeat(8_192)
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = "POST /pair/request?name=BodyFlood HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Content-Length: ${bodyPayload.length}\r\n" +
+                "Connection: close\r\n\r\n" +
+                bodyPayload
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(response, statusLine(response).startsWith("HTTP/1.1 413"))
+            assertNoStore(response)
+        }
+        assertNull("Oversized body must not trigger pairing prompt", MirrorServer.pairing.value)
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
+    }
+
+    @Test
+    fun pipelinedHealthFlushesImmediatelyWhilePairingWaitsOnSameSocket() {
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val pipelined = "GET /health HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Connection: keep-alive\r\n\r\n" +
+                "POST /pair/request?name=Pipelined HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Connection: close\r\n\r\n"
+            socket.getOutputStream().write(pipelined.toByteArray())
+            socket.getOutputStream().flush()
+
+            // First response (/health) must flush immediately while /pair/request is still pending.
+            val reader = socket.getInputStream().bufferedReader()
+            val firstStatus = reader.readLine()
+            assertEquals("HTTP/1.1 200 OK", firstStatus)
+            var contentLength = 0
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+                if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                    contentLength = line.substringAfter(':').trim().toInt()
+                }
+            }
+            val firstBody = CharArray(contentLength)
+            var read = 0
+            while (read < contentLength) {
+                val n = reader.read(firstBody, read, contentLength - read)
+                if (n <= 0) break
+                read += n
+            }
+            assertEquals("ok", String(firstBody))
+
+            // Pairing prompt must still be alive past the 2 s read timeout, then succeed on Allow.
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (MirrorServer.pairing.value == null) {
+                assertTrue("Pairing prompt not shown", System.nanoTime() < deadline)
+                Thread.yield()
+            }
+            Thread.sleep(2_300)
+            assertNotNull("Pairing prompt should stay alive past read timeout", MirrorServer.pairing.value)
+            MirrorServer.answerPairing(true)
+
+            val secondResponse = reader.readText()
+            assertTrue(secondResponse, statusLine(secondResponse).startsWith("HTTP/1.1 200"))
+            assertTrue(secondResponse, body(secondResponse).contains("\"token\""))
+        }
     }
 
     @Test

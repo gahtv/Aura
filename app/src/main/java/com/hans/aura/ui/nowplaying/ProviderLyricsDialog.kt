@@ -151,7 +151,11 @@ internal fun ProviderLyricsDialog(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
                 ) {
-                    itemsIndexed(results) { index, match ->
+                    itemsIndexed(
+                        items = results,
+                        key = { index, match -> "${match.id}_$index" },
+                        contentType = { _, _ -> "lyric_match" }
+                    ) { index, match ->
                         Button(
                             onClick = {
                                 selectedIndex = index

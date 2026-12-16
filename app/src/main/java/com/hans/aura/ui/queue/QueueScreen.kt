@@ -166,23 +166,26 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
                     .focusRequester(contentFocus)
                     .focusRestorer()
             ) {
-                itemsIndexed(displayQueue) { position, entry ->
-                    val (i, track) = entry
+                itemsIndexed(
+                    items = displayQueue,
+                    key = { _, entry -> "queue_${entry.id}" },
+                    contentType = { _, _ -> "track" }
+                ) { position, entry ->
                     TrackRow(
                         index = position + 1,
-                        track = track,
-                        isCurrent = i == queueIndex,
+                        track = entry.track,
+                        isCurrent = entry.queueIndex == queueIndex,
                         focusKeeper = focusKeeper,
-                        focusId = i.toString(),
-                        onClick = { player.skipToQueue(i) },
+                        focusId = "queue_${entry.id}",
+                        onClick = { player.skipToQueue(entry.queueIndex) },
                         onLongPress = {
                             ContextMenuHost.open(
                                 ContextMenus.forQueueRow(
                                     player = player,
-                                    index = i,
+                                    index = entry.queueIndex,
                                     size = queue.size,
                                     currentIndex = queueIndex,
-                                    track = track,
+                                    track = entry.track,
                                     reorderable = !shuffle
                                 )
                             )

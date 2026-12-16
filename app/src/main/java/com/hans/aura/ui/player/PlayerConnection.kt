@@ -31,6 +31,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
+ * One entry in playback order with a stable per-entry [id] allocated
+ * independently of [track.id] and display position so duplicate tracks keep
+ * distinct lazy keys and focus IDs across removals, moves, and shuffle toggles.
+ */
+data class QueueEntry(
+    val id: Long,
+    val queueIndex: Int,
+    val track: Track
+)
+
+/**
  * Single shared connection to the playback session, exposed as state flows.
  *
  * This class is the stable, Compose-facing API (the `ui` package depends on
@@ -90,7 +101,7 @@ class PlayerConnection(
     private val _queueReady = MutableStateFlow(false)
     private val _queueIndex = MutableStateFlow(0)
     private val _upcoming = MutableStateFlow<List<IndexedValue<Track>>>(emptyList())
-    private val _playOrder = MutableStateFlow<List<IndexedValue<Track>>>(emptyList())
+    private val _playOrder = MutableStateFlow<List<QueueEntry>>(emptyList())
     private val _shuffleEnabled = MutableStateFlow(false)
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     private val _smartShuffle = MutableStateFlow(false)
@@ -106,7 +117,7 @@ class PlayerConnection(
     val queueReady: StateFlow<Boolean> = _queueReady
     val queueIndex: StateFlow<Int> = _queueIndex
     val upcoming: StateFlow<List<IndexedValue<Track>>> = _upcoming
-    val playOrder: StateFlow<List<IndexedValue<Track>>> = _playOrder
+    val playOrder: StateFlow<List<QueueEntry>> = _playOrder
     val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled
     val repeatMode: StateFlow<Int> = _repeatMode
 
@@ -229,20 +240,23 @@ class PlayerConnection(
 
     private fun readUpcoming(c: MediaController) {
         val timeline = c.currentTimeline
+        val count = timeline.windowCount
+        val liveIds = (0 until count).map { c.getMediaItemAt(it).mediaId }
+        val entryIds = registry.syncEntryIds(liveIds)
         // Next skips to another item even when the current item repeats.
         val repeat = if (c.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else c.repeatMode
-        _upcoming.value = upcomingIndices(timeline.windowCount, c.currentMediaItemIndex) { index ->
+        _upcoming.value = upcomingIndices(count, c.currentMediaItemIndex) { index ->
             timeline.getNextWindowIndex(index, repeat, c.shuffleModeEnabled)
         }.mapNotNull { index ->
-            registry.get(c.getMediaItemAt(index).mediaId)?.let { IndexedValue(index, it) }
+            registry.get(liveIds[index])?.let { IndexedValue(index, it) }
         }
         _playOrder.value = queueIndices(
-            timeline.windowCount,
+            count,
             c.currentMediaItemIndex,
             previous = { timeline.getPreviousWindowIndex(it, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled) },
             next = { timeline.getNextWindowIndex(it, repeat, c.shuffleModeEnabled) }
         ).mapNotNull { index ->
-            registry.get(c.getMediaItemAt(index).mediaId)?.let { IndexedValue(index, it) }
+            registry.get(liveIds[index])?.let { QueueEntry(entryIds[index], index, it) }
         }
     }
 
@@ -359,8 +373,8 @@ class PlayerConnection(
             AuraTag.QUEUE,
             "playNext ${items.map { it.name }} at=$at size=${c.mediaItemCount}"
         )
-        c.addMediaItems(at, items.map { toMediaItem(it, serverUrl) })
         registry.insertIntoQueue(at, items.map { it.id })
+        c.addMediaItems(at, items.map { toMediaItem(it, serverUrl) })
         if (wasEmpty) { c.prepare(); c.playWhenReady = true }
     }
 
@@ -374,8 +388,8 @@ class PlayerConnection(
             AuraTag.QUEUE,
             "addToQueue ${items.map { it.name }} size=${c.mediaItemCount}"
         )
-        c.addMediaItems(items.map { toMediaItem(it, serverUrl) })
         registry.appendToQueue(items.map { it.id })
+        c.addMediaItems(items.map { toMediaItem(it, serverUrl) })
         if (wasEmpty) { c.prepare(); c.playWhenReady = true }
     }
 
@@ -395,8 +409,8 @@ class PlayerConnection(
     fun removeFromQueue(index: Int) = onMainThread {
         val c = controller() ?: return@onMainThread
         if (index !in 0 until c.mediaItemCount) return@onMainThread
-        c.removeMediaItem(index)
         registry.removeFromQueue(index)
+        c.removeMediaItem(index)
         AuraLog.d(AuraTag.QUEUE, "remove index $index, ${c.mediaItemCount} left")
     }
 
@@ -415,8 +429,8 @@ class PlayerConnection(
         val c = controller() ?: return@onMainThread
         val count = c.mediaItemCount
         if (from !in 0 until count || to !in 0 until count || from == to) return@onMainThread
-        c.moveMediaItem(from, to)
         registry.moveInQueue(from, to)
+        c.moveMediaItem(from, to)
         AuraLog.d(AuraTag.QUEUE, "move from=$from to=$to of $count")
     }
 
@@ -433,8 +447,8 @@ class PlayerConnection(
             AuraLog.d(AuraTag.QUEUE, "clearUpcoming: nothing after index $current")
             return@onMainThread
         }
-        c.removeMediaItems(current + 1, count)
         registry.keepUpTo(current + 1)
+        c.removeMediaItems(current + 1, count)
         AuraLog.d(
             AuraTag.QUEUE,
             "clearUpcoming: removed ${count - (current + 1)}, kept ${current + 1}"
@@ -468,17 +482,19 @@ class PlayerConnection(
             AuraLog.d(AuraTag.SMART, "reordered=0 kept=none (nothing upcoming)")
             return@onMainThread
         }
-        val upcoming = (cur + 1 until count).mapNotNull { i -> registry.get(c.getMediaItemAt(i).mediaId) }
+        val liveIds = (0 until count).map { c.getMediaItemAt(it).mediaId }
+        registry.syncEntryIds(liveIds)
+        val upcoming = (cur + 1 until count).mapNotNull { i -> registry.get(liveIds[i]) }
         if (upcoming.size < 2) {
             AuraLog.d(AuraTag.SMART, "reordered=0 kept=${c.currentMediaItem?.mediaId}")
             return@onMainThread
         }
         if (registry.normalOrderIds == null) registry.normalOrderIds = upcoming.map { it.id }
         val reordered = QueueRegistry.smartOrder(upcoming)
-        val prefix = (0..cur).map { c.getMediaItemAt(it).mediaId }
+        val planned = registry.planTailReorder(cur + 1, reordered.map { it.id })
         c.removeMediaItems(cur + 1, count)
+        registry.applyPlannedSlots(planned)
         c.addMediaItems(reordered.map { toMediaItem(it, serverUrl) })
-        registry.setQueue(prefix + reordered.map { it.id })
         _smartShuffle.value = true
         AuraLog.d(
             AuraTag.SMART,
@@ -497,15 +513,18 @@ class PlayerConnection(
             registry.normalOrderIds = null
             return@onMainThread
         }
-        val live = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val count = c.mediaItemCount
+        val liveIds = (0 until count).map { c.getMediaItemAt(it).mediaId }
+        registry.syncEntryIds(liveIds)
+        val live = liveIds.subList(cur + 1, count)
         // Keep the saved order, but only for entries still queued; anything
         // appended since (autoplay) keeps its place at the end.
         val target = restoredUpcomingOrder(saved, live)
         val items = target.mapNotNull { registry.get(it) }
-        val count = c.mediaItemCount
+        val planned = registry.planTailReorder(cur + 1, items.map { it.id })
         c.removeMediaItems(cur + 1, count)
+        registry.applyPlannedSlots(planned)
         c.addMediaItems(items.map { toMediaItem(it, serverUrl) })
-        registry.setQueue((0..cur).map { c.getMediaItemAt(it).mediaId } + target)
         registry.normalOrderIds = null
         _smartShuffle.value = false
         AuraLog.d(AuraTag.SMART, "restored=${items.size} kept=${c.currentMediaItem?.mediaId}")
@@ -539,6 +558,8 @@ class PlayerConnection(
         _isPlaying.value = false
         _queue.value = emptyList()
         _queueIndex.value = 0
+        _upcoming.value = emptyList()
+        _playOrder.value = emptyList()
         sleep.clear()
         scope.cancel()
     }
@@ -572,6 +593,8 @@ class PlayerConnection(
         _isPlaying.value = false
         _queue.value = emptyList()
         _queueIndex.value = 0
+        _upcoming.value = emptyList()
+        _playOrder.value = emptyList()
         _shuffleEnabled.value = false
         _repeatMode.value = Player.REPEAT_MODE_OFF
         _smartShuffle.value = false

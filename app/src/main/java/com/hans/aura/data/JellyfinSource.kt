@@ -108,16 +108,18 @@ class JellyfinSource(
         // Server lyric providers are optional plugins (and LrcLib's is often rate limited),
         // so an empty search can ask LRCLIB directly and upload the pick instead.
         if (!searchWeb || (server as? ProviderLyricsResult.Success)?.value?.isEmpty() != true) return server
-        val track = item(itemId)?.toDomainItem() as? MediaTrack ?: return server
-        return ProviderLyricsResult.Success(searchWebLyrics(track).mapNotNull { candidate ->
-            val lines = LyricsStore.parseLyricsText(candidate.lrc)
-            val synced = lines.any { it.isSynced }
-            val id = "lrclib:${candidate.id}"
-            webLyricMatches[id] = WebLyricMatch(candidate.lrc, if (synced) "lyrics.lrc" else "lyrics.txt")
-            providerMatch(
-                id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() }, candidate.title
-            )
-        })
+        return providerLyricsRequest {
+            val track = item(itemId)?.toDomainItem() as? MediaTrack ?: return@providerLyricsRequest emptyList()
+            searchWebLyrics(track).mapNotNull { candidate ->
+                val lines = LyricsStore.parseLyricsText(candidate.lrc)
+                val synced = lines.any { it.isSynced }
+                val id = "lrclib:${candidate.id}"
+                webLyricMatches[id] = WebLyricMatch(candidate.lrc, if (synced) "lyrics.lrc" else "lyrics.txt")
+                providerMatch(
+                    id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() }, candidate.title
+                )
+            }
+        }
     }
 
     private fun providerMatch(

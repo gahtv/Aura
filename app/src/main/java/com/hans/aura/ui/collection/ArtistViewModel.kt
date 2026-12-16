@@ -108,33 +108,45 @@ class ArtistViewModel(
                     )
                 }
             }
-            runCatching {
-                if (force || _state.value.similar == null) {
-                    DetailPresenter.loadSimilarArtists(artistId).also {
-                        _state.update { s -> s.copy(similar = it) }
-                    }
-                }
-                if (force || _state.value.albums == null) {
-                    DetailPresenter.loadArtistAlbums(artistId).also {
-                        _state.update { s -> s.copy(albums = it) }
-                    }
-                }
-                if (force || _state.value.topTracks == null) {
-                    DetailPresenter.loadArtistTopTracks(artistId).also {
-                        _state.update { s -> s.copy(topTracks = it) }
-                    }
-                }
-            }.onFailure { e ->
-                Log.w(TAG, "artist=$artistId load failed: ${e.message}")
-                if (!_state.value.hasContent) {
-                    _state.update { it.copy(error = e.message ?: "Couldn't load from server") }
-                }
+            val failures = mutableListOf<Throwable>()
+            if (force || _state.value.similar == null) {
+                loadSection("similar", { DetailPresenter.loadSimilarArtists(artistId) }) {
+                    _state.update { s -> s.copy(similar = it) }
+                }?.let(failures::add)
+            }
+            if (force || _state.value.albums == null) {
+                loadSection("albums", { DetailPresenter.loadArtistAlbums(artistId) }) {
+                    _state.update { s -> s.copy(albums = it) }
+                }?.let(failures::add)
+            }
+            if (force || _state.value.topTracks == null) {
+                loadSection("top tracks", { DetailPresenter.loadArtistTopTracks(artistId) }) {
+                    _state.update { s -> s.copy(topTracks = it) }
+                }?.let(failures::add)
+            }
+            if (failures.isNotEmpty() && !_state.value.hasContent) {
+                val error = failures.first()
+                _state.update { it.copy(error = error.message ?: "Couldn't load from server") }
             }
         }.also { job ->
             job.invokeOnCompletion { cause ->
                 if (cause !is CancellationException) _state.update { it.copy(contentLoading = false) }
             }
         }
+    }
+
+    private suspend fun <T> loadSection(
+        label: String,
+        request: suspend () -> T,
+        apply: (T) -> Unit
+    ): Throwable? = try {
+        apply(request())
+        null
+    } catch (c: CancellationException) {
+        throw c
+    } catch (e: Exception) {
+        Log.w(TAG, "artist=$artistId $label failed: ${e.message}")
+        e
     }
 
     private fun scanAtmos() {

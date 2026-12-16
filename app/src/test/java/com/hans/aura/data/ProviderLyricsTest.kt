@@ -241,6 +241,26 @@ class ProviderLyricsTest {
     }
 
     @Test
+    fun `web fallback returns failed instead of throwing when item lookup fails`() = runTest {
+        var searched: MediaTrack? = null
+        val fallback = JellyfinSource(client, MediaRepository(client, { client.auth.session }),
+            searchWebLyrics = {
+                searched = it
+                emptyList()
+            })
+        reply(200, "[]")
+        reply(500)
+
+        assertEquals(
+            ProviderLyricsResult.Failed,
+            fallback.searchProviderLyrics("song", searchWeb = true)
+        )
+        assertNull(searched)
+        assertRequest("GET", searchPath)
+        assertRequest("GET", "/Items/song?userId=user")
+    }
+
+    @Test
     fun `save rejection leaves cached lyrics alone`() = runTest {
         reply(200, """{"Lyrics":[{"Text":"Existing line"}]}""")
         reply(403)

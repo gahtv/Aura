@@ -122,6 +122,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit.kotlinx.serialization.converter)
+    implementation(libs.nanohttpd)
 
     // Lifecycle / coroutines / navigation
     implementation(libs.androidx.lifecycle.viewmodel.compose)

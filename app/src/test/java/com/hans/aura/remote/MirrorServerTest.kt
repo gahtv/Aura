@@ -4,12 +4,15 @@ import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.DeviceNames
+import java.net.ConnectException
 import java.net.Socket
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,72 +21,198 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
 class MirrorServerTest {
-    @Test
-    fun `half sent header does not block health and is eventually closed`() {
+    private val deviceName = "Living \"Room\" TV"
+
+    @Before
+    fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val specialName = "Living \"Room\" TV"
-        Settings.Global.putString(context.contentResolver, Settings.Global.DEVICE_NAME, specialName)
+        Settings.Global.putString(context.contentResolver, Settings.Global.DEVICE_NAME, deviceName)
         MirrorServer.init(context)
+        MirrorServer.answerPairing(false)
+        MirrorServer.unpair()
         MirrorServer.start()
-        val deadline = System.nanoTime() + 5_000_000_000L
-        var stalled: Socket? = null
-        while (stalled == null) {
-            try {
-                stalled = Socket("127.0.0.1", 8099)
-            } catch (e: java.net.ConnectException) {
-                if (System.nanoTime() >= deadline) throw e
-                Thread.yield()
-            }
-        }
-        stalled.use { socket ->
+        awaitListening()
+    }
+
+    @Test
+    fun stalledHalfSentClientDoesNotBlockHealthAndIsEventuallyClosed() {
+        Socket("127.0.0.1", 8099).use { socket ->
             socket.getOutputStream().write("GET /health HTTP/1.0\r\nX-Stalled: half".toByteArray())
             socket.getOutputStream().flush()
             // Give the accept loop time to enter the incomplete header read.
             Thread.sleep(100)
-            Socket("127.0.0.1", 8099).use { healthy ->
-                healthy.soTimeout = 750
-                healthy.getOutputStream().write("GET /health HTTP/1.0\r\n\r\n".toByteArray())
-                val response = healthy.getInputStream().bufferedReader().readText()
-                assertTrue(response.startsWith("HTTP/1.0 200\r\n"))
-                assertTrue(response.endsWith("\r\n\r\nok"))
-            }
+            val healthy = httpRequest("GET", "/health")
+            assertEquals("HTTP/1.1 200 OK", statusLine(healthy))
+            assertEquals("ok", body(healthy))
+            assertNoStore(healthy)
             socket.soTimeout = 5_000
             assertEquals(-1, socket.getInputStream().read())
         }
+    }
+
+    @Test
+    fun unauthenticatedRequestsAreRejectedBeforePairing() {
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("text/plain", header(health, "content-type"))
+        assertEquals("ok", body(health))
+        assertNoStore(health)
+
+        val state = httpRequest("GET", "/state")
+        assertEquals("HTTP/1.1 401 Unauthorized", statusLine(state))
+        assertEquals("""{"error":"unauthorized"}""", body(state))
+        assertNoStore(state)
+
+        val control = httpRequest("POST", "/control?action=pause")
+        assertEquals("HTTP/1.1 401 Unauthorized", statusLine(control))
+        assertEquals("""{"error":"unauthorized"}""", body(control))
+        assertNoStore(control)
+
+        val unknown = httpRequest("GET", "/does-not-exist")
+        assertEquals("HTTP/1.1 401 Unauthorized", statusLine(unknown))
+        assertEquals("""{"error":"unauthorized"}""", body(unknown))
+        assertNoStore(unknown)
+    }
+
+    @Test
+    fun pairingFlowKeepsServerResponsiveAndIssuesUsableToken() {
+        Socket("127.0.0.1", 8099).use { pairing ->
+            startPairing(pairing, "Test")
+            Thread.sleep(2_200)
+            val healthy = httpRequest("GET", "/health")
+            assertEquals("HTTP/1.1 200 OK", statusLine(healthy))
+            assertEquals("ok", body(healthy))
+
+            MirrorServer.answerPairing(true)
+            val response = readResponse(pairing)
+            assertEquals("HTTP/1.1 200 OK", statusLine(response))
+            assertEquals("application/json", header(response, "content-type"))
+            assertNoStore(response)
+            val pairBody = Json.parseToJsonElement(body(response)).jsonObject
+            val token = pairBody.getValue("token").jsonPrimitive.content
+            assertTrue(token.isNotBlank())
+            assertEquals(deviceName, pairBody.getValue("device").jsonPrimitive.content)
+            assertTrue(MirrorServer.isPaired())
+
+            val state = httpRequest("GET", "/state", token = token)
+            assertEquals("HTTP/1.1 200 OK", statusLine(state))
+            assertNoStore(state)
+            val stateBody = Json.parseToJsonElement(body(state)).jsonObject
+            assertEquals(deviceName, stateBody.getValue("deviceName").jsonPrimitive.content)
+            assertEquals("home", stateBody.getValue("screen").jsonPrimitive.content)
+
+            val unknown = httpRequest("GET", "/unknown", token = token)
+            assertEquals("HTTP/1.1 404 Not Found", statusLine(unknown))
+            assertNoStore(unknown)
+
+            val wrongToken = httpRequest("POST", "/control?action=pause", token = "wrong")
+            assertEquals("HTTP/1.1 401 Unauthorized", statusLine(wrongToken))
+            assertEquals("""{"error":"unauthorized"}""", body(wrongToken))
+            assertNoStore(wrongToken)
+
+            val missingToken = httpRequest("POST", "/control?action=pause")
+            assertEquals("HTTP/1.1 401 Unauthorized", statusLine(missingToken))
+            assertEquals("""{"error":"unauthorized"}""", body(missingToken))
+        }
+        assertEquals(deviceName, DeviceNames.get())
+    }
+
+    @Test
+    fun deniedPairingReturnsForbidden() {
+        Socket("127.0.0.1", 8099).use { pairing ->
+            startPairing(pairing, "Test")
+            MirrorServer.answerPairing(false)
+            val response = readResponse(pairing)
+            assertEquals("HTTP/1.1 403 Forbidden", statusLine(response))
+            assertEquals("""{"error":"denied"}""", body(response))
+            assertNoStore(response)
+        }
+        assertFalse(MirrorServer.isPaired())
+        assertEquals("HTTP/1.1 401 Unauthorized", statusLine(httpRequest("GET", "/state")))
+    }
+
+    @Test
+    fun malformedAndEmptyRequestsDoNotCrashServerOrBlockHealth() {
+        Socket("127.0.0.1", 8099).use { malformed ->
+            malformed.soTimeout = 5_000
+            malformed.getOutputStream().write("NOT A REQUEST\r\n\r\n".toByteArray())
+            malformed.getOutputStream().flush()
+            malformed.shutdownOutput()
+            val response = malformed.getInputStream().bufferedReader().readText()
+            assertTrue(response.startsWith("HTTP/1.1 400 Bad Request"))
+        }
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
 
         Socket("127.0.0.1", 8099).use { empty ->
             empty.shutdownOutput()
             empty.soTimeout = 750
             assertEquals(-1, empty.getInputStream().read())
         }
-        Socket("127.0.0.1", 8099).use { unauthorised ->
-            unauthorised.soTimeout = 750
-            unauthorised.getOutputStream().write("GET /state HTTP/1.0\r\n\r\n".toByteArray())
-            assertTrue(unauthorised.getInputStream().bufferedReader().readText()
-                .startsWith("HTTP/1.0 401\r\n"))
-        }
+        val afterEmpty = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(afterEmpty))
+        assertEquals("ok", body(afterEmpty))
+    }
 
-        Socket("127.0.0.1", 8099).use { pairing ->
-            pairing.getOutputStream().write("POST /pair/request?name=Test HTTP/1.0\r\n\r\n".toByteArray())
-            val promptDeadline = System.nanoTime() + 5_000_000_000L
-            while (MirrorServer.pairing.value == null) {
-                assertTrue("Pairing prompt not shown", System.nanoTime() < promptDeadline)
-                Thread.yield()
+    private fun awaitListening() {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (true) {
+            try {
+                Socket("127.0.0.1", 8099).use { it.shutdownOutput() }
+                return
+            } catch (e: ConnectException) {
+                if (System.nanoTime() >= deadline) throw e
+                Thread.sleep(10)
             }
-            Thread.sleep(2_200)
-            Socket("127.0.0.1", 8099).use { healthy ->
-                healthy.soTimeout = 750
-                healthy.getOutputStream().write("GET /health HTTP/1.0\r\n\r\n".toByteArray())
-                assertTrue(healthy.getInputStream().bufferedReader().readText().endsWith("ok"))
-            }
-            MirrorServer.answerPairing(true)
-            pairing.soTimeout = 750
-            val response = pairing.getInputStream().bufferedReader().readText()
-            assertTrue(response.startsWith("HTTP/1.0 200\r\n"))
-            val body = Json.parseToJsonElement(response.substringAfter("\r\n\r\n")).jsonObject
-            assertTrue(body.getValue("token").jsonPrimitive.content.isNotBlank())
-            assertEquals(specialName, body.getValue("device").jsonPrimitive.content)
         }
-        assertEquals(specialName, DeviceNames.get())
+    }
+
+    private fun startPairing(socket: Socket, name: String) {
+        val request = "POST /pair/request?name=$name HTTP/1.1\r\n" +
+            "Host: 127.0.0.1:8099\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().write(request.toByteArray())
+        socket.getOutputStream().flush()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (MirrorServer.pairing.value == null) {
+            assertTrue("Pairing prompt not shown", System.nanoTime() < deadline)
+            Thread.yield()
+        }
+    }
+
+    private fun httpRequest(method: String, target: String, token: String? = null): String {
+        val request = buildString {
+            append("$method $target HTTP/1.1\r\nHost: 127.0.0.1:8099\r\nConnection: close\r\n")
+            if (token != null) append("X-Aura-Token: $token\r\n")
+            append("\r\n")
+        }
+        return Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            socket.getInputStream().bufferedReader().readText()
+        }
+    }
+
+    private fun readResponse(socket: Socket): String {
+        socket.soTimeout = 5_000
+        return socket.getInputStream().bufferedReader().readText()
+    }
+
+    private fun statusLine(response: String): String =
+        response.substringBefore("\r\n").trimEnd()
+
+    private fun header(response: String, name: String): String? =
+        response.substringBefore("\r\n\r\n")
+            .split("\r\n")
+            .drop(1)
+            .firstOrNull { it.substringBefore(':').equals(name, ignoreCase = true) }
+            ?.substringAfter(':')
+            ?.trim()
+
+    private fun body(response: String): String = response.substringAfter("\r\n\r\n")
+
+    private fun assertNoStore(response: String) {
+        assertEquals("no-store", header(response, "cache-control"))
     }
 }

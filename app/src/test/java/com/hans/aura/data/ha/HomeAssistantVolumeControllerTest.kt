@@ -188,7 +188,7 @@ class HomeAssistantVolumeControllerTest {
             servicePaths.add(req.path.orEmpty())
         })
         val c = startController(activeConfig(step = 5))
-        awaitState { it.available && it.level != null }
+        awaitState { it.connected && it.available && it.level != null }
 
         c.volumeUp()
         assertEquals(0.35f, c.state.value.level!!, 0.0001f)
@@ -220,7 +220,7 @@ class HomeAssistantVolumeControllerTest {
     fun `volumeDown uses setVolume path when entity supports volume set`() {
         configureServer()
         val c = startController(activeConfig(step = 10))
-        awaitState { it.available && it.level != null }
+        awaitState { it.connected && it.available && it.level != null }
 
         c.volumeDown()
 
@@ -255,7 +255,7 @@ class HomeAssistantVolumeControllerTest {
     fun `toggleMute flips muted optimistically and posts volume_mute`() {
         configureServer(initialState = stateJson(features = 12, muted = false))
         val c = startController(activeConfig())
-        awaitState { it.available && it.muted == false }
+        awaitState { it.connected && it.available && it.muted == false }
 
         c.toggleMute()
         assertEquals(true, c.state.value.muted)

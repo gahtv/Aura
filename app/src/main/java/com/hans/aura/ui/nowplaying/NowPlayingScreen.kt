@@ -258,9 +258,9 @@ private fun NowPlayingContent(
     // The lyrics view has no transport row, so a peek cannot survive into it.
     LaunchedEffect(showLyrics) { if (showLyrics && peekSize > 0) closePeek() }
 
-    LaunchedEffect(ambientEnabled, isPlaying, showLyrics, peekSize, findLyricsOpen, hudInteractionTick) {
+    LaunchedEffect(ambientEnabled, isPlaying, showLyrics, peekSize, findLyricsOpen, volumeOpen, hudInteractionTick) {
         ambientHidden = false
-        if (ambientEnabled && isPlaying && !showLyrics && peekSize == 0 && !findLyricsOpen) {
+        if (ambientEnabled && isPlaying && !showLyrics && peekSize == 0 && !findLyricsOpen && !volumeOpen) {
             delay(6_000L)
             ambientHidden = true
             android.util.Log.d("AURA_NP", "ambient=on")

@@ -396,7 +396,7 @@ internal fun HaCredentialsDialog(
                     val previousBase =
                         HomeAssistantClient.normalizeBaseUrl(Prefs.effectiveHaServerUrl())
                     val newBase = HomeAssistantClient.normalizeBaseUrl(url)
-                    if (previousBase.isNotBlank() && previousBase != newBase) {
+                    if (previousBase.isNotBlank() && !previousBase.equals(newBase, ignoreCase = true)) {
                         Prefs.haEntityId = ""
                         Prefs.haEntityName = ""
                         android.util.Log.i(

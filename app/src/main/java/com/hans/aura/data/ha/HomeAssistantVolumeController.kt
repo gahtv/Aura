@@ -118,7 +118,10 @@ class HomeAssistantVolumeController(
                         )
                     }
                     log("stream connected=$connected entity=${cfg.entityId}")
-                    if (connected) refreshSnapshot(cfg, gen)
+                    val shouldRefresh = connected && synchronized(lock) {
+                        generation == gen && (needsResync || !_state.value.available)
+                    }
+                    if (shouldRefresh) refreshSnapshot(cfg, gen)
                 }
             },
             onUpdate = { info ->
@@ -177,7 +180,10 @@ class HomeAssistantVolumeController(
         }
         val clamped = level.coerceIn(0f, 1f)
         touchInteraction()
-        _state.update { it.copy(level = clamped) }
+        synchronized(lock) {
+            streamEventSeq++
+            _state.update { it.copy(level = clamped) }
+        }
         scheduleVolumeSet(clamped)
     }
 
@@ -195,7 +201,10 @@ class HomeAssistantVolumeController(
             return
         }
         touchInteraction()
-        _state.update { it.copy(muted = muted) }
+        synchronized(lock) {
+            streamEventSeq++
+            _state.update { it.copy(muted = muted) }
+        }
         val cfg = config
         log("volume_mute entity=${cfg.entityId} muted=$muted")
         scope.launch {
@@ -235,7 +244,10 @@ class HomeAssistantVolumeController(
         }
         if (snapshot.supportsSet && snapshot.level != null && !needsFreshState) {
             val next = (snapshot.level + direction * stepFraction).coerceIn(0f, 1f)
-            _state.update { it.copy(level = next, lastStepDirection = direction) }
+            synchronized(lock) {
+                streamEventSeq++
+                _state.update { it.copy(level = next, lastStepDirection = direction) }
+            }
             log("step dir=$direction optimistic=${"%.2f".format(next)} entity=${config.entityId}")
             scheduleVolumeSet(next)
         } else if (snapshot.supportsStep) {
@@ -270,13 +282,12 @@ class HomeAssistantVolumeController(
                             val base = if (hasNewerEvent) _state.value.level else fresh.volumeLevel
                             if (base != null) {
                                 next = (base + direction * stepFraction).coerceIn(0f, 1f)
+                                streamEventSeq++
                                 _state.update { it.copy(level = next!!, lastStepDirection = direction) }
+                                scheduleVolumeSet(next!!)
                             }
                         }
-                        val target = next
-                        if (target != null) {
-                            scheduleVolumeSet(target)
-                        } else {
+                        if (next == null) {
                             log("step ignored: entity ${cfg.entityId} reports no volume_level")
                         }
                     }

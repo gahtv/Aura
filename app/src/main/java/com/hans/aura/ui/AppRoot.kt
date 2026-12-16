@@ -325,7 +325,10 @@ fun AppRoot() {
                                     LocalArtworkCorners provides artworkCorners
                                 ) {
                                     Box(Modifier.fillMaxSize().padding(start = destinationInset(screen))) {
-                                        DestinationFocusGate(active, restoreFocus = isTabRoot && screen != Screen.Home) {
+                                        DestinationFocusGate(
+                                            active,
+                                            restoreFocus = (isTabRoot && screen != Screen.Home) || playbackError != null
+                                        ) {
                                             DestinationHost(
                                                 app = app,
                                                 player = player,

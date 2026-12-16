@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -57,6 +58,92 @@ class PlaybackErrorBannerFocusTest {
     @Test
     fun retryReturnsFocusToTheExactPreviouslyFocusedControl() =
         assertDismissalRestoresFocus(Dismissal.Retry)
+
+    @Test
+    fun backRestoresFocusInsideNestedRailAndDestinationGroups() {
+        val rootFocus = FocusRequester()
+        val railSecond = FocusRequester()
+        val destSecond = FocusRequester()
+        var error by mutableStateOf<PlaybackError?>(null)
+        compose.setContent {
+            AuraTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .focusRequester(rootFocus)
+                            .focusGroup()
+                    ) {
+                        Column(
+                            Modifier
+                                .focusRestorer()
+                                .focusGroup()
+                        ) {
+                            Box(Modifier.size(48.dp).testTag("railFirst").focusable())
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .testTag("railSecond")
+                                    .focusRequester(railSecond)
+                                    .focusable()
+                            )
+                        }
+                        DestinationFocusGate(active = true, restoreFocus = error != null) {
+                            Column {
+                                Box(Modifier.size(48.dp).testTag("destFirst").focusable())
+                                Box(
+                                    Modifier
+                                        .size(48.dp)
+                                        .testTag("destSecond")
+                                        .focusRequester(destSecond)
+                                        .focusable()
+                                )
+                            }
+                        }
+                    }
+                    error?.let {
+                        PlaybackErrorBanner(
+                            error = it,
+                            canRetry = true,
+                            onRetry = { error = null },
+                            onDismiss = { error = null },
+                            claimFocus = true,
+                            returnFocus = rootFocus,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1. Nested navigation rail focus group -> banner -> Back -> restores railSecond
+        compose.runOnIdle { railSecond.requestFocus() }
+        compose.onNodeWithTag("railSecond").assertIsFocused()
+        compose.runOnIdle {
+            error = PlaybackError("Playback error.", "ERROR_CODE_IO_UNSPECIFIED")
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.onNodeWithText("Retry").assertIsFocused()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.onNodeWithTag("railSecond").assertIsFocused()
+
+        // 2. Nested DestinationFocusGate (e.g. Now Playing) -> banner -> Back -> restores destSecond
+        compose.runOnIdle { destSecond.requestFocus() }
+        compose.onNodeWithTag("destSecond").assertIsFocused()
+        compose.runOnIdle {
+            error = PlaybackError("Playback error.", "ERROR_CODE_IO_UNSPECIFIED")
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.onNodeWithText("Retry").assertIsFocused()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.onNodeWithTag("destSecond").assertIsFocused()
+    }
 
     private fun assertDismissalRestoresFocus(dismissal: Dismissal) {
         val contentFocus = FocusRequester()

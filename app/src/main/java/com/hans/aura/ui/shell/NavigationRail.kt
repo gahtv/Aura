@@ -235,6 +235,7 @@ private fun NavigationRail(
                     ) cancelFocusChange()
                 }
             }
+            .focusRestorer()
             .focusGroup()
             .onPreviewKeyEvent {
                 it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight && onReturnToContent()

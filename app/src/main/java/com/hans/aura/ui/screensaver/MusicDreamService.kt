@@ -71,12 +71,35 @@ class MusicDreamService : DreamService() {
         owner = null
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = when {
-        isPlaybackKey(event.keyCode) -> false
-        // Not interactive, so the platform wakes up on any key it is given. A key
-        // released here was pressed elsewhere, for example on "Start now".
-        event.action == KeyEvent.ACTION_DOWN -> super.dispatchKeyEvent(event)
-        else -> true
+    private val keys = DreamKeys()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = when (keys.route(event)) {
+        DreamKeys.Route.PLATFORM -> false
+        DreamKeys.Route.DREAM -> super.dispatchKeyEvent(event)
+        DreamKeys.Route.SWALLOW -> true
+    }
+}
+
+/**
+ * Which keys the dream hands to [DreamService]. Not interactive, so the platform wakes up
+ * on a key it is given: on the press, or on the release of a confirm key where
+ * `dream_handles_confirm_keys` is set (Android 16). A release is passed on only after
+ * its press: one pressed before the dream opened, for example on "Start now", must not
+ * end it at once.
+ */
+internal class DreamKeys {
+    enum class Route { PLATFORM, DREAM, SWALLOW }
+
+    private val pressed = mutableSetOf<Int>()
+
+    fun route(event: KeyEvent): Route = when {
+        isPlaybackKey(event.keyCode) -> Route.PLATFORM
+        event.action == KeyEvent.ACTION_DOWN -> {
+            pressed += event.keyCode
+            Route.DREAM
+        }
+        event.action == KeyEvent.ACTION_UP && pressed.remove(event.keyCode) -> Route.DREAM
+        else -> Route.SWALLOW
     }
 }
 

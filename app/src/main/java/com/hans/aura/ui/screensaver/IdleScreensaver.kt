@@ -61,6 +61,9 @@ class IdleScreensaver {
     /** Now Playing has the words of the current track up: somebody may be reading them. */
     var lyricsOnScreen by mutableStateOf(false)
 
+    /** The words on screen are timed, so the Lyrics screensaver can carry on showing them. */
+    var syncedLyricsOnScreen by mutableStateOf(false)
+
     private var inputs by mutableIntStateOf(0)
     private var dismissKey = KeyEvent.KEYCODE_UNKNOWN
 
@@ -101,7 +104,8 @@ class IdleScreensaver {
      * Shows the screensaver after [IDLE_MS] without a key, as soon as music plays.
      * Navigation from a paired remote counts as use, and a pairing request needs
      * the screen. Lyrics stay uncovered, also when a track that has them starts
-     * underneath, unless the screensaver shows lyrics itself. Hides it again when cancelled.
+     * underneath, unless the screensaver shows lyrics itself and they are synced: plain
+     * text it would replace with the cover. Hides it again when cancelled.
      */
     internal suspend fun watch(isPlaying: Flow<Boolean>, destination: () -> Any?) {
         try {
@@ -111,8 +115,9 @@ class IdleScreensaver {
                     if (!Prefs.screensaverInApp || pairing != null) return@collectLatest
                     delay(IDLE_MS)
                     var wait = 0L
-                    snapshotFlow { lyricsOnScreen }.collectLatest { lyrics ->
-                        if (lyrics && Prefs.screensaverContent != ScreensaverContent.LYRICS) {
+                    snapshotFlow { lyricsOnScreen to syncedLyricsOnScreen }.collectLatest { (lyrics, synced) ->
+                        val takesThemOver = synced && Prefs.screensaverContent == ScreensaverContent.LYRICS
+                        if (lyrics && !takesThemOver) {
                             show(false)
                             wait = LYRICS_GAP_MS
                         } else {

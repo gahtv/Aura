@@ -298,11 +298,20 @@ private fun NowPlayingContent(
     }
     // Keeps the in-app screensaver off the words while they are being read.
     var lyricsViewHasLyrics by remember(currentItem?.id) { mutableStateOf(false) }
+    var lyricsViewSynced by remember(currentItem?.id) { mutableStateOf(false) }
+    var ambientSynced by remember(currentItem?.id) { mutableStateOf(false) }
     val screensaver = LocalIdleScreensaver.current
     val lyricsOnScreen = if (showLyrics) lyricsViewHasLyrics else ambientHidden && ambientHasLyrics == true
-    LaunchedEffect(screensaver, lyricsOnScreen) { screensaver?.lyricsOnScreen = lyricsOnScreen }
+    val syncedOnScreen = lyricsOnScreen && if (showLyrics) lyricsViewSynced else ambientSynced
+    LaunchedEffect(screensaver, lyricsOnScreen, syncedOnScreen) {
+        screensaver?.lyricsOnScreen = lyricsOnScreen
+        screensaver?.syncedLyricsOnScreen = syncedOnScreen
+    }
     DisposableEffect(screensaver) {
-        onDispose { screensaver?.lyricsOnScreen = false }
+        onDispose {
+            screensaver?.lyricsOnScreen = false
+            screensaver?.syncedLyricsOnScreen = false
+        }
     }
 
     val hudAlpha by animateFloatAsState(
@@ -430,7 +439,8 @@ private fun NowPlayingContent(
                                             timingEntry = timing
                                         }
                                     },
-                                    onAvailability = { lyricsViewHasLyrics = it }
+                                    onAvailability = { lyricsViewHasLyrics = it },
+                                    onSynced = { lyricsViewSynced = it }
                                 )
                             }
                             // Album art + song details, bottom-left, ALWAYS visible —
@@ -637,7 +647,8 @@ private fun NowPlayingContent(
                             app,
                             player,
                             ambient = true,
-                            onAvailability = { ambientHasLyrics = it }
+                            onAvailability = { ambientHasLyrics = it },
+                            onSynced = { ambientSynced = it }
                         )
                     }
                 }

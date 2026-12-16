@@ -22,6 +22,7 @@ import com.hans.aura.data.Session
 import com.hans.aura.data.TimedLyricLine
 import com.hans.aura.data.VisualizerStyle
 import com.hans.aura.ui.settings.ScreensaverSettings
+import com.hans.aura.ui.shell.SessionExit
 import com.hans.aura.ui.shell.endSession
 import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.AuraTheme
@@ -101,7 +102,7 @@ class ScreensaverScreenTest {
         val player = app.connectPlayer(Fixtures.domainTrack("Private Song"), playing = true)
         show()
         compose.onAllNodesWithText("Private Song").assertCountEquals(1)
-        compose.runOnUiThread { endSession(app, player, "sign out", forgetServer = true) {} }
+        compose.runOnUiThread { endSession(app, player, SessionExit.SIGN_OUT) {} }
         settle()
         compose.onAllNodesWithText("Private Song").assertCountEquals(0)
         assertClock()

@@ -123,6 +123,20 @@ class MusicDreamServiceTest {
         assertTrue(activity.isFinishing)
     }
 
+    @Test
+    fun aConfirmKeyReleaseFollowsItsPress() {
+        val keys = DreamKeys()
+        val center = KeyEvent.KEYCODE_DPAD_CENTER
+        assertEquals("pressed before the dream", DreamKeys.Route.SWALLOW,
+            keys.route(KeyEvent(KeyEvent.ACTION_UP, center)))
+        assertEquals(DreamKeys.Route.DREAM, keys.route(KeyEvent(KeyEvent.ACTION_DOWN, center)))
+        // Android 16 wakes on this release; older versions already woke on the press.
+        assertEquals(DreamKeys.Route.DREAM, keys.route(KeyEvent(KeyEvent.ACTION_UP, center)))
+        assertEquals("only once", DreamKeys.Route.SWALLOW, keys.route(KeyEvent(KeyEvent.ACTION_UP, center)))
+        assertEquals(DreamKeys.Route.PLATFORM,
+            keys.route(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
+    }
+
     /** What DreamService does when its own DreamActivity reports in. */
     private fun attach(): Activity {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()

@@ -136,16 +136,29 @@ class IdleScreensaverTest {
     }
 
     @Test
-    fun theLyricsScreensaverMayCoverLyrics() {
+    fun theLyricsScreensaverMayCoverSyncedLyrics() {
         show()
         Prefs.screensaverContent = ScreensaverContent.LYRICS
-        lyrics(true)
+        lyrics(true, synced = true)
         idle()
         assertTrue(state.showing)
     }
 
-    private fun lyrics(onScreen: Boolean) {
-        compose.runOnUiThread { state.lyricsOnScreen = onScreen }
+    @Test
+    fun theLyricsScreensaverLeavesPlainLyricsAlone() {
+        // It would show the cover instead: plain text has no timing to follow.
+        show()
+        Prefs.screensaverContent = ScreensaverContent.LYRICS
+        lyrics(true, synced = false)
+        idle()
+        assertFalse(state.showing)
+    }
+
+    private fun lyrics(onScreen: Boolean, synced: Boolean = false) {
+        compose.runOnUiThread {
+            state.lyricsOnScreen = onScreen
+            state.syncedLyricsOnScreen = onScreen && synced
+        }
         advance(100)
     }
 

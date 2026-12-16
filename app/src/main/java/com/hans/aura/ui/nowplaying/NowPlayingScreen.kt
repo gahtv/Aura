@@ -166,6 +166,9 @@ private fun NowPlayingContent(
     val haVolume = app.container.haVolumeController
     val haState by haVolume.state.collectAsState()
     var volumeOpen by remember { mutableStateOf(false) }
+    // Hoisted so the transport bar and the dialog's focus restore see the same
+    // answer for whether the volume button is actually on screen.
+    val showVolumeButton = haVolume.isNowPlayingControlActive()
     val dimFraction by animateFloatAsState(
         targetValue = if (dimMode) 1f else 0f,
         animationSpec = AuraMotion.scheme.slowEffectsSpec(),
@@ -184,6 +187,9 @@ private fun NowPlayingContent(
     // BACK on the lyrics view returns to the regular now-playing view; only
     // BACK on the track view continues up the stack (pop via onBack).
     val playPauseFocus = remember { FocusRequester() }
+    // The Volume transport button, so dismissing its dialog restores focus to
+    // the button that opened it instead of play/pause.
+    val volumeButtonFocus = remember { FocusRequester() }
     val lyricsToggleFocus = remember { FocusRequester() }
     val findLyricsFocus = remember { FocusRequester() }
     BackHandler(enabled = showLyrics) {
@@ -554,9 +560,10 @@ private fun NowPlayingContent(
                                             Prefs.nowPlayingDimMode = dimMode
                                         },
                                         waveform = waveform,
-                                        showVolumeButton = haVolume.isNowPlayingControlActive(),
+                                        showVolumeButton = showVolumeButton,
                                         volumeMuted = haState.muted == true,
-                                        onOpenVolume = { volumeOpen = true }
+                                        onOpenVolume = { volumeOpen = true },
+                                        volumeButtonFocus = volumeButtonFocus
                                     )
                                 }
                             }
@@ -640,13 +647,15 @@ private fun NowPlayingContent(
         }
         // Home Assistant volume overlay: last child of the screen-root Box so
         // it draws over the transport row (and the peek) and holds focus.
-        // Dismissing restores focus to the transport bar.
+        // Dismissing restores focus to the Volume button that opened it (the
+        // opener), falling back to play/pause only when the button is absent.
         if (volumeOpen) {
             VolumeControlDialog(
                 controller = haVolume,
                 onDismiss = {
                     volumeOpen = false
-                    npScope.launch { playPauseFocus.requestFocusOnFrame() }
+                    val restoreFocus = if (showVolumeButton) volumeButtonFocus else playPauseFocus
+                    npScope.launch { restoreFocus.requestFocusOnFrame() }
                 }
             )
         }

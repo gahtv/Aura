@@ -87,7 +87,10 @@ internal fun LiveTransportBar(
     // existing call sites stay intact.
     showVolumeButton: Boolean = false,
     volumeMuted: Boolean = false,
-    onOpenVolume: (() -> Unit)? = null
+    onOpenVolume: (() -> Unit)? = null,
+    // Focus handle on the Volume button itself, so the dialog it opens can
+    // restore focus to its opener on dismiss (null = restore falls elsewhere).
+    volumeButtonFocus: FocusRequester? = null
 ) {
     TransportBarContent(
         player = player,
@@ -103,6 +106,7 @@ internal fun LiveTransportBar(
         showVolumeButton = showVolumeButton,
         volumeMuted = volumeMuted,
         onOpenVolume = onOpenVolume,
+        volumeButtonFocus = volumeButtonFocus,
         seekSection = {
             val position = rememberPlaybackPosition(player)
             val duration by player.durationMs.collectAsState()
@@ -199,6 +203,7 @@ private fun TransportBarContent(
     showVolumeButton: Boolean = false,
     volumeMuted: Boolean = false,
     onOpenVolume: (() -> Unit)? = null,
+    volumeButtonFocus: FocusRequester? = null,
     seekSection: @Composable () -> Unit
 ) {
     val shuffleEnabled by player.shuffleEnabled.collectAsState()
@@ -312,7 +317,8 @@ private fun TransportBarContent(
                 TransportIconButton(
                     icon = if (volumeMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
                     label = "Volume",
-                    active = volumeMuted
+                    active = volumeMuted,
+                    modifier = volumeButtonFocus?.let { Modifier.focusRequester(it) } ?: Modifier
                 ) {
                     onOpenVolume()
                 }

@@ -52,6 +52,7 @@ import androidx.tv.material3.Text
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.ha.HaMediaPlayerInfo
 import com.hans.aura.data.ha.HaVolumeState
+import com.hans.aura.data.ha.HomeAssistantClient
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.ui.common.AuraTextField
 import com.hans.aura.ui.common.requestFocusOnFrame
@@ -387,6 +388,21 @@ internal fun HaCredentialsDialog(
         scope.launch {
             haVolume.testConnection(url, tok)
                 .onSuccess {
+                    // Retarget guard: a saved server change means the remembered
+                    // entity belongs to a DIFFERENT Home Assistant installation.
+                    // Clear it BEFORE refreshConfig so volume commands can never
+                    // land on a same-named media_player elsewhere. Token rotation
+                    // on the same server (normalized base unchanged) keeps it.
+                    val previousBase =
+                        HomeAssistantClient.normalizeBaseUrl(Prefs.effectiveHaServerUrl())
+                    val newBase = HomeAssistantClient.normalizeBaseUrl(url)
+                    if (previousBase.isNotBlank() && previousBase != newBase) {
+                        Prefs.haEntityId = ""
+                        Prefs.haEntityName = ""
+                        android.util.Log.i(
+                            "AURA_HA_VOL", "server changed: cleared volume target"
+                        )
+                    }
                     Prefs.haServerUrl = url
                     Prefs.haAccessToken = tok
                     haVolume.refreshConfig()

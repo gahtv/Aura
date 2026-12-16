@@ -139,9 +139,10 @@ internal fun NavigationRailLayout(
     artworkTransition: SharedTransitionScope? = null,
     shareRailArtwork: Boolean = false,
     nowPlayingFocusTick: Int = 0,
+    contentFocus: FocusRequester = remember { FocusRequester() },
+    railFocus: FocusRequester = remember { FocusRequester() },
     content: @Composable () -> Unit
 ) {
-    val contentFocus = remember { FocusRequester() }
     val selectedFocus = remember { FocusRequester() }
     val nowPlayingFocus = remember { FocusRequester() }
     var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
@@ -183,6 +184,7 @@ internal fun NavigationRailLayout(
                     playback = playback,
                     nowPlayingFocus = nowPlayingFocus,
                     selectedFocus = selectedFocus,
+                    railFocus = railFocus,
                     onSelect = onSelect,
                     onReturnToContent = { contentFocus.requestFocus() }
                 )
@@ -200,6 +202,7 @@ private fun NavigationRail(
     nowPlayingFocus: FocusRequester,
     onSelect: (RailDestination) -> Unit,
     selectedFocus: FocusRequester,
+    railFocus: FocusRequester,
     onReturnToContent: () -> Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -225,6 +228,7 @@ private fun NavigationRail(
             .fillMaxHeight()
             .background(Surface)
             .onFocusChanged { expanded = it.hasFocus }
+            .focusRequester(railFocus)
             .focusProperties {
                 onEnter = {
                     if (requestedFocusDirection == FocusDirection.Left) selectedFocus.requestFocus()
@@ -235,6 +239,7 @@ private fun NavigationRail(
                     ) cancelFocusChange()
                 }
             }
+            .focusRestorer()
             .focusGroup()
             .onPreviewKeyEvent {
                 it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight && onReturnToContent()

@@ -2,13 +2,27 @@ package com.hans.aura.remote
 
 import android.view.KeyEvent
 import com.hans.aura.ui.player.PlayerConnection
-import fi.iki.elonen.NanoHTTPD
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal const val MIRROR_MIME_JSON = "application/json"
 internal const val MIRROR_MIME_TEXT = "text/plain"
+
+internal val MIRROR_CONTENT_TYPE_JSON = ContentType.parse(MIRROR_MIME_JSON)
+internal val MIRROR_CONTENT_TYPE_TEXT = ContentType.parse(MIRROR_MIME_TEXT)
 
 internal val CONTROL_ACTIONS = setOf(
     "play", "pause", "playpause", "next", "prev", "seek", "skip", "shuffle", "repeat"
@@ -25,22 +39,39 @@ internal fun mirrorInputKeyCode(key: String): Int? = when (key) {
 }
 
 /** Only GET /health and POST /pair/request are reachable without a token. */
-internal fun isOpenEndpoint(method: NanoHTTPD.Method, path: String): Boolean =
-    (path == "/health" && method == NanoHTTPD.Method.GET) ||
-        (path == "/pair/request" && method == NanoHTTPD.Method.POST)
+internal fun isOpenEndpoint(method: HttpMethod, path: String): Boolean =
+    (path == "/health" && method == HttpMethod.Get) ||
+        (path == "/pair/request" && method == HttpMethod.Post)
 
-/** Every API response is no-store; the body defaults to empty for 204/404. */
-internal fun mirrorResponse(
-    status: NanoHTTPD.Response.IStatus,
+/** Every API response is no-store; 204 responses carry no body. */
+internal suspend fun ApplicationCall.respondMirror(
+    status: HttpStatusCode,
     body: String = "",
-    mimeType: String = MIRROR_MIME_JSON
-): NanoHTTPD.Response =
-    NanoHTTPD.newFixedLengthResponse(status, mimeType, body).apply {
-        addHeader("Cache-Control", "no-store")
+    contentType: ContentType? = MIRROR_CONTENT_TYPE_JSON
+) {
+    response.headers.append(HttpHeaders.CacheControl, "no-store")
+    if (status == HttpStatusCode.NoContent || contentType == null) {
+        respond(status)
+    } else {
+        respondBytes(body.encodeToByteArray(), contentType, status)
     }
+}
 
-internal fun mirrorStatus(ok: Boolean): NanoHTTPD.Response.IStatus =
-    if (ok) NanoHTTPD.Response.Status.NO_CONTENT else NanoHTTPD.Response.Status.BAD_REQUEST
+internal fun mirrorStatus(ok: Boolean): HttpStatusCode =
+    if (ok) HttpStatusCode.NoContent else HttpStatusCode.BadRequest
+
+/** Registers every mirror endpoint plus a catch-all so auth/404 stay uniform. */
+internal fun Application.mirrorRoutes(handler: suspend (ApplicationCall) -> Unit) {
+    routing {
+        get("/health") { handler(call) }
+        post("/pair/request") { handler(call) }
+        get("/state") { handler(call) }
+        post("/navigate") { handler(call) }
+        post("/control") { handler(call) }
+        post("/input") { handler(call) }
+        route("{...}") { handle { handler(call) } }
+    }
+}
 
 internal fun pairJson(token: String, device: String): String =
     buildJsonObject {

@@ -7,23 +7,24 @@ import android.view.KeyEvent
 import com.hans.aura.data.DeviceNames
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
-import fi.iki.elonen.NanoHTTPD
-import fi.iki.elonen.NanoHTTPD.IHTTPSession
-import fi.iki.elonen.NanoHTTPD.Method
-import fi.iki.elonen.NanoHTTPD.Response
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.serverConfig
+import io.ktor.server.cio.CIO
+import io.ktor.server.cio.CIOApplicationEngine
+import io.ktor.server.engine.*
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import java.lang.ref.WeakReference
 import java.util.UUID
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Mirror link server: lets a remote control see which screen Aura is on, read
@@ -46,14 +47,10 @@ object MirrorServer {
     private const val PREFS = "aura_mirror"
     private const val PAIR_TIMEOUT_MS = 90_000L
     private const val READ_TIMEOUT_MS = 2_000
-    private const val WORKERS = 8
-    private const val QUEUE_CAPACITY = 16
+    private const val READ_TIMEOUT_SECONDS = READ_TIMEOUT_MS / 1000
 
     data class Snapshot(
-        val screen: String,
-        val itemId: String? = null,
-        val title: String? = null,
-        val lyrics: Boolean = false
+        val screen: String, val itemId: String? = null, val title: String? = null, val lyrics: Boolean = false
     )
 
     data class Nav(val screen: String, val itemId: String? = null)
@@ -69,17 +66,18 @@ object MirrorServer {
     private val _pairing = MutableStateFlow<PairingRequest?>(null)
     val pairing: StateFlow<PairingRequest?> = _pairing
 
-    @Volatile private var pendingPair: CompletableFuture<Boolean>? = null
+    @Volatile private var pendingPair: CompletableDeferred<Boolean>? = null
 
     @Volatile private var started = false
     @Volatile private var lyricsVisible = false
     @Volatile private var activityRef: WeakReference<android.app.Activity>? = null
     @Volatile private var token: String? = null
     private var appContext: Context? = null
+    private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefsLock = Any()
     private val pairingLock = Any()
-    private val pairRequestLock = Any()
+    private val pairRequestLock = Mutex()
 
     internal data class QueueEntry(val id: String, val title: String, val artist: String)
     @Volatile private var queue: List<QueueEntry> = emptyList()
@@ -180,117 +178,112 @@ object MirrorServer {
     fun start() {
         if (started) return
         started = true
-        var server: MirrorHttpServer? = null
         try {
-            server = MirrorHttpServer(PORT).apply {
-                setAsyncRunner(BoundedAsyncRunner())
-                start(READ_TIMEOUT_MS, true)
+            val config = serverConfig {
+                parentCoroutineContext = CoroutineExceptionHandler { _, error ->
+                    AuraLog.w(AuraTag.MIRROR, "server error: ${error.message}")
+                }
+                module { mirrorRoutes { handleMirror(it) } }
             }
+            server = embeddedServer(
+                CIO,
+                rootConfig = config,
+                configure = {
+                    // Ktor's idle timeout only ticks while a request has not been
+                    // parsed; an active pairing handler keeps its connection open.
+                    connectionIdleTimeoutSeconds = READ_TIMEOUT_SECONDS
+                    connector {
+                        host = "0.0.0.0"
+                        port = PORT
+                    }
+                }
+            ).start(wait = false)
             AuraLog.i(AuraTag.MIRROR, "listening on 0.0.0.0:$PORT")
         } catch (t: Throwable) {
-            runCatching { server?.stop() } // best-effort cleanup of unbound socket/pool on start failure
+            runCatching { server?.stop(0, 0) } // best-effort cleanup of unbound socket on start failure
+            server = null
             AuraLog.w(AuraTag.MIRROR, "server stopped: ${t.message}")
             started = false
         }
     }
 
-    private class MirrorHttpServer(port: Int) : NanoHTTPD(port) {
-        // LAN control API uses small fixed-length responses; disabling gzip also prevents
-        // NanoHTTPD from emitting a chunked gzip body on 204 No Content when Accept-Encoding: gzip is sent.
-        override fun useGzipWhenAccepted(r: Response): Boolean = false
-
-        override fun serve(session: IHTTPSession): Response {
-            val path = session.uri
-            val method = session.method
-            val query = session.parameters.mapValues { it.value.firstOrNull().orEmpty() }
-            val currentToken = MirrorServer.token
-            // An unpaired device must not be able to do anything: comparing
-            // a missing header against a null token would otherwise let
-            // null == null through.
-            val authorised = currentToken != null && session.headers["x-aura-token"] == currentToken
-            if (!isOpenEndpoint(method, path) && !authorised) {
-                AuraLog.w(AuraTag.MIRROR, "rejected $path: bad token")
-                return mirrorResponse(Response.Status.UNAUTHORIZED, """{"error":"unauthorized"}""")
-            }
-            return when {
-                path == "/health" && method == Method.GET ->
-                    mirrorResponse(Response.Status.OK, "ok", MIRROR_MIME_TEXT)
-                path == "/pair/request" && method == Method.POST -> {
-                    val name = query["name"]?.takeIf { it.isNotBlank() } ?: "Unknown device"
-                    val issued = MirrorServer.promptAndPair(name)
-                    if (issued == null) mirrorResponse(Response.Status.FORBIDDEN, """{"error":"denied"}""")
-                    else mirrorResponse(Response.Status.OK, pairJson(issued, MirrorServer.deviceName()))
-                }
-                path == "/state" && method == Method.GET ->
-                    mirrorResponse(Response.Status.OK, MirrorServer.stateJson())
-                path == "/navigate" && method == Method.POST -> {
-                    MirrorServer.request(query["screen"] ?: "home", query["itemId"])
-                    mirrorResponse(Response.Status.NO_CONTENT)
-                }
-                path == "/control" && method == Method.POST ->
-                    mirrorResponse(mirrorStatus(MirrorServer.control(query["action"] ?: "", query)))
-                path == "/input" && method == Method.POST -> {
-                    val key = query["key"] ?: ""
-                    val ok = MirrorServer.handleInput(key)
-                    AuraLog.i(AuraTag.MIRROR, "input $key ok=$ok")
-                    mirrorResponse(mirrorStatus(ok))
-                }
-                else -> mirrorResponse(Response.Status.NOT_FOUND)
-            }
+    private suspend fun handleMirror(call: ApplicationCall) {
+        val request = call.request
+        val path = request.path()
+        val method = request.httpMethod
+        val query = request.queryParameters.entries()
+            .associate { it.key to it.value.firstOrNull().orEmpty() }
+        val currentToken = token
+        // An unpaired device must not be able to do anything: comparing a
+        // missing header against a null token would otherwise let null == null
+        // through.
+        val authorised = currentToken != null && request.headers["X-Aura-Token"] == currentToken
+        if (!isOpenEndpoint(method, path) && !authorised) {
+            AuraLog.w(AuraTag.MIRROR, "rejected $path: bad token")
+            call.respondMirror(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""")
+            return
         }
-    }
-
-    private class BoundedAsyncRunner : NanoHTTPD.AsyncRunner {
-        private val executor = ThreadPoolExecutor(
-            WORKERS, WORKERS, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(QUEUE_CAPACITY)
-        ) { task -> Thread(task, "aura-mirror-client").apply { isDaemon = true } }
-
-        override fun exec(clientHandler: NanoHTTPD.ClientHandler) {
-            try {
-                executor.execute(clientHandler)
-            } catch (_: RejectedExecutionException) {
-                // At capacity: close the connection immediately instead of blocking accept.
-                clientHandler.close()
+        when {
+            path == "/health" && method == HttpMethod.Get ->
+                call.respondMirror(HttpStatusCode.OK, "ok", MIRROR_CONTENT_TYPE_TEXT)
+            path == "/pair/request" && method == HttpMethod.Post -> {
+                val name = query["name"]?.takeIf { it.isNotBlank() } ?: "Unknown device"
+                val issued = promptAndPair(name)
+                if (issued == null) {
+                    call.respondMirror(HttpStatusCode.Forbidden, """{"error":"denied"}""")
+                } else {
+                    call.respondMirror(HttpStatusCode.OK, pairJson(issued, deviceName()))
+                }
             }
+            path == "/state" && method == HttpMethod.Get ->
+                call.respondMirror(HttpStatusCode.OK, stateJson())
+            path == "/navigate" && method == HttpMethod.Post -> {
+                request(query["screen"] ?: "home", query["itemId"])
+                call.respondMirror(HttpStatusCode.NoContent)
+            }
+            path == "/control" && method == HttpMethod.Post ->
+                call.respondMirror(mirrorStatus(control(query["action"] ?: "", query)))
+            path == "/input" && method == HttpMethod.Post -> {
+                val key = query["key"] ?: ""
+                val ok = handleInput(key)
+                AuraLog.i(AuraTag.MIRROR, "input $key ok=$ok")
+                call.respondMirror(mirrorStatus(ok))
+            }
+            else -> call.respondMirror(HttpStatusCode.NotFound)
         }
-
-        override fun closeAll() { executor.shutdownNow() }
-        override fun closed(clientHandler: NanoHTTPD.ClientHandler) { /* pool manages workers */ }
     }
 
     /**
-     * Blocks the calling HTTP thread while the TV shows the prompt. Times out to
-     * a denial, so a remote that is ignored never ends up paired by accident.
+     * Suspends the calling request coroutine while the TV shows the prompt.
+     * Times out to a denial, so a remote that is ignored never ends up paired by
+     * accident. A [Mutex] serializes prompts without blocking worker threads.
      */
-    private fun promptAndPair(name: String): String? = synchronized(pairRequestLock) {
-        val future = CompletableFuture<Boolean>()
+    private suspend fun promptAndPair(name: String): String? = pairRequestLock.withLock {
+        val pending = CompletableDeferred<Boolean>()
         synchronized(pairingLock) {
-            pendingPair = future
+            pendingPair = pending
             _pairing.value = PairingRequest(name)
         }
         AuraLog.i(AuraTag.MIRROR, "pairing request from $name")
 
         val allowed = try {
-            future.get(PAIR_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        } catch (e: TimeoutException) {
-            AuraLog.i(AuraTag.MIRROR, "pairing timed out for $name")
-            false
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            AuraLog.w(AuraTag.MIRROR, "pairing interrupted for $name")
-            false
-        } catch (e: ExecutionException) {
-            // CompletableFuture is only completed by answerPairing; any failure is a denial.
-            AuraLog.w(AuraTag.MIRROR, "pairing failed for $name: ${e.message}")
-            false
+            withTimeoutOrNull(PAIR_TIMEOUT_MS) { pending.await() }
+        } catch (e: CancellationException) {
+            AuraLog.w(AuraTag.MIRROR, "pairing cancelled for $name: ${e.message}")
+            throw e
+        } finally {
+            synchronized(pairingLock) {
+                if (pendingPair === pending) pendingPair = null
+                _pairing.value = null
+            }
         }
-        synchronized(pairingLock) {
-            if (pendingPair === future) pendingPair = null
-            _pairing.value = null
+        if (allowed == null) {
+            AuraLog.i(AuraTag.MIRROR, "pairing timed out for $name")
+            return@withLock null
         }
         if (!allowed) {
             AuraLog.i(AuraTag.MIRROR, "pairing denied for $name")
-            return@synchronized null
+            return@withLock null
         }
 
         val issued = UUID.randomUUID().toString().replace("-", "")

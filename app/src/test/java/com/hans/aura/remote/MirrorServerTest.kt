@@ -139,7 +139,12 @@ class MirrorServerTest {
             malformed.getOutputStream().flush()
             malformed.shutdownOutput()
             val response = malformed.getInputStream().bufferedReader().readText()
-            assertTrue(response.startsWith("HTTP/1.1 400 Bad Request"))
+            // Ktor CIO's built-in parser rejection uses HTTP/1.0 + Connection: close.
+            assertTrue(
+                response,
+                response.startsWith("HTTP/1.0 400 Bad Request") ||
+                    response.startsWith("HTTP/1.1 400 Bad Request")
+            )
         }
         val health = httpRequest("GET", "/health")
         assertEquals("HTTP/1.1 200 OK", statusLine(health))
@@ -153,6 +158,31 @@ class MirrorServerTest {
         val afterEmpty = httpRequest("GET", "/health")
         assertEquals("HTTP/1.1 200 OK", statusLine(afterEmpty))
         assertEquals("ok", body(afterEmpty))
+    }
+
+    @Test
+    fun oversizedUnterminatedHeadersAreRejectedQuicklyWithoutBlockingHealth() {
+        val started = System.nanoTime()
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = "GET /health HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "X-Huge: " + "a".repeat(20_000)
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(
+                response,
+                response.startsWith("HTTP/1.0 400 Bad Request") ||
+                    response.startsWith("HTTP/1.1 400 Bad Request")
+            )
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("Oversized header took ${elapsedMs}ms", elapsedMs < 2_000)
+        }
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
+        assertNoStore(health)
     }
 
     private fun awaitListening() {

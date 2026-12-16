@@ -62,11 +62,15 @@ class SmartPlaylistFeedTest {
     fun `lists the playlists and the tracks of one`() = runBlocking {
         server.track("liked", "Liked", artist = "Air", favorite = true)
         server.track("other", "Other", artist = "Air")
+        server.put(server.rows.getValue("liked").item.copy(albumPrimaryImageTag = "cover1"))
         index.refresh()
         withTimeout(20_000) { index.running!!.join() }
 
         val list = feed.list()
         assertEquals(listOf("Fav \"1\"", "Never", "Forgotten", "Recent"), list.names("playlists", "name"))
+        val covers = list.getValue("playlists").jsonArray.first().jsonObject
+        assertEquals(listOf("cover1"), covers.names("covers", "tag"))
+        assertEquals(listOf("al-Album"), covers.names("covers", "itemId"))
         val (code, body) = feed.tracks(list.names("playlists", "id").first())
         assertEquals(200, code)
         val playlist = jellyfinJson.parseToJsonElement(body).jsonObject

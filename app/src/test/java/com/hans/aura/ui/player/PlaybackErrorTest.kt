@@ -9,6 +9,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
+import com.hans.aura.data.JellyfinItem
+import com.hans.aura.data.MusicSource
+import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
@@ -132,6 +135,67 @@ class PlaybackErrorTest {
             connection.teardown()
             session.release()
             engine.release()
+        }
+    }
+
+    @Test
+    fun `loaded media item keeps retry available when metadata lookup fails`() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        unbindService(app)
+        val account = Session("http://example.test", "error-test", "test", "token", "device")
+        val connection = PlayerConnection(app, app.jellyfin) { account }
+        val engine = ExoPlayer.Builder(app).build()
+        val track = Track(id = "missing-metadata", name = "Song")
+        engine.setMediaItem(PlayerConnection.toMediaItem(track, account.serverUrl))
+        var prepareCalls = 0
+        var playCalls = 0
+        val player = object : ForwardingPlayer(engine) {
+            override fun prepare() {
+                prepareCalls++
+            }
+
+            override fun play() {
+                playCalls++
+            }
+        }
+        val session = MediaSession.Builder(app, player).build()
+        val future = MediaController.Builder(app, session.token).buildAsync()
+        val looper = shadowOf(Looper.getMainLooper())
+        val baseSource = MusicSources.current
+        MusicSources.install(object : MusicSource by requireNotNull(baseSource) {
+            override suspend fun item(itemId: String): JellyfinItem? = null
+        })
+        try {
+            looper.idle()
+            val controller = future.get(5, TimeUnit.SECONDS)
+            val playback = ReflectionHelpers.getField<PlaybackController>(connection, "playback")
+            ReflectionHelpers.getField<MutableStateFlow<MediaController?>>(playback, "_controller")
+                .value = controller
+
+            playbackListener(connection).onAttached(controller)
+            looper.idle()
+
+            assertTrue(connection.hasLoadedMedia.value)
+            assertNull(connection.current.value)
+
+            playbackListener(connection).onPlayerError(
+                PlaybackException("boom", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+            )
+            val preparesBefore = prepareCalls
+            val playsBefore = playCalls
+
+            connection.retryPlayback()
+            looper.idle()
+
+            assertNull(connection.playbackError.value)
+            assertTrue(prepareCalls > preparesBefore)
+            assertEquals(playsBefore + 1, playCalls)
+        } finally {
+            MusicSources.install(baseSource)
+            connection.teardown()
+            session.release()
+            engine.release()
+            looper.idle()
         }
     }
 

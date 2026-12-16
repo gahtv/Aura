@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -192,6 +195,7 @@ fun AppRoot() {
     var hadQueue by remember { mutableStateOf(false) }
     val currentForAutoShow by player.current.collectAsState()
     val queueForAutoShow by player.queue.collectAsState()
+    val hasLoadedMedia by player.hasLoadedMedia.collectAsState()
     val playbackError by player.playbackError.collectAsState()
     LaunchedEffect(currentForAutoShow, queueForAutoShow) {
         if (currentForAutoShow == null) {
@@ -242,8 +246,15 @@ fun AppRoot() {
     // Settings) so switching tabs preserves scroll/focus. Pushed destinations
     // use NavDisplay's SaveableStateHolderNavEntryDecorator and are freed on pop.
     val tabStateHolder = rememberSaveableStateHolder()
+    val contentFocus = remember { FocusRequester() }
 
-    FocusHandoffHost(Modifier.fillMaxSize().background(Canvas)) {
+    FocusHandoffHost(
+        Modifier
+            .fillMaxSize()
+            .background(Canvas)
+            .focusRequester(contentFocus)
+            .focusGroup()
+    ) {
         // The rail is pinned everywhere except Now Playing (user decision):
         // overlays no longer hide it — their own focus traps keep D-pad focus
         // inside the dialog, so suppressing the rail was redundant.
@@ -354,10 +365,11 @@ fun AppRoot() {
         playbackError?.let { error ->
             PlaybackErrorBanner(
                 error = error,
-                canRetry = currentForAutoShow != null,
+                canRetry = hasLoadedMedia,
                 onRetry = player::retryPlayback,
                 onDismiss = player::clearPlaybackError,
                 claimFocus = !modalOverlayOpen,
+                returnFocus = contentFocus,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = AuraSizes.bottomBarClearance)

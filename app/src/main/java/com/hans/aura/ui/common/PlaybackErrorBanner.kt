@@ -48,13 +48,31 @@ fun PlaybackErrorBanner(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    claimFocus: Boolean = true
+    claimFocus: Boolean = true,
+    returnFocus: FocusRequester? = null
 ) {
-    BackHandler(enabled = claimFocus, onBack = onDismiss)
-
     val primaryFocus = remember { FocusRequester() }
+    var savedFocus by remember { mutableStateOf(false) }
+
+    fun restoreContentFocus() {
+        if (!savedFocus) return
+        savedFocus = false
+        returnFocus?.restoreFocusedChild()
+    }
+
+    BackHandler(enabled = claimFocus) {
+        restoreContentFocus()
+        onDismiss()
+    }
+
     LaunchedEffect(canRetry, claimFocus) {
-        if (claimFocus) primaryFocus.requestFocusOnFrame()
+        if (!claimFocus) return@LaunchedEffect
+        // Capture the previously focused control before the banner claims
+        // focus so dismissal (Back / Dismiss / Retry) can hand it back.
+        if (!savedFocus) {
+            savedFocus = returnFocus?.saveFocusedChild() == true
+        }
+        primaryFocus.requestFocusOnFrame()
     }
 
     Row(
@@ -86,11 +104,17 @@ fun PlaybackErrorBanner(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.xs)) {
             if (canRetry) {
-                BannerAction("Retry", onRetry, Modifier.focusRequester(primaryFocus))
+                BannerAction("Retry", {
+                    restoreContentFocus()
+                    onRetry()
+                }, Modifier.focusRequester(primaryFocus))
             }
             BannerAction(
                 "Dismiss",
-                onDismiss,
+                {
+                    restoreContentFocus()
+                    onDismiss()
+                },
                 if (canRetry) Modifier else Modifier.focusRequester(primaryFocus)
             )
         }

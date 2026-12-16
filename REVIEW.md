@@ -150,6 +150,20 @@ Report correctness bugs before style issues.
 
 ## Conventions to enforce
 
+- Flag speculative abstractions (YAGNI): factory patterns, plugin seams, or decoder/adapter
+  infrastructure for hypothetical future features. Build for shipped features and concrete
+  backends; abstract only when a second concrete case exists.
+- Flag new global stateful singletons: instantiate stateful stores in `AppContainer` (or a
+  replaceable `SessionScope`) and pass them via constructors. New mutable global `object`
+  stores that need manual `.clear()` lists on sign-out or profile switch are violations.
+- Flag features added to oversized files (> ~350 lines) without refactoring first. Split
+  responsibilities into clean modules, keep tests green, then add the feature.
+- Flag silent `catch` / `runCatching` blocks: each must propagate an error state to the
+  UI/caller, retry with backoff, or carry a 1-line comment justifying why dropping the failure
+  is safe. Also flag comments that reference callers, symbols, or invariants that do not exist
+  in code—verify claims instead of trusting comments.
+- Flag hand-rolled protocols or security boundaries: raw TCP/HTTP parsers, custom auth
+  schemes, or custom serialization written from scratch when a small, standard library exists.
 - Dependency versions live only in `gradle/libs.versions.toml`, never in a module
   build file.
 - Use the tokens from `ui/theme/Tokens.kt` (`AuraSpacing`, `AuraTypography`,

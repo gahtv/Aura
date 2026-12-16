@@ -316,11 +316,10 @@ class MediaRepository(
     /**
      * Activity-free search (e.g. TV launcher suggestions): refreshes a stale
      * library list before filtering, serves from the local index only while its
-     * snapshot is fresh, and falls back to a filtered server query otherwise
-     * (kicking off a background index sync when enabled). When a ready local
-     * index fallback exists, foreground network work is bounded by [timeoutMs]
-     * so a stalled server does not block cached suggestions; without a ready
-     * index, the filtered server query runs without cutting off partial results.
+     * snapshot is fresh, and falls back to a bounded concurrent filtered server
+     * query otherwise (kicking off a background index sync when enabled).
+     * Foreground network work is bounded by [timeoutMs] so a stalled server or
+     * library neither blocks cached suggestions nor drops completed matches.
      */
     internal suspend fun rawSearchFresh(
         term: String,
@@ -364,38 +363,24 @@ class MediaRepository(
         if (!isStillCurrent()) return@withContext ItemsResponse()
 
         val localIndex = index()
-        val staleFallback = if (localIndex != null) {
+        if (localIndex != null) {
             localIndex.browse(query, maxAgeMs = maxAgeMs)?.let { return@withContext it }
             if (localIndex.isOn()) localIndex.refresh()
-            localIndex.browse(query)
-        } else null
+        }
 
-        val serverResult = if (staleFallback != null) {
-            val serverBudgetMs = remainingMs()
-            if (serverBudgetMs > 0L) {
-                try {
-                    withTimeoutOrNull(serverBudgetMs) {
-                        LibraryFilter.queryItems(api, uid, query)
-                    }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (serverError: Exception) {
-                    if (!isStillCurrent()) return@withContext ItemsResponse()
-                    return@withContext staleFallback
-                }
-            } else null
-        } else {
+        val serverBudgetMs = remainingMs()
+        val serverResult = if (serverBudgetMs > 0L) {
             try {
-                LibraryFilter.queryItems(api, uid, query)
+                LibraryFilter.queryItemsBounded(api, uid, query, serverBudgetMs)
             } catch (c: CancellationException) {
                 throw c
             } catch (serverError: Exception) {
                 if (!isStillCurrent()) return@withContext ItemsResponse()
-                throw serverError
+                return@withContext localIndex?.browse(query) ?: throw serverError
             }
-        }
+        } else null
         if (!isStillCurrent()) return@withContext ItemsResponse()
-        serverResult ?: staleFallback ?: ItemsResponse()
+        serverResult ?: localIndex?.browse(query) ?: ItemsResponse()
     }
 
     private companion object {

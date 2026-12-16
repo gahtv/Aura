@@ -1,9 +1,14 @@
 package com.hans.aura.data
 
 import android.util.Log
+import java.util.Collections
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Library selection enforcement, at the DATA layer.
@@ -457,6 +462,102 @@ object LibraryFilter {
         } else emptyList()
         logStrategy(q.includeItemTypes, libs)
         return merge(successfulResponses(responses + playlists), q)
+    }
+
+    /**
+     * Bounded variant of [queryItems] for latency-sensitive callers such as the TV
+     * launcher. Fans out visible-library and playlist requests concurrently under
+     * [timeoutMs], returning merged results from whichever requests completed if
+     * the deadline expires, or `null` if the deadline elapsed without matches.
+     */
+    internal suspend fun queryItemsBounded(
+        api: JellyfinApi,
+        userId: String,
+        q: ItemsQuery,
+        timeoutMs: Long
+    ): ItemsResponse? {
+        if (timeoutMs <= 0L) return null
+        if (!isActive() || q.parentId != null) {
+            return withTimeoutOrNull(timeoutMs) { queryItems(api, userId, q) }
+        }
+        val libs = librariesFor(q.includeItemTypes)
+        if (libs.isEmpty()) {
+            Log.w(TAG, "all libraries hidden — returning empty result for ${q.includeItemTypes}")
+            return ItemsResponse()
+        }
+        val perLibraryLimit = (q.startIndex + q.limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
+        val fields = fieldsForMerge(q.fields, q.sortBy)
+        val includePlaylists = q.includeItemTypes?.contains("Playlist", ignoreCase = true) == true
+        val completed = Collections.synchronizedList(mutableListOf<Result<ItemsResponse>>())
+
+        val finishedInTime = withTimeoutOrNull(timeoutMs) {
+            coroutineScope {
+                val jobs = libs.map { lib ->
+                    async {
+                        val result = runCatching {
+                            api.getItems(
+                                userId = userId,
+                                includeItemTypes = q.includeItemTypes,
+                                excludeItemTypes = q.excludeItemTypes,
+                                genres = q.genres,
+                                filters = q.filters,
+                                enableUserData = q.enableUserData,
+                                recursive = q.recursive,
+                                parentId = lib.id,
+                                artistIds = q.artistIds,
+                                albumArtistIds = q.albumArtistIds,
+                                searchTerm = q.searchTerm,
+                                ids = q.ids,
+                                sortBy = q.sortBy,
+                                sortOrder = q.sortOrder,
+                                limit = perLibraryLimit,
+                                startIndex = 0,
+                                fields = fields,
+                                imageTypeLimit = q.imageTypeLimit,
+                                nameStartsWithOrGreater = q.nameStartsWithOrGreater
+                            )
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            Log.w(TAG, "library \"${lib.name}\" (${lib.id}) query failed: ${it.message}")
+                        }
+                        completed.add(result)
+                    }
+                } + if (includePlaylists) {
+                    listOf(async {
+                        val result = runCatching {
+                            api.getItems(
+                                userId = userId,
+                                includeItemTypes = "Playlist",
+                                filters = q.filters,
+                                enableUserData = q.enableUserData,
+                                recursive = true,
+                                searchTerm = q.searchTerm,
+                                sortBy = q.sortBy,
+                                sortOrder = q.sortOrder,
+                                limit = perLibraryLimit,
+                                startIndex = 0,
+                                fields = fields,
+                                imageTypeLimit = q.imageTypeLimit,
+                                nameStartsWithOrGreater = q.nameStartsWithOrGreater
+                            )
+                        }.onFailure { if (it is CancellationException) throw it }
+                        completed.add(result)
+                    })
+                } else emptyList()
+                jobs.awaitAll()
+            }
+            true
+        } != null
+
+        val snapshot = synchronized(completed) { completed.toList() }
+        if (finishedInTime) {
+            logStrategy(q.includeItemTypes, libs)
+            return merge(successfulResponses(snapshot), q)
+        }
+        val partial = snapshot.mapNotNull { it.getOrNull() }
+        if (partial.isEmpty()) return null
+        val merged = merge(partial, q)
+        return merged.takeIf { it.items.isNotEmpty() }
     }
 
     /** Same treatment for the album-artist endpoint (Artists tab + Home shelf). */

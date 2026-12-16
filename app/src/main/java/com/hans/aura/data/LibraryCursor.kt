@@ -106,6 +106,8 @@ internal class LibraryCursorStore {
         }
     }
 
+    val size: Int get() = synchronized(cursorCacheLock) { cursors.size }
+
     fun resetCursors() {
         synchronized(cursorCacheLock) { cursors = newCursorCache() }
     }

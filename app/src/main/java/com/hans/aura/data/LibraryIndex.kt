@@ -183,9 +183,12 @@ class LibraryIndex(
         LibraryCache.evictWhere { key -> STALE_AFTER_SYNC.any(key::startsWith) }
     }
 
+    // The payload version ends the key: rows saved without a field the app now reads
+    // belong to another scope, so an upgrade reads every item again at once.
     private fun scopeKey(session: Session): String = listOf(
         session.serverUrl.trimEnd('/'), session.userId,
-        LibraryFilter.musicParents().joinToString(",") { it ?: "*" }
+        LibraryFilter.musicParents().joinToString(",") { it ?: "*" },
+        "v$PAYLOAD_VERSION"
     ).joinToString("|")
 
     // ---- Reads ----------------------------------------------------------------
@@ -458,6 +461,9 @@ class LibraryIndex(
     }
 
     companion object {
+        /** Raised when the stored payload gains a field: 2 added the loudness gains. */
+        internal const val PAYLOAD_VERSION = 2
+
         private val SERVED_TYPES = setOf(IndexKind.TRACK, IndexKind.ALBUM, IndexKind.ARTIST, IndexKind.PLAYLIST)
 
         /** Lists in [LibraryCache] that repeat what the index holds. */

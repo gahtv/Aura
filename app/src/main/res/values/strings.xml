@@ -49,4 +49,9 @@
     </plurals>
     <string name="index_refresh_failed">The last update did not finish. Aura uses the previous copy and tries again when you reopen it.</string>
     <string name="index_build_failed">Could not finish. Lists come from the server; Aura tries again when you reopen it.</string>
+    <string name="volume_normalization_title">Volume normalization</string>
+    <string name="volume_normalization_description">Plays tracks at an even level, using the loudness measured by the server. Track levels every song; Album keeps the differences within an album. Dolby and DTS sent to a receiver are never changed. Applies from the next track.</string>
+    <string name="volume_normalization_off">Off</string>
+    <string name="volume_normalization_track">Track</string>
+    <string name="volume_normalization_album">Album</string>
 </resources>

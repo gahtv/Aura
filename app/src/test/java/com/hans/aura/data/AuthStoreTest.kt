@@ -1,7 +1,10 @@
 package com.hans.aura.data
 
+import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -144,16 +147,19 @@ class AuthStoreTest {
     }
 
     @Test
-    fun `profile lookup and removal normalize whitespace on saved server urls`() {
+    fun `profile lookup and removal normalize whitespace on legacy saved server urls`() {
         val padded = session.copy(serverUrl = " http://192.168.2.166:8096/ ")
         val sam = session.copy(userId = "user-2", userName = "sam", accessToken = "tok-456")
-        store.save(padded)
-        store.save(sam)
+        // Simulate a legacy pre-fix SharedPreferences entry with surrounding whitespace.
+        val prefs = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("aura_session", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("saved_sessions", Json.encodeToString(listOf(padded, sam)))
+            .apply()
 
-        assertEquals(
-            listOf("user-1", "user-2"),
-            store.profilesForServer(session.serverUrl).map { it.userId }
-        )
+        val profiles = store.profilesForServer(session.serverUrl)
+        assertEquals(listOf("user-1", "user-2"), profiles.map { it.userId })
+        assertEquals(session.serverUrl, profiles.first().serverUrl)
 
         store.removeProfile(padded.serverUrl, padded.userId)
 

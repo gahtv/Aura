@@ -219,7 +219,7 @@ fun AppRoot() {
     // default, not silently filtered out by a stale "known libraries" list.
     LaunchedEffect(Unit) {
         if (com.hans.aura.data.LibraryFilter.hidden().isNotEmpty()) {
-            val session = app.jellyfin.auth.session ?: return@LaunchedEffect
+            if (SourceQueries.session() == null) return@LaunchedEffect
             runCatching {
                 app.container.media.refreshLibraryList()
                 app.container.libraryIndex.refresh()
@@ -275,7 +275,7 @@ fun AppRoot() {
                 insetContent = false,
                 backFocusesRail = backFocusesRail,
                 selected = RailDestination.forStack(nav.stack),
-                playback = rememberRailPlayback(player, app.jellyfin.auth.session?.serverUrl),
+                playback = rememberRailPlayback(player, SourceQueries.session()?.serverUrl),
                 artworkTransition = this@SharedTransitionLayout,
                 shareRailArtwork = nav.shareRailArtwork,
                 nowPlayingFocusTick = nav.railFocusTick,

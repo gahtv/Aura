@@ -90,7 +90,7 @@ fun CollectionScreen(
         }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val contentReady = state.tracks != null || state.error != null
     LaunchedEffect(contentReady) { if (contentReady) { withFrameNanos { }; PerfTrace.endScreenLoad() } }
@@ -117,7 +117,7 @@ private fun CollectionContent(
     viewModel: CollectionViewModel,
     state: CollectionUiState
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val tracks = state.tracks
     var showBio by remember { mutableStateOf(false) }
     var sourceBio by remember(collection.id) { mutableStateOf<String?>(null) }

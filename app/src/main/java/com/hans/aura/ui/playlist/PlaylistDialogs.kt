@@ -72,7 +72,7 @@ fun PlaylistPickerDialog(
     // Every mutation below needs a user id; without a session there is nothing
     // to add to, so the dialog simply does not render (it can only be opened
     // while signed in).
-    val userId = app.jellyfin.auth.session?.userId ?: return
+    val userId = SourceQueries.session()?.userId ?: return
     // BACK dismisses the dialog; without this it pops the screen underneath.
     androidx.activity.compose.BackHandler { onDismiss() }
     // Pull focus INTO the dialog immediately and trap it here — otherwise the

@@ -96,11 +96,11 @@ fun SearchScreen(
     /** A catalog import finished: re-read the libraries (AppRoot's refresh key). */
     onLibraryChanged: () -> Unit = {},
     viewModel: SearchViewModel = viewModel(
-        key = "search:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "search:${com.hans.aura.data.SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { SearchViewModel(app) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val query = state.query
     // Voice input and recent-chip removal keep the editor as their focus target.

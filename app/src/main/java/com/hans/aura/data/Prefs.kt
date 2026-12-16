@@ -304,13 +304,13 @@ object Prefs {
             p()?.edit()?.putStringSet(KEY_HOME_HIDDEN, value.toSet())?.apply()
         }
 
-    private fun homePinsKey(session: Session): String =
-        KEY_HOME_PINS + Uri.encode(session.serverUrl.trimEnd('/')) + "/" + Uri.encode(session.userId)
+    private fun homePinsKey(serverUrl: String, userId: String): String =
+        KEY_HOME_PINS + Uri.encode(serverUrl.trimEnd('/')) + "/" + Uri.encode(userId)
 
     /** Playlist ids pinned to Home by this server + user, in pin order. */
-    fun homePins(session: Session): List<String> = stringList(homePinsKey(session))
+    fun homePins(serverUrl: String, userId: String): List<String> = stringList(homePinsKey(serverUrl, userId))
 
-    fun setHomePins(session: Session, ids: List<String>) = putStringList(homePinsKey(session), ids)
+    fun setHomePins(serverUrl: String, userId: String, ids: List<String>) = putStringList(homePinsKey(serverUrl, userId), ids)
 
     // ---- Start screen ------------------------------------------------------
     private const val KEY_START_SCREEN = "start_screen"

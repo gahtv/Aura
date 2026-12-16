@@ -94,11 +94,11 @@ internal fun LibraryScreen(
     initialFocus: Boolean = false,
     viewModel: LibraryViewModel = viewModel(
         // The tabs share a ViewModel store within the signed-in session.
-        key = "library:${if (likedOnly) "Liked" else kind}:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "library:${if (likedOnly) "Liked" else kind}:${com.hans.aura.data.SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { LibraryViewModel(app, kind, likedOnly) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val items = state.items
     val hasMoreItems = items.size < state.total

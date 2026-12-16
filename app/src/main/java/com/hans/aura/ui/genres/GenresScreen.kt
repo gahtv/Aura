@@ -86,11 +86,11 @@ fun GenresScreen(
     focusTick: Int = 0,
     initialFocus: Boolean = false,
     viewModel: GenresViewModel = viewModel(
-        key = "genres:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "genres:${com.hans.aura.data.SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { GenresViewModel(app) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val serverUrl = session.serverUrl
     val state by viewModel.state.collectAsState()
 
@@ -191,7 +191,7 @@ fun GenreScreen(
         factory = viewModelFactory { initializer { GenreAlbumsViewModel(app, genreName) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     var radioBusy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()

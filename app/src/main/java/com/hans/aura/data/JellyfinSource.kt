@@ -42,7 +42,8 @@ class JellyfinSource(
             serverUrl = s.serverUrl,
             userId = s.userId,
             accessToken = s.accessToken,
-            deviceId = client.deviceId
+            deviceId = client.deviceId,
+            userName = s.userName
         )
     }
 

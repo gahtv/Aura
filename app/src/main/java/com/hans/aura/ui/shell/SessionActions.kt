@@ -5,6 +5,7 @@ import com.hans.aura.data.AtmosCatalog
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.Favorites
 import com.hans.aura.data.LibraryCache
+import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.PagedLibrary
 import com.hans.aura.data.Session
 import com.hans.aura.tvchannel.HomeChannelPublisher
@@ -54,6 +55,7 @@ internal fun endSession(
     Favorites.clear()
     PagedLibrary.clear()
     AtmosCatalog.clear()
+    LibraryFilter.onSessionChanged()
     app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
     app.container.waveforms.clear()
@@ -94,6 +96,7 @@ internal fun switchSession(
     Favorites.clear()
     PagedLibrary.clear()
     AtmosCatalog.clear()
+    LibraryFilter.onSessionChanged()
     app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
     app.container.waveforms.clear()

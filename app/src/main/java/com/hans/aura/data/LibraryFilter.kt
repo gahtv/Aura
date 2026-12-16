@@ -1,9 +1,14 @@
 package com.hans.aura.data
 
 import android.util.Log
+import java.util.Collections
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Library selection enforcement, at the DATA layer.
@@ -33,6 +38,13 @@ object LibraryFilter {
     private val INCREMENTAL_CURSOR_SORTS = setOf("SortName")
     private val cursorCacheLock = Any()
     private var cursors = newCursorCache()
+    private val libraryListRefreshMutex = Mutex()
+    private val libraryListCommitLock = Any()
+    private var sessionGeneration: Long = 0L
+    @Volatile private var lastLibraryListApi: JellyfinApi? = null
+    @Volatile private var lastLibraryListUserId: String? = null
+    @Volatile private var lastLibraryListRefreshedAtMs: Long = 0L
+    internal var now: () -> Long = System::currentTimeMillis
 
     private fun newCursorCache() = LinkedHashMap<CursorKey, CursorState>(MAX_CURSOR_SHAPES, 0.75f, true)
 
@@ -273,21 +285,71 @@ object LibraryFilter {
     }
 
     /** Pulls the user's library list and remembers it (and the hidden set stays). */
-    suspend fun refreshLibraryList(api: JellyfinApi, userId: String): List<LibraryRef> {
+    suspend fun refreshLibraryList(
+        api: JellyfinApi,
+        userId: String,
+        shouldCommit: () -> Boolean = { true }
+    ): List<LibraryRef> {
+        val generation = synchronized(libraryListCommitLock) { sessionGeneration }
         val views = api.getUserViews(userId = userId)
         val libs = views.items.mapNotNull { item ->
             item.id.takeIf { it.isNotBlank() }?.let {
                 LibraryRef(id = it, name = item.name, collectionType = item.collectionType)
             }
         }
-        Prefs.knownLibraries = libs
-        // Ids that no longer exist on the server must not linger in the hidden
-        // set — they would silently filter nothing and confuse the log line.
-        val liveIds = libs.map { it.id }.toSet()
-        val hidden = Prefs.hiddenLibraries
-        if (hidden.any { it !in liveIds }) Prefs.hiddenLibraries = hidden.filter { it in liveIds }.toSet()
+        val committed = synchronized(libraryListCommitLock) {
+            if (sessionGeneration != generation || !shouldCommit()) return@synchronized false
+            Prefs.knownLibraries = libs
+            // Ids that no longer exist on the server must not linger in the hidden
+            // set — they would silently filter nothing and confuse the log line.
+            val liveIds = libs.map { it.id }.toSet()
+            val hidden = Prefs.hiddenLibraries
+            if (hidden.any { it !in liveIds }) Prefs.hiddenLibraries = hidden.filter { it in liveIds }.toSet()
+            lastLibraryListApi = api
+            lastLibraryListUserId = userId
+            lastLibraryListRefreshedAtMs = now()
+            true
+        }
+        if (!committed) return Prefs.knownLibraries
         logState()
         return libs
+    }
+
+    private fun isLibraryListFresh(api: JellyfinApi, userId: String, maxAgeMs: Long): Boolean {
+        if (Prefs.knownLibraries.isEmpty()) return false
+        if (lastLibraryListApi !== api || lastLibraryListUserId != userId) return false
+        val refreshedAt = lastLibraryListRefreshedAtMs
+        return refreshedAt > 0L && now() - refreshedAt in 0 until maxAgeMs
+    }
+
+    /**
+     * Re-reads /UserViews only when this process has not refreshed the list for
+     * [api]/[userId] within [maxAgeMs]. Serialized so concurrent launcher queries
+     * share one refresh.
+     */
+    suspend fun refreshLibraryListIfStale(
+        api: JellyfinApi,
+        userId: String,
+        maxAgeMs: Long = LibraryIndexSync.MIN_INTERVAL_MS,
+        shouldCommit: () -> Boolean = { true }
+    ): List<LibraryRef> {
+        if (isLibraryListFresh(api, userId, maxAgeMs)) return Prefs.knownLibraries
+        return libraryListRefreshMutex.withLock {
+            if (isLibraryListFresh(api, userId, maxAgeMs)) return@withLock Prefs.knownLibraries
+            if (!shouldCommit()) return@withLock Prefs.knownLibraries
+            refreshLibraryList(api, userId, shouldCommit)
+        }
+    }
+
+    /** Invalidates any in-flight library-list refresh started under an earlier session. */
+    fun onSessionChanged() {
+        synchronized(libraryListCommitLock) {
+            sessionGeneration++
+            lastLibraryListApi = null
+            lastLibraryListUserId = null
+            lastLibraryListRefreshedAtMs = 0L
+        }
+        synchronized(cursorCacheLock) { cursors = newCursorCache() }
     }
 
     /**
@@ -400,6 +462,102 @@ object LibraryFilter {
         } else emptyList()
         logStrategy(q.includeItemTypes, libs)
         return merge(successfulResponses(responses + playlists), q)
+    }
+
+    /**
+     * Bounded variant of [queryItems] for latency-sensitive callers such as the TV
+     * launcher. Fans out visible-library and playlist requests concurrently under
+     * [timeoutMs], returning merged results from whichever requests completed if
+     * the deadline expires, or `null` if the deadline elapsed without matches.
+     */
+    internal suspend fun queryItemsBounded(
+        api: JellyfinApi,
+        userId: String,
+        q: ItemsQuery,
+        timeoutMs: Long
+    ): ItemsResponse? {
+        if (timeoutMs <= 0L) return null
+        if (!isActive() || q.parentId != null) {
+            return withTimeoutOrNull(timeoutMs) { queryItems(api, userId, q) }
+        }
+        val libs = librariesFor(q.includeItemTypes)
+        if (libs.isEmpty()) {
+            Log.w(TAG, "all libraries hidden — returning empty result for ${q.includeItemTypes}")
+            return ItemsResponse()
+        }
+        val perLibraryLimit = (q.startIndex + q.limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
+        val fields = fieldsForMerge(q.fields, q.sortBy)
+        val includePlaylists = q.includeItemTypes?.contains("Playlist", ignoreCase = true) == true
+        val completed = Collections.synchronizedList(mutableListOf<Result<ItemsResponse>>())
+
+        val finishedInTime = withTimeoutOrNull(timeoutMs) {
+            coroutineScope {
+                val jobs = libs.map { lib ->
+                    async {
+                        val result = runCatching {
+                            api.getItems(
+                                userId = userId,
+                                includeItemTypes = q.includeItemTypes,
+                                excludeItemTypes = q.excludeItemTypes,
+                                genres = q.genres,
+                                filters = q.filters,
+                                enableUserData = q.enableUserData,
+                                recursive = q.recursive,
+                                parentId = lib.id,
+                                artistIds = q.artistIds,
+                                albumArtistIds = q.albumArtistIds,
+                                searchTerm = q.searchTerm,
+                                ids = q.ids,
+                                sortBy = q.sortBy,
+                                sortOrder = q.sortOrder,
+                                limit = perLibraryLimit,
+                                startIndex = 0,
+                                fields = fields,
+                                imageTypeLimit = q.imageTypeLimit,
+                                nameStartsWithOrGreater = q.nameStartsWithOrGreater
+                            )
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            Log.w(TAG, "library \"${lib.name}\" (${lib.id}) query failed: ${it.message}")
+                        }
+                        completed.add(result)
+                    }
+                } + if (includePlaylists) {
+                    listOf(async {
+                        val result = runCatching {
+                            api.getItems(
+                                userId = userId,
+                                includeItemTypes = "Playlist",
+                                filters = q.filters,
+                                enableUserData = q.enableUserData,
+                                recursive = true,
+                                searchTerm = q.searchTerm,
+                                sortBy = q.sortBy,
+                                sortOrder = q.sortOrder,
+                                limit = perLibraryLimit,
+                                startIndex = 0,
+                                fields = fields,
+                                imageTypeLimit = q.imageTypeLimit,
+                                nameStartsWithOrGreater = q.nameStartsWithOrGreater
+                            )
+                        }.onFailure { if (it is CancellationException) throw it }
+                        completed.add(result)
+                    })
+                } else emptyList()
+                jobs.awaitAll()
+            }
+            true
+        } != null
+
+        val snapshot = synchronized(completed) { completed.toList() }
+        if (finishedInTime) {
+            logStrategy(q.includeItemTypes, libs)
+            return merge(successfulResponses(snapshot), q)
+        }
+        val partial = snapshot.mapNotNull { it.getOrNull() }
+        if (partial.isEmpty()) return null
+        val merged = merge(partial, q)
+        return merged.takeIf { it.items.isNotEmpty() }
     }
 
     /** Same treatment for the album-artist endpoint (Artists tab + Home shelf). */
@@ -541,6 +699,11 @@ object LibraryFilter {
     /** Call after any change of the hidden set / library list. */
     fun clearCaches() {
         synchronized(cursorCacheLock) { cursors = newCursorCache() }
+        synchronized(libraryListCommitLock) {
+            lastLibraryListApi = null
+            lastLibraryListUserId = null
+            lastLibraryListRefreshedAtMs = 0L
+        }
         LibraryCache.clear()
         PagedLibrary.clear()
         AtmosCatalog.clear()

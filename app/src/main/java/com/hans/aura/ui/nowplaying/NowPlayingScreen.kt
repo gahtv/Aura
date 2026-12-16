@@ -69,6 +69,7 @@ import com.hans.aura.ui.common.InitialFocusOnPush
 import com.hans.aura.ui.common.MotionArtwork
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.DestinationFocusGate
+import com.hans.aura.ui.common.VolumeControlDialog
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.railArtworkKey
 import com.hans.aura.ui.common.requestFocusOnFrame
@@ -158,6 +159,13 @@ private fun NowPlayingContent(
     }
 
     var dimMode by remember { mutableStateOf(Prefs.nowPlayingDimMode) }
+
+    // Home Assistant volume bridge: an opt-in transport button plus the
+    // interactive volume overlay it opens. Both render only when the bridge
+    // is active AND the Now Playing control is switched on in Settings.
+    val haVolume = app.container.haVolumeController
+    val haState by haVolume.state.collectAsState()
+    var volumeOpen by remember { mutableStateOf(false) }
     val dimFraction by animateFloatAsState(
         targetValue = if (dimMode) 1f else 0f,
         animationSpec = AuraMotion.scheme.slowEffectsSpec(),
@@ -545,7 +553,10 @@ private fun NowPlayingContent(
                                             dimMode = !dimMode
                                             Prefs.nowPlayingDimMode = dimMode
                                         },
-                                        waveform = waveform
+                                        waveform = waveform,
+                                        showVolumeButton = haVolume.isNowPlayingControlActive(),
+                                        volumeMuted = haState.muted == true,
+                                        onOpenVolume = { volumeOpen = true }
                                     )
                                 }
                             }
@@ -624,6 +635,18 @@ private fun NowPlayingContent(
                     findLyricsOpen = false
                     lyricsRevision++
                     if (lyricsOrigin == null) lyricsOrigin = findLyricsFocus
+                }
+            )
+        }
+        // Home Assistant volume overlay: last child of the screen-root Box so
+        // it draws over the transport row (and the peek) and holds focus.
+        // Dismissing restores focus to the transport bar.
+        if (volumeOpen) {
+            VolumeControlDialog(
+                controller = haVolume,
+                onDismiss = {
+                    volumeOpen = false
+                    npScope.launch { playPauseFocus.requestFocusOnFrame() }
                 }
             )
         }

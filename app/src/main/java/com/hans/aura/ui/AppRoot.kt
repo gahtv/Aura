@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.NavRequests
+import com.hans.aura.ui.common.VolumeHudOverlay
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalArtworkVisibility
 import com.hans.aura.ui.common.LocalDestinationActive
@@ -74,6 +76,7 @@ import com.hans.aura.ui.shell.endSession
 import com.hans.aura.ui.shell.rememberRailPlayback
 import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.Canvas
+import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
@@ -342,6 +345,17 @@ fun AppRoot() {
                 )
             }
         }
+        // Home Assistant volume HUD pill: non-focusable readout that pops on
+        // volume interactions and fades 2.5 s later. Drawn BEFORE the context
+        // menus / pairing prompt so real overlays always sit on top, and it
+        // carries no focusable content so it never steals D-pad focus.
+        VolumeHudOverlay(
+            app.container.haVolumeController,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
+        )
+
         // Long-press context menus + their playlist picker, always on top.
         ContextMenuHosts(app)
 

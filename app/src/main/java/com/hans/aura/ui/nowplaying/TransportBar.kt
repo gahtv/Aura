@@ -82,7 +82,12 @@ internal fun LiveTransportBar(
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
-    waveform: TrackWaveform? = null
+    waveform: TrackWaveform? = null,
+    // Home Assistant volume button (Settings > Advanced opt-in). Optional so
+    // existing call sites stay intact.
+    showVolumeButton: Boolean = false,
+    volumeMuted: Boolean = false,
+    onOpenVolume: (() -> Unit)? = null
 ) {
     TransportBarContent(
         player = player,
@@ -94,6 +99,10 @@ internal fun LiveTransportBar(
         onRadio = onRadio,
         dimMode = dimMode,
         onToggleDimMode = onToggleDimMode,
+        waveform = waveform,
+        showVolumeButton = showVolumeButton,
+        volumeMuted = volumeMuted,
+        onOpenVolume = onOpenVolume,
         seekSection = {
             val position = rememberPlaybackPosition(player)
             val duration by player.durationMs.collectAsState()
@@ -115,7 +124,10 @@ internal fun TransportBar(
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
-    waveform: TrackWaveform? = null
+    waveform: TrackWaveform? = null,
+    showVolumeButton: Boolean = false,
+    volumeMuted: Boolean = false,
+    onOpenVolume: (() -> Unit)? = null
 ) {
     TransportBarContent(
         player = player,
@@ -127,6 +139,10 @@ internal fun TransportBar(
         onRadio = onRadio,
         dimMode = dimMode,
         onToggleDimMode = onToggleDimMode,
+        waveform = waveform,
+        showVolumeButton = showVolumeButton,
+        volumeMuted = volumeMuted,
+        onOpenVolume = onOpenVolume,
         seekSection = {
             SeekSection({ position }, duration, isPlaying, playPauseFocus, player::seekBy, waveform)
         }
@@ -179,6 +195,10 @@ private fun TransportBarContent(
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
+    waveform: TrackWaveform? = null,
+    showVolumeButton: Boolean = false,
+    volumeMuted: Boolean = false,
+    onOpenVolume: (() -> Unit)? = null,
     seekSection: @Composable () -> Unit
 ) {
     val shuffleEnabled by player.shuffleEnabled.collectAsState()
@@ -283,6 +303,18 @@ private fun TransportBarContent(
                     active = dimMode
                 ) {
                     toggleDim()
+                }
+            }
+            // Home Assistant volume: opens the interactive volume overlay.
+            // Muted state switches the glyph so the button itself reads loud.
+            if (showVolumeButton && onOpenVolume != null) {
+                Spacer(Modifier.width(AuraSpacing.lg))
+                TransportIconButton(
+                    icon = if (volumeMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                    label = "Volume",
+                    active = volumeMuted
+                ) {
+                    onOpenVolume()
                 }
             }
         }

@@ -21,9 +21,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -37,6 +39,7 @@ import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
 import com.hans.aura.ui.common.ConfirmDialog
+import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.library.SortPill
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.Screen
@@ -49,6 +52,7 @@ import com.hans.aura.ui.theme.FocusOutline
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
 /**
  * Settings: server/session info and the three ways out of a session (sign in
@@ -83,6 +87,18 @@ fun SettingsScreen(
     // Both session-ending actions are confirmed: a failed login on a TV has no
     // recovery path without adb, so a single mistaken OK must not be enough.
     var confirm by remember { mutableStateOf<String?>(null) }
+
+    // Home Assistant volume dialogs render at the SCREEN ROOT (see the Box
+    // below — a dialog nested in the LazyColumn is measured against that
+    // subtree and renders as an invisible sliver). The row that opened one
+    // hands its FocusRequester over so focus is restored on dismiss.
+    var haDialog by remember { mutableStateOf<Pair<HaDialogTarget, FocusRequester>?>(null) }
+    val screenScope = rememberCoroutineScope()
+    val closeHaDialog: () -> Unit = {
+        val opener = haDialog?.second
+        haDialog = null
+        opener?.let { screenScope.launch { it.requestFocusOnFrame() } }
+    }
 
     // ---- Libraries shown in Aura -------------------------------------------
     var libraries by remember { mutableStateOf<List<LibraryRef>?>(null) }
@@ -305,6 +321,14 @@ fun SettingsScreen(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
             }
 
+            item {
+                HomeAssistantVolumeSection(
+                    haVolume = app.container.haVolumeController,
+                    onOpenDialog = { target, origin -> haDialog = target to origin }
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
+            }
+
             item { VisualizerSettings() }
 
             item {
@@ -390,6 +414,15 @@ fun SettingsScreen(
                 },
                 onDismiss = { confirm = null }
             )
+        }
+
+        // Screen-root Home Assistant volume dialogs, above the whole list.
+        when (haDialog?.first) {
+            HaDialogTarget.Credentials ->
+                HaCredentialsDialog(app.container.haVolumeController) { closeHaDialog() }
+            HaDialogTarget.Devices ->
+                HaEntityPickerDialog(app.container.haVolumeController) { closeHaDialog() }
+            null -> Unit
         }
     }
 }

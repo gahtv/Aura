@@ -10,8 +10,8 @@ import com.hans.aura.util.AuraTag
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.serverConfig
-import io.ktor.server.cio.CIO
-import io.ktor.server.cio.CIOApplicationEngine
+import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationEngine
 import io.ktor.server.engine.*
 import io.ktor.server.request.path
 import java.lang.ref.WeakReference
@@ -46,6 +46,8 @@ object MirrorServer {
     private const val PAIR_TIMEOUT_MS = 90_000L
     private const val READ_TIMEOUT_MS = 2_000
     private const val READ_TIMEOUT_SECONDS = READ_TIMEOUT_MS / 1000
+    private const val MAX_INITIAL_LINE_LENGTH = 4096
+    private const val MAX_HEADER_SIZE = 8192
 
     data class Snapshot(
         val screen: String, val itemId: String? = null, val title: String? = null, val lyrics: Boolean = false
@@ -71,7 +73,7 @@ object MirrorServer {
     @Volatile private var activityRef: WeakReference<android.app.Activity>? = null
     @Volatile private var token: String? = null
     private var appContext: Context? = null
-    private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+    private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefsLock = Any()
     private val pairingLock = Any()
@@ -184,12 +186,14 @@ object MirrorServer {
                 module { mirrorRoutes { call, endpoint -> handleMirror(call, endpoint) } }
             }
             server = embeddedServer(
-                CIO,
+                Netty,
                 rootConfig = config,
                 configure = {
-                    // Ktor's idle timeout only ticks while a request has not been
-                    // parsed; an active pairing handler keeps its connection open.
-                    connectionIdleTimeoutSeconds = READ_TIMEOUT_SECONDS
+                    configureMirrorTransport(
+                        readTimeoutSeconds = READ_TIMEOUT_SECONDS,
+                        maxInitialLineLength = MAX_INITIAL_LINE_LENGTH,
+                        maxHeaderSize = MAX_HEADER_SIZE
+                    )
                     connector {
                         host = "0.0.0.0"
                         port = PORT

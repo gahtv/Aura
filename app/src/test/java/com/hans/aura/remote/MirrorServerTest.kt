@@ -139,7 +139,7 @@ class MirrorServerTest {
             malformed.getOutputStream().flush()
             malformed.shutdownOutput()
             val response = malformed.getInputStream().bufferedReader().readText()
-            // Ktor CIO's built-in parser rejection uses HTTP/1.0 + Connection: close.
+            // Ktor's Netty parser rejects malformed requests with 400.
             assertTrue(
                 response,
                 response.startsWith("HTTP/1.0 400 Bad Request") ||
@@ -183,6 +183,55 @@ class MirrorServerTest {
         assertEquals("HTTP/1.1 200 OK", statusLine(health))
         assertEquals("ok", body(health))
         assertNoStore(health)
+    }
+
+    @Test
+    fun aggregateHeadersOverLimitAreRejectedBeforeAuth() {
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = buildString {
+                append("GET /state HTTP/1.1\r\nHost: 127.0.0.1:8099\r\n")
+                repeat(220) { i ->
+                    append("X-Pad-${i.toString().padStart(3, '0')}: ${"a".repeat(40)}\r\n")
+                }
+                append("\r\n")
+            }
+            assertTrue("Header total must exceed limit", request.length > 10_000)
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(
+                response,
+                response.startsWith("HTTP/1.1 431") ||
+                    response.startsWith("HTTP/1.1 400") ||
+                    response.startsWith("HTTP/1.0 400")
+            )
+        }
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
+        assertNoStore(health)
+    }
+
+    @Test
+    fun idleIncompleteRequestClosesSocketWithinReadTimeout() {
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 4_000
+            socket.getOutputStream().write(
+                "GET /health HTTP/1.1\r\nHost: 127.0.0.1:8099\r\nX-Half: ".toByteArray()
+            )
+            socket.getOutputStream().flush()
+            val started = System.nanoTime()
+            val input = socket.getInputStream()
+            while (input.read() != -1) {
+                // Drain any 408 response before the server closes the socket.
+            }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("Stalled socket closed in ${elapsedMs}ms", elapsedMs < 4_000)
+        }
+        val health = httpRequest("GET", "/health")
+        assertEquals("HTTP/1.1 200 OK", statusLine(health))
+        assertEquals("ok", body(health))
     }
 
     @Test

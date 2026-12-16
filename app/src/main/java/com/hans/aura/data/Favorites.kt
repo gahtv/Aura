@@ -115,6 +115,17 @@ class Favorites(
     }
 
     /**
+     * Settles [token]'s override only if it still owns [itemId]. A newer toggle
+     * has a different token, so a late answer must not overwrite or roll it back.
+     */
+    @Synchronized
+    private fun settleToggle(itemId: String, value: Boolean, token: Long): Boolean {
+        if (toggleTokens[itemId] != token) return false
+        set(itemId, value)
+        return true
+    }
+
+    /**
      * Flips the favourite state for [item] optimistically and persists it to
      * the server. Returns the NEW state on success, null when it was reverted.
      *
@@ -141,19 +152,19 @@ class Favorites(
             abandonToggle(item.id, now, token)
             throw c
         } catch (t: Throwable) {
-            set(item.id, before)
+            if (!settleToggle(item.id, before, token)) return null
             Log.w(TAG, "item=${item.id} now=$before code=ERR error=${t.message}")
             return null
         }
         if (!resp.isSuccessful) {
-            set(item.id, before)
+            if (!settleToggle(item.id, before, token)) return null
             // Best-effort error body for logging; the status code already drives the rollback.
             val body = runCatching { resp.errorBody()?.string()?.take(200) }.getOrNull()
             Log.w(TAG, "item=${item.id} now=$before code=${resp.code()} error=$body")
             return null
         }
-        // Trust the server's echoed UserData when it arrives.
-        set(item.id, resp.body()?.isFavorite ?: now)
+        // Trust the server's echoed UserData when it arrives; ignore it if a newer toggle owns the item.
+        if (!settleToggle(item.id, resp.body()?.isFavorite ?: now, token)) return null
         val after = isFavorite(item.id)
         Log.d(TAG, "item=${item.id} now=$after code=${resp.code()}")
         try {

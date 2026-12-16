@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
@@ -269,14 +271,17 @@ class MediaRepository(
         }
     }
 
+    /** Per-item gate so favourite writes reach Jellyfin in toggle order and the index takes the last one. */
+    private val favoriteLocks = ConcurrentHashMap<String, Mutex>()
+
     suspend fun toggleFavorite(item: MediaItem): Boolean? = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext null
-        suspend fun store(favorite: Boolean) {
-            if (uid == userId()) index()?.setFavorite(item.id, favorite)
-        }
-        favorites.toggle(api(), uid, item, ::store).also {
-            // A sync may have stored the optimistic value meanwhile.
-            if (it == null) store(favorites.isFavorite(item))
+        favoriteLocks.getOrPut(item.id) { Mutex() }.withLock {
+            suspend fun store(favorite: Boolean) { if (uid == userId()) index()?.setFavorite(item.id, favorite) }
+            favorites.toggle(api(), uid, item, ::store).also {
+                // A sync may have stored the optimistic value meanwhile.
+                if (it == null) store(favorites.isFavorite(item))
+            }
         }
     }
 

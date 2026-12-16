@@ -25,7 +25,7 @@ internal fun DebugWiring(
     app: AuraApp,
     player: PlayerConnection,
     nav: NavState,
-    endSession: (action: String, forgetServer: Boolean) -> Unit
+    endSession: (SessionExit) -> Unit
 ) {
     LaunchedEffect(Unit) {
         DebugNav.request.collect { link ->
@@ -38,9 +38,9 @@ internal fun DebugWiring(
             // Same code path as the buttons, minus the confirm dialog.
             link.auth?.let { auth ->
                 when (auth) {
-                    "signinagain" -> endSession("sign in again", false)
-                    "changeserver" -> endSession("change server", true)
-                    "signout" -> endSession("sign out", true)
+                    "signinagain" -> endSession(SessionExit.SIGN_IN_AGAIN)
+                    "changeserver" -> endSession(SessionExit.CHANGE_SERVER)
+                    "signout" -> endSession(SessionExit.SIGN_OUT)
                     // "qcstart" belongs to the login screen's Quick Connect
                     // hook (LoginScreen reads it while signed out); reaching
                     // here means the app is signed in, so there is nothing to do.

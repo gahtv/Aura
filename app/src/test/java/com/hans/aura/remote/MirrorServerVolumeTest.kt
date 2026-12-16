@@ -308,14 +308,14 @@ class MirrorServerVolumeTest {
         Socket("127.0.0.1", 8099).use { socket ->
             socket.soTimeout = 10_000
             val request = buildString {
-                append("$method $path HTTP/1.0\r\n")
+                append("$method $path HTTP/1.1\r\nHost: 127.0.0.1:8099\r\nConnection: close\r\n")
                 if (token != null) append("X-Aura-Token: $token\r\n")
                 append("\r\n")
             }
             socket.getOutputStream().write(request.toByteArray())
             socket.getOutputStream().flush()
             val raw = socket.getInputStream().bufferedReader().readText()
-            val status = raw.substringAfter("HTTP/1.0 ").substringBefore("\r\n")
+            val status = raw.substringAfter("HTTP/1.1 ").substringBefore("\r\n")
                 .substringBefore(" ").trim().toInt()
             val body = raw.substringAfter("\r\n\r\n", "")
             return HttpResponse(status, body)

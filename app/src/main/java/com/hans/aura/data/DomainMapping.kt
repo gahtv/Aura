@@ -69,7 +69,9 @@ private fun JellyfinItem.toTrack(): Track {
         isFavorite = userData?.isFavorite == true,
         resumePositionMs = userData?.playbackPositionTicks?.let { it / 10_000L },
         playCount = userData?.playCount ?: 0,
-        lastPlayedAtMs = parseServerDateMs(userData?.lastPlayedDate)
+        lastPlayedAtMs = parseServerDateMs(userData?.lastPlayedDate),
+        trackGainDb = normalizationGain,
+        albumGainDb = albumNormalizationGain
     )
 }
 

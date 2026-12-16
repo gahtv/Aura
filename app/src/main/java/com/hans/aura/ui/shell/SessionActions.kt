@@ -5,11 +5,23 @@ import com.hans.aura.data.AtmosCatalog
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.Favorites
 import com.hans.aura.data.LibraryCache
+import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.PagedLibrary
 import com.hans.aura.data.Session
 import com.hans.aura.tvchannel.HomeChannelPublisher
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.ArtworkSeedCache
+
+/** The three authenticated exit paths from Settings / debug hooks. */
+internal enum class SessionExit(
+    val action: String,
+    val forgetServer: Boolean,
+    val forgetProfile: Boolean
+) {
+    SIGN_IN_AGAIN("sign in again", forgetServer = false, forgetProfile = false),
+    SIGN_OUT("sign out", forgetServer = false, forgetProfile = true),
+    CHANGE_SERVER("change server", forgetServer = true, forgetProfile = false)
+}
 
 /**
  * Every way out of a session funnels through here (sign in again, change
@@ -25,11 +37,11 @@ import com.hans.aura.ui.theme.ArtworkSeedCache
 internal fun endSession(
     app: AuraApp,
     player: PlayerConnection,
-    action: String,
-    forgetServer: Boolean,
+    exit: SessionExit,
     onSignedOut: () -> Unit
 ) {
-    val oldUrl = app.jellyfin.auth.session?.serverUrl ?: app.jellyfin.auth.lastServerUrl
+    val oldSession = app.jellyfin.auth.session
+    val oldUrl = oldSession?.serverUrl ?: app.jellyfin.auth.lastServerUrl
     val oldHost = AuthStore.host(oldUrl)
     val playerItems = player.teardown()
     // Nothing this session started may finish into the next one: cancel
@@ -43,24 +55,29 @@ internal fun endSession(
     Favorites.clear()
     PagedLibrary.clear()
     AtmosCatalog.clear()
+    LibraryFilter.onSessionChanged()
     app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
     app.container.waveforms.clear()
     HomeChannelPublisher.clear(app)
-    if (forgetServer) app.jellyfin.auth.clearServer() else app.jellyfin.auth.clearSession()
+    if (exit.forgetServer) {
+        app.jellyfin.auth.clearServer()
+    } else {
+        // Signing out drops only this profile's saved session; the server
+        // address and every other saved profile stay on the TV.
+        if (exit.forgetProfile && oldSession != null) {
+            app.jellyfin.auth.removeProfile(oldSession.serverUrl, oldSession.userId)
+        }
+        app.jellyfin.auth.clearSession()
+    }
     val evicted = "evicted library=$library paged=$paged atmos=$atmos " +
         "palette=$palette playerItems=$playerItems"
-    android.util.Log.i(
-        "AURA_AUTH",
-        when (action) {
-            "change server" ->
-                "change server: old=$oldHost -> cleared (prefill=none); $evicted"
-            "sign in again" ->
-                "sign in again: kept server=$oldHost token=cleared " +
-                    "(prefill=$oldHost); $evicted"
-            else -> "$action: server=$oldHost token=cleared; $evicted"
-        }
-    )
+    val fate = when {
+        exit.forgetServer -> "old=$oldHost -> cleared (prefill=none)"
+        exit.forgetProfile -> "kept server=$oldHost profile=removed (prefill=$oldHost)"
+        else -> "kept server=$oldHost token=cleared (prefill=$oldHost)"
+    }
+    android.util.Log.i("AURA_AUTH", "${exit.action}: $fate; $evicted")
     onSignedOut()
 }
 
@@ -79,6 +96,7 @@ internal fun switchSession(
     Favorites.clear()
     PagedLibrary.clear()
     AtmosCatalog.clear()
+    LibraryFilter.onSessionChanged()
     app.container.libraryIndex.reset()
     ArtworkSeedCache.clear()
     app.container.waveforms.clear()

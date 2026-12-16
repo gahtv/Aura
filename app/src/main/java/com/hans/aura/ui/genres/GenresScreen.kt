@@ -300,7 +300,11 @@ fun GenreScreen(
                     .focusRequester(contentFocus)
                     .focusRestorer()
             ) {
-                itemsIndexed(trackList) { i, track ->
+                itemsIndexed(
+                    items = trackList,
+                    key = { _, track -> "gtrack_${track.id}" },
+                    contentType = { _, _ -> "track" }
+                ) { i, track ->
                     TrackRow(
                         index = i + 1,
                         track = track,

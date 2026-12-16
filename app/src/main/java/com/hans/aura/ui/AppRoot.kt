@@ -47,6 +47,7 @@ import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.ui.common.VolumeHudOverlay
+import com.hans.aura.ui.common.PlaybackErrorBanner
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalArtworkVisibility
 import com.hans.aura.ui.common.LocalDestinationActive
@@ -82,6 +83,7 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.theme.AuraMotion
+import com.hans.aura.ui.theme.AuraSizes
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -132,8 +134,8 @@ fun AppRoot() {
         sessionViewModels.reset()
         signedIn = false
     }
-    val exitSession: (String, Boolean) -> Unit = { action, forgetServer ->
-        endSession(app, player, action, forgetServer, onSignedOut)
+    val exitSession: (com.hans.aura.ui.shell.SessionExit) -> Unit = { exit ->
+        endSession(app, player, exit, onSignedOut)
     }
     val onSwitchProfile: (com.hans.aura.data.Session) -> Unit = { target ->
         switchSession(app, player, target) {
@@ -192,6 +194,7 @@ fun AppRoot() {
     var hadQueue by remember { mutableStateOf(false) }
     val currentForAutoShow by player.current.collectAsState()
     val queueForAutoShow by player.queue.collectAsState()
+    val playbackError by player.playbackError.collectAsState()
     LaunchedEffect(currentForAutoShow, queueForAutoShow) {
         if (currentForAutoShow == null) {
             hadQueue = false
@@ -346,15 +349,33 @@ fun AppRoot() {
             }
         }
         // Home Assistant volume HUD pill: non-focusable readout that pops on
-        // volume interactions and fades 2.5 s later. Drawn BEFORE the context
-        // menus / pairing prompt so real overlays always sit on top, and it
-        // carries no focusable content so it never steals D-pad focus.
+        // volume interactions and fades 2.5 s later. Drawn BEFORE the error
+        // banner / context menus / pairing prompt so real overlays always sit
+        // on top, and it carries no focusable content so it never steals D-pad focus.
         VolumeHudOverlay(
             app.container.haVolumeController,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
         )
+
+        val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
+        val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
+            com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
+            pairingRequest != null
+
+        playbackError?.let { error ->
+            PlaybackErrorBanner(
+                error = error,
+                canRetry = currentForAutoShow != null,
+                onRetry = player::retryPlayback,
+                onDismiss = player::clearPlaybackError,
+                claimFocus = !modalOverlayOpen,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = AuraSizes.bottomBarClearance)
+            )
+        }
 
         // Long-press context menus + their playlist picker, always on top.
         ContextMenuHosts(app)
@@ -443,7 +464,7 @@ private fun DestinationHost(
     focusTick: Int,
     pendingFocus: Boolean,
     nowPlayingFromRail: Boolean,
-    endSession: (String, Boolean) -> Unit,
+    endSession: (com.hans.aura.ui.shell.SessionExit) -> Unit,
     onSwitchProfile: (com.hans.aura.data.Session) -> Unit,
     refreshKey: Int,
     onRefreshKey: () -> Unit
@@ -454,7 +475,6 @@ private fun DestinationHost(
         Screen.Home -> HomeScreen(
             app = app,
             player = player,
-            onSignOut = { endSession("sign out", true) },
             onOpenSearch = actions::onOpenSearch,
             onOpenSettings = { nav.selectTab(Screen.Settings) },
             onOpenCollection = actions::onOpenCollection,
@@ -484,9 +504,9 @@ private fun DestinationHost(
                     onRefreshKey()
                 }
             },
-            onSignInAgain = { endSession("sign in again", false) },
-            onChangeServer = { endSession("change server", true) },
-            onSignOut = { endSession("sign out", true) },
+            onSignInAgain = { endSession(com.hans.aura.ui.shell.SessionExit.SIGN_IN_AGAIN) },
+            onChangeServer = { endSession(com.hans.aura.ui.shell.SessionExit.CHANGE_SERVER) },
+            onSignOut = { endSession(com.hans.aura.ui.shell.SessionExit.SIGN_OUT) },
             onLibrariesChanged = onRefreshKey,
             onSwitchProfile = onSwitchProfile
         )

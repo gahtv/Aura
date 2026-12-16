@@ -422,8 +422,7 @@ private fun playPauseShape(playing: Boolean): Shape {
 
 /**
  * Heart variant of the transport button. Same plate/ring/scale language as
- * TransportIconButton, but the glyph is a text heart because there is no heart
- * vector drawable in res/. `active` (liked) keeps the accent tint at rest.
+ * TransportIconButton; the liked state keeps the accent tint at rest.
  */
 @Composable
 private fun TransportHeartButton(favorite: Boolean, onClick: () -> Unit) {

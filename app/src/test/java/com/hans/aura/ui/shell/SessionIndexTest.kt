@@ -47,7 +47,7 @@ class SessionIndexTest {
 
     @Test
     fun `signing out drops the index`() =
-        indexIsDroppedBy { endSession(app, player, "sign out", forgetServer = true) {} }
+        indexIsDroppedBy { endSession(app, player, SessionExit.SIGN_OUT) {} }
 
     @Test
     fun `switching profile drops the index`() =

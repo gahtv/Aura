@@ -36,7 +36,7 @@ import retrofit2.HttpException
  */
 class MediaRepository(
     private val jellyfin: JellyfinClient,
-    private val sessionProvider: () -> Session? = { jellyfin.auth.session },
+    internal val sessionProvider: () -> Session? = { jellyfin.auth.session },
     /**
      * Per-playlist write gate. The container passes the single app-wide
      * instance so every caller (detail screen, add dialogs, context menus)
@@ -53,10 +53,13 @@ class MediaRepository(
     /** Bumped when an index sync changed the library lists. */
     internal val libraryRevisions: StateFlow<Long> = index?.revision ?: MutableStateFlow(0L)
 
-    private fun api(): JellyfinApi = jellyfin.api
+    /** Launcher search foreground network budget before falling back to a ready index. */
+    internal var launcherSearchTimeoutMs: Long = DEFAULT_LAUNCHER_SEARCH_TIMEOUT_MS
+
+    internal fun api(): JellyfinApi = jellyfin.api
 
     /** The index mirrors the Jellyfin library only; another backend never reads it. */
-    private fun index(): LibraryIndex? = index?.takeIf { MusicSources.current?.let { it.id == "jellyfin" } ?: true }
+    internal fun index(): LibraryIndex? = index?.takeIf { MusicSources.current?.let { it.id == "jellyfin" } ?: true }
 
     suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) = withContext(Dispatchers.IO) {
         // The read and the write are one critical section: an add or a move
@@ -124,10 +127,10 @@ class MediaRepository(
      * Row orders the index answered with. They can be older than the server's, and an edit
      * names its row by position: [checkShownOrder] keeps it from hitting another one.
      */
-    private val indexedOrders = ConcurrentHashMap<String, List<String>>()
+    internal val indexedOrders = ConcurrentHashMap<String, List<String>>()
 
     /** Call inside the write gate with a fresh server read; a refused edit makes the screen read again. */
-    private fun checkShownOrder(playlistId: String, items: List<JellyfinItem>) {
+    internal fun checkShownOrder(playlistId: String, items: List<JellyfinItem>) {
         val shown = indexedOrders[playlistId] ?: return
         if (shown == items.filter { it.type == "Audio" }.map { it.id }) return
         evictPlaylistLists(playlistId)
@@ -137,78 +140,39 @@ class MediaRepository(
         )
     }
 
-    private fun evictPlaylistLists(playlistId: String) {
+    internal fun evictPlaylistLists(playlistId: String) {
         indexedOrders.remove(playlistId)
         LibraryCache.evict("col:$playlistId")
         LibraryCache.clearDiskLists()
         index()?.playlistChanged(playlistId)
     }
 
-    private fun userId(): String? = sessionProvider()?.userId
+    internal fun userId(): String? = sessionProvider()?.userId
 
-    // ---- Browse ------------------------------------------------------------
+    fun cachedPage(key: String): MediaPage<MediaItem>? = cachedPageImpl(key)
 
-    internal suspend fun rawRecentlyPlayed(limit: Int = 20): List<JellyfinItem> = withContext(Dispatchers.IO) {
-        val uid = userId() ?: return@withContext emptyList()
-        if (limit <= 0) return@withContext emptyList()
-        LibraryFilter.queryItems(api(), uid, LibraryFilter.ItemsQuery(
-            includeItemTypes = "Audio", filters = "IsPlayed",
-            sortBy = "DatePlayed", sortOrder = "Descending", limit = limit
-        )).items
-    }
+    fun cachedPageRequiresRefresh(key: String): Boolean = cachedPageRequiresRefreshImpl(key)
 
-    internal suspend fun rawRecentArtists(limit: Int = 20): List<JellyfinItem> = withContext(Dispatchers.IO) {
-        val uid = userId() ?: return@withContext emptyList()
-        if (limit <= 0) return@withContext emptyList()
-        val ids = rawRecentlyPlayed(maxOf(100, limit)).asSequence().flatMap { track ->
-            track.artistItems.orEmpty().filter { it.id.isNotBlank() }
-                .ifEmpty { track.albumArtists.orEmpty().filter { it.id.isNotBlank() } }
-                .asSequence()
-        }.map { it.id }.distinct().take(limit).toList()
-        if (ids.isEmpty()) return@withContext emptyList()
+    fun hasCachedPage(key: String): Boolean = hasCachedPageImpl(key)
 
-        val artists = LibraryFilter.queryItems(api(), uid, LibraryFilter.ItemsQuery(
-            includeItemTypes = "MusicArtist", ids = ids.joinToString(","), limit = limit
-        )).items.associateBy { it.id }
-        ids.mapNotNull { artists[it] }
-    }
+    suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? =
+        cachedLibraryPageImpl(key, sortBy)
 
-    /**
-     * Last cached copy of [prefix] (null when absent or past the 24h TTL).
-     *
-     * [LibraryCache] / [PagedLibrary] append the library-selection suffix
-     * themselves, so callers pass the plain, stable key ("home_recent:…").
-     */
-    internal suspend fun rawCached(prefix: String): List<JellyfinItem>? = LibraryCache.get(prefix)
-
-    /** Stores a browse result under [prefix] (TTL + selection scoped). */
-    internal fun rawCache(prefix: String, items: List<JellyfinItem>) {
-        if (items !is IndexAnswer) LibraryCache.put(prefix, items)
-    }
-
-    /**
-     * Runs a browse query through [LibraryFilter] (hidden libraries excluded)
-     * and caches it under [cachePrefix] when one is given.
-     */
-    internal suspend fun rawBrowse(
-        query: LibraryFilter.ItemsQuery,
-        cachePrefix: String? = null
-    ): ItemsResponse = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, cachePrefix) }
-        val uid = userId() ?: return@withContext ItemsResponse()
-        val result = index()?.browse(query) ?: LibraryFilter.queryItems(api(), uid, query)
-        if (cachePrefix != null && result.items.isNotEmpty()) {
-            rawCache(cachePrefix, result.items)
-        }
-        result
-    }
-
-    /** Paged list store: accumulated page for a screen key, or null. */
-    internal fun rawCachedPage(key: String): PagedLibrary.Page? = PagedLibrary.get(key)
-
-    internal fun rawStorePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean = false) {
-        PagedLibrary.put(key, items, total, requiresRefresh)
-    }
+    suspend fun libraryPage(
+        key: String,
+        kind: String,
+        sortBy: String,
+        desc: Boolean,
+        likedOnly: Boolean,
+        atmos: Boolean,
+        letter: String?,
+        startIndex: Int,
+        limit: Int,
+        replace: Boolean,
+        valid: () -> Boolean = { true }
+    ): MediaPage<MediaItem> = libraryPageImpl(
+        key, kind, sortBy, desc, likedOnly, atmos, letter, startIndex, limit, replace, valid
+    )
 
     suspend fun createPlaylist(userId: String, name: String, trackIds: List<String>): Playlist {
         val created = withContext(Dispatchers.IO) {
@@ -232,395 +196,6 @@ class MediaRepository(
         return created.toDomainItem() as? Playlist
             ?: Playlist(id = created.id, name = created.name)
     }
-
-    /** Item detail (never filtered: detail screens must open for any id). */
-    internal suspend fun rawItem(itemId: String): JellyfinItem? = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.item(itemId) }
-        val uid = userId() ?: return@withContext null
-        runCatching { api().getItem(itemId = itemId, userId = uid) }.getOrNull()
-    }
-
-    // ---- Artist ------------------------------------------------------------
-
-    /** Albums by an album artist, both FLAC and Atmos copies (no dedupe). */
-    internal suspend fun rawArtistAlbums(artistId: String, limit: Int = 100): List<JellyfinItem> =
-        withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistAlbums(artistId, limit) }
-            val uid = userId() ?: return@withContext emptyList()
-            runCatching {
-                LibraryFilter.queryItems(
-                    api(), uid,
-                    LibraryFilter.ItemsQuery(
-                        includeItemTypes = "MusicAlbum",
-                        albumArtistIds = artistId,
-                        recursive = true,
-                        sortBy = "ProductionYear",
-                        sortOrder = "Descending",
-                        limit = limit
-                    )
-                ).items
-            }.getOrDefault(emptyList())
-        }
-
-    /** Most-played tracks of an album artist. */
-    internal suspend fun rawArtistTopTracks(artistId: String, limit: Int = 10): List<JellyfinItem> =
-        withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistTopTracks(artistId, limit) }
-            val uid = userId() ?: return@withContext emptyList()
-            runCatching {
-                LibraryFilter.queryItems(
-                    api(), uid,
-                    LibraryFilter.ItemsQuery(
-                        includeItemTypes = "Audio",
-                        albumArtistIds = artistId,
-                        recursive = true,
-                        sortBy = "PlayCount",
-                        sortOrder = "Descending",
-                        limit = limit
-                    )
-                ).items
-            }.getOrDefault(emptyList())
-        }
-
-    internal suspend fun rawSimilarArtists(artistId: String, limit: Int = 20): List<JellyfinItem> =
-        withContext(Dispatchers.IO) {
-            val uid = userId() ?: return@withContext emptyList()
-            runCatching { api().getSimilarArtists(artistId, uid, limit = limit).items }
-                .getOrDefault(emptyList())
-        }
-
-    // ---- Search / genres ---------------------------------------------------
-
-    /** One query across tracks, albums, artists and playlists (split by caller). */
-    internal suspend fun rawSearch(term: String, limit: Int = 60): ItemsResponse = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.search(term, limit) }
-        val uid = userId() ?: return@withContext ItemsResponse()
-        val query = LibraryFilter.ItemsQuery(
-            includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
-            recursive = true,
-            searchTerm = term,
-            sortBy = "SortName",
-            sortOrder = "Ascending",
-            limit = limit
-        )
-        index()?.browse(query) ?: runCatching { LibraryFilter.queryItems(api(), uid, query) }
-            .getOrDefault(ItemsResponse())
-    }
-
-    /**
-     * Genres actually carried by tracks — never the server's MusicGenre table
-     * (it keeps every genre ever seen and most entries match nothing).
-     * Cached under "genres:<userId>".
-     */
-    internal suspend fun rawGenres(): List<JellyfinItem> = withContext(Dispatchers.IO) {
-        val uid = userId() ?: return@withContext emptyList()
-        index()?.genres()?.let { return@withContext it }
-        LibraryCache.get("genres:$uid")?.let { return@withContext it }
-
-        val genreArt = LinkedHashMap<String, Pair<String?, String?>>()
-        var start = 0
-        var total = Int.MAX_VALUE
-        var pages = 0
-        while (start < total && pages < 12) {
-            val result = runCatching {
-                LibraryFilter.queryItems(
-                    api(), uid,
-                    LibraryFilter.ItemsQuery(
-                        includeItemTypes = "Audio",
-                        recursive = true,
-                        sortBy = "SortName",
-                        sortOrder = "Ascending",
-                        limit = 500,
-                        startIndex = start,
-                        fields = "Genres"
-                    )
-                )
-            }.getOrNull() ?: break
-            result.items.forEach { item ->
-                val artPair = (item.albumId ?: item.id) to (item.albumPrimaryImageTag ?: item.primaryImageTag)
-                item.genres.orEmpty().forEach { g ->
-                    val clean = g.trim()
-                    if (clean.isNotBlank() && !genreArt.containsKey(clean)) {
-                        genreArt[clean] = if (artPair.second != null) artPair else (null to null)
-                    }
-                }
-            }
-            if (result.items.isEmpty()) break
-            total = result.totalRecordCount
-            start += result.items.size
-            pages++
-        }
-        val items = genreArt.entries.sortedBy { it.key.lowercase() }.map { (name, art) ->
-            JellyfinItem(
-                id = "genre:$name",
-                name = name,
-                type = "MusicGenre",
-                albumId = art.first,
-                albumPrimaryImageTag = art.second
-            )
-        }
-        LibraryCache.put("genres:$uid", items)
-        com.hans.aura.util.AuraLog.i(
-            com.hans.aura.util.AuraTag.GENRES,
-            "scanned=$start distinct=${items.size} pages=$pages"
-        )
-        items
-    }
-
-    // ---- Atmos -------------------------------------------------------------
-
-    internal suspend fun rawAtmosAlbums(
-        sortBy: String = "SortName",
-        desc: Boolean = false,
-        favoritesOnly: Boolean = false,
-        startIndex: Int = 0,
-        limit: Int = 60
-    ): ItemsResponse = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosAlbums(sortBy, desc, favoritesOnly, startIndex, limit) }
-        val uid = userId() ?: return@withContext ItemsResponse()
-        AtmosBrowse.albums(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
-    }
-
-    internal suspend fun rawAtmosTracks(
-        sortBy: String = "SortName",
-        desc: Boolean = false,
-        favoritesOnly: Boolean = false,
-        startIndex: Int = 0,
-        limit: Int = 60
-    ): ItemsResponse = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosTracks(sortBy, desc, favoritesOnly, startIndex, limit) }
-        val uid = userId() ?: return@withContext ItemsResponse()
-        AtmosBrowse.tracks(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
-    }
-
-    /** Album ids carrying an E-AC-3 JOC track (one scan per session). */
-    suspend fun atmosAlbumIds(): Set<String> = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosAlbumIds() }
-        val uid = userId() ?: return@withContext emptySet()
-        AtmosCatalog.albumIds(api(), uid)
-    }
-
-    suspend fun atmosCatalog(): AtmosCatalog.Catalog = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosCatalog() }
-        val uid = userId() ?: return@withContext AtmosCatalog.Catalog()
-        runCatching { AtmosCatalog.catalog(api(), uid) }.getOrDefault(AtmosCatalog.Catalog())
-    }
-
-
-    // ---- Domain-facing browse -------------------------------------------------
-
-    suspend fun recentlyPlayed(limit: Int = 20): List<MediaItem> = rawRecentlyPlayed(limit).toDomainItems()
-
-    suspend fun recentArtists(limit: Int = 20): List<Artist> = rawRecentArtists(limit).toArtists()
-
-    suspend fun cached(prefix: String): List<MediaItem>? = rawCached(prefix)?.toDomainItems()
-
-    suspend fun browse(
-        query: LibraryFilter.ItemsQuery,
-        cachePrefix: String? = null
-    ): MediaPage<MediaItem> = rawBrowse(query, cachePrefix).toDomainPage()
-
-    fun cachedPage(key: String): MediaPage<MediaItem>? = rawCachedPage(key)?.let {
-        MediaPage(items = it.items.toDomainItems(), total = it.total)
-    }
-
-    fun cachedPageRequiresRefresh(key: String): Boolean = rawCachedPage(key)?.requiresRefresh == true
-
-    fun hasCachedPage(key: String): Boolean = rawCachedPage(key) != null
-
-    suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? {
-        cachedPage(key)?.let { return it }
-        // Younger than any saved page, and as quick to read.
-        if (index()?.isReady() == true) return null
-        val cached = rawCached(key)
-        if (cached.isNullOrEmpty()) return null
-        val items = if (sortBy == "Random") cached.distinctBy { it.id } else cached
-        rawStorePage(key, items, Int.MAX_VALUE, requiresRefresh = true)
-        return MediaPage(items = items.toDomainItems(), total = Int.MAX_VALUE)
-    }
-
-    suspend fun libraryPage(
-        key: String,
-        kind: String,
-        sortBy: String,
-        desc: Boolean,
-        likedOnly: Boolean,
-        atmos: Boolean,
-        letter: String?,
-        startIndex: Int,
-        limit: Int,
-        replace: Boolean,
-        valid: () -> Boolean = { true }
-    ): MediaPage<MediaItem> = withContext(Dispatchers.IO) {
-        val order = if (desc) "Descending" else "Ascending"
-        val index = index()
-        val revision = index?.revision?.value
-        val favoriteWrites = index?.favoriteWrites
-        var indexed = false
-        // A like stored during the read, or the index being switched off, evicted this list
-        // before it was put there.
-        fun dropIfOutdated() {
-            if (indexed && (favoriteWrites != index?.favoriteWrites || index?.isOn() == false)) PagedLibrary.evictWhere { it.startsWith(key) }
-        }
-        suspend fun fetchPage(offset: Int): ItemsResponse = index
-            ?.libraryPage(kind, sortBy, desc, likedOnly, atmos, letter, offset, limit)
-            .also { indexed = it != null } ?: when {
-            atmos -> if (kind == "Tracks") {
-                rawAtmosTracks(sortBy, desc, likedOnly, offset, limit)
-            } else {
-                rawAtmosAlbums(sortBy, desc, likedOnly, offset, limit)
-            }
-            likedOnly -> rawBrowseLiked(sortBy, order, offset, limit)
-            letter != null -> rawLetterPage(kind, letter, offset, limit)
-            kind == "Artists" -> MusicSources.current?.takeIf { it.id != "jellyfin" }
-                ?.artists(sortBy, order, limit, offset)
-                ?: rawArtists(sortBy, order, limit, offset)
-            kind == "Albums" -> rawBrowse(LibraryFilter.ItemsQuery(
-                includeItemTypes = "MusicAlbum", recursive = true,
-                sortBy = sortBy, sortOrder = order, limit = limit, startIndex = offset
-            ))
-            kind == "Tracks" -> rawBrowse(LibraryFilter.ItemsQuery(
-                includeItemTypes = "Audio", recursive = true,
-                sortBy = sortBy, sortOrder = order, limit = limit, startIndex = offset
-            ))
-            // Favorites first, each group in the chosen order.
-            kind == "Playlists" -> rawBrowse(LibraryFilter.ItemsQuery(
-                includeItemTypes = "Playlist", recursive = true,
-                sortBy = if (sortBy == "Random") sortBy else "IsFavoriteOrLiked,$sortBy",
-                sortOrder = if (sortBy == "Random") order else "Descending,$order",
-                limit = limit, startIndex = offset
-            ))
-            else -> throw IllegalArgumentException("Unknown kind $kind")
-        }
-        if (sortBy == "Random") {
-            val previous = if (replace) null else rawCachedPage(key)
-            val merged = previous?.items.orEmpty().toMutableList()
-            val seen = merged.mapTo(HashSet()) { it.id }
-            var nextStartIndex = previous?.nextStartIndex ?: startIndex
-            var remaining: Int
-            do {
-                val result = fetchPage(nextStartIndex)
-                if (!valid()) throw CancellationException("stale library page")
-                nextStartIndex += result.items.size
-                remaining = if (result.items.isEmpty()) 0
-                    else (result.totalRecordCount - nextStartIndex).coerceAtLeast(0)
-                val added = result.items.filter { seen.add(it.id) }
-                merged.addAll(added)
-                // The screen asks again on list growth, so skip pages that add no visible rows.
-            } while (remaining > 0 && added.none { it.toDomainItem() != null })
-            val items = merged.toDomainItems()
-            val total = items.size + remaining
-            PagedLibrary.put(key, merged, total, nextStartIndex = nextStartIndex)
-            dropIfOutdated()
-            if (!indexed) rawCache(key, merged.take(60))
-            return@withContext MediaPage(items = items, total = total)
-        }
-        val result = fetchPage(startIndex)
-        if (!valid()) throw CancellationException("stale library page")
-        val previous = if (replace) emptyList() else rawCachedPage(key)?.items.orEmpty()
-        val merged = if (replace) result.items else previous + result.items
-        val total = if (letter != null && !indexed) {
-            if (result.items.size < 60) startIndex + result.items.size else Int.MAX_VALUE
-        } else {
-            result.totalRecordCount
-        }
-        // A sync that landed during the read makes this page old already.
-        rawStorePage(key, merged, total, requiresRefresh = indexed && revision != index?.revision?.value)
-        dropIfOutdated()
-        if (!indexed) rawCache(key, merged.take(60))
-        MediaPage(items = merged.toDomainItems(), total = total)
-    }
-
-    internal suspend fun rawBrowseLiked(
-        sortBy: String,
-        sortOrder: String,
-        startIndex: Int,
-        limit: Int
-    ): ItemsResponse {
-        val uid = userId() ?: return ItemsResponse()
-        return Favorites.browseLiked(api(), uid, sortBy, sortOrder, startIndex, limit)
-    }
-
-    internal suspend fun rawLetterPage(
-        kind: String,
-        letter: String,
-        startIndex: Int,
-        limit: Int
-    ): ItemsResponse {
-        val uid = userId() ?: return ItemsResponse()
-        return if (kind == "Artists") {
-            LibraryFilter.queryAlbumArtists(
-                api(), uid, limit = limit, startIndex = startIndex, nameStartsWithOrGreater = letter
-            )
-        } else {
-            rawBrowse(LibraryFilter.ItemsQuery(
-                includeItemTypes = "MusicAlbum",
-                limit = limit,
-                startIndex = startIndex,
-                nameStartsWithOrGreater = letter
-            ))
-        }
-    }
-
-    internal suspend fun rawArtists(
-        sortBy: String,
-        sortOrder: String,
-        limit: Int,
-        startIndex: Int
-    ): ItemsResponse = withContext(Dispatchers.IO) {
-        val uid = userId() ?: return@withContext ItemsResponse()
-        LibraryFilter.queryAlbumArtists(api(), uid, sortBy, sortOrder, limit, startIndex)
-    }
-
-    suspend fun artists(
-        sortBy: String = "SortName",
-        sortOrder: String = "Ascending",
-        limit: Int = 100,
-        startIndex: Int = 0
-    ): MediaPage<Artist> = withContext(Dispatchers.IO) {
-        val raw = MusicSources.current?.takeIf { it.id != "jellyfin" }?.artists(sortBy, sortOrder, limit, startIndex)
-            ?: rawArtists(sortBy, sortOrder, limit, startIndex)
-        raw.toDomainPage().typed()
-    }
-
-    suspend fun item(itemId: String): MediaItem? = rawItem(itemId)?.toDomainItem()
-
-    suspend fun artistAlbums(artistId: String, limit: Int = 100): List<Album> =
-        rawArtistAlbums(artistId, limit).toAlbums()
-
-    suspend fun artistTopTracks(artistId: String, limit: Int = 10): List<Track> =
-        rawArtistTopTracks(artistId, limit).toTracks()
-
-    suspend fun similarArtists(artistId: String, limit: Int = 20): List<Artist> =
-        rawSimilarArtists(artistId, limit).toArtists()
-
-    suspend fun search(term: String, limit: Int = 60): MediaPage<MediaItem> =
-        rawSearch(term, limit).toDomainPage()
-
-    suspend fun genres(): List<com.hans.aura.model.Genre> = rawGenres().toGenres()
-
-    suspend fun atmosAlbums(
-        sortBy: String = "SortName",
-        desc: Boolean = false,
-        favoritesOnly: Boolean = false,
-        startIndex: Int = 0,
-        limit: Int = 60
-    ): MediaPage<Album> = rawAtmosAlbums(sortBy, desc, favoritesOnly, startIndex, limit).toDomainPage().typed()
-
-    suspend fun atmosTracks(
-        sortBy: String = "SortName",
-        desc: Boolean = false,
-        favoritesOnly: Boolean = false,
-        startIndex: Int = 0,
-        limit: Int = 60
-    ): MediaPage<Track> = rawAtmosTracks(sortBy, desc, favoritesOnly, startIndex, limit).toDomainPage().typed()
-
-    suspend fun browseLiked(
-        sortBy: String = "SortName",
-        sortOrder: String = "Ascending",
-        startIndex: Int = 0,
-        limit: Int = 60
-    ): MediaPage<Track> = rawBrowseLiked(sortBy, sortOrder, startIndex, limit).toDomainPage().typed()
 
     internal suspend fun rawPlaylistItems(playlistId: String): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = checkNotNull(userId()) { "Not signed in" }
@@ -702,6 +277,8 @@ class MediaRepository(
         LyricsStore.fetchPreferred(api(), itemId, isSpatial)
     }
 
+    // ---- Mixes -------------------------------------------------------------
+
     internal suspend fun rawInstantMix(itemId: String, limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext emptyList()
         api().instantMix(itemId, userId = uid, limit = limit).items
@@ -717,7 +294,7 @@ class MediaRepository(
         api().genreInstantMix(name, userId = uid, limit = limit).items
     }
 
-    private fun List<JellyfinItem>.mixTracks(): List<Track> =
+    internal fun List<JellyfinItem>.mixTracks(): List<Track> =
         filter { it.type.isEmpty() || it.type == "Audio" }
             .map { if (it.type.isEmpty()) it.copy(type = "Audio") else it }
             .toTracks()

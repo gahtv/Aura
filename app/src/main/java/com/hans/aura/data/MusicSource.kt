@@ -234,6 +234,20 @@ interface MusicSource {
     /** One query across tracks, albums, artists and playlists. */
     suspend fun search(term: String, limit: Int = 60): ItemsResponse
 
+    /**
+     * Library search for callers running without an activity (e.g. TV launcher
+     * suggestions). Backends with a local index or cached library list refresh
+     * stale metadata and bypass a stale index; others default to [browse].
+     */
+    suspend fun searchFresh(term: String, limit: Int = 15): ItemsResponse = browse(
+        LibraryFilter.ItemsQuery(
+            searchTerm = term,
+            recursive = true,
+            includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
+            limit = limit
+        )
+    )
+
     /** Genres actually carried by tracks. */
     suspend fun genres(): List<JellyfinItem>
 

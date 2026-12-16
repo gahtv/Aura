@@ -483,7 +483,7 @@ class LibraryIndexTest {
             }
             // The refetch starts with this: the last moment the old rows could be read.
             override fun deleteEntries(scopeId: Long, playlistId: String) {
-                real.updateScope(real.scope("http://server|anna|*")!!.copy(ready = true))
+                real.updateScope(real.scope("http://server|anna|*|v${LibraryIndex.PAYLOAD_VERSION}")!!.copy(ready = true))
                 shown = runBlocking { racing.playlistItems("p") }
                 real.deleteEntries(scopeId, playlistId)
             }
@@ -590,7 +590,7 @@ class LibraryIndexTest {
         release.complete(Unit)
         withTimeout(5_000) { old.join() }
         assertEquals(LibraryIndex.Status.Idle, index.status.value)
-        assertNull(withContext(Dispatchers.IO) { db.libraryIndexDao().scope("http://server|anna|*") })
+        assertNull(withContext(Dispatchers.IO) { db.libraryIndexDao().scope("http://server|anna|*|v${LibraryIndex.PAYLOAD_VERSION}") })
 
         server.onPage = {}
         sync()
@@ -898,6 +898,19 @@ class LibraryIndexTest {
         assertEquals(listOf("b", "c", "a"), ids("Playlists", desc = true))
         index.setFavorite("c", true)
         assertEquals(listOf("b", "c", "a"), ids("Playlists"))
+    }
+
+    @Test
+    fun `an index saved before the loudness gains is read again`() = runBlocking {
+        server.track("t")
+        server.put(server.rows.getValue("t").item.copy(normalizationGain = -6f))
+        val dao = db.libraryIndexDao()
+        // What an earlier version left: a ready scope under the key without a payload version.
+        withContext(Dispatchers.IO) { dao.insertScope(IndexScope(key = "http://server|anna|*", ready = true)) }
+        sync()
+        assertNull(withContext(Dispatchers.IO) { dao.scope("http://server|anna|*") })
+        val track = index.libraryPage("Tracks", "SortName", false, false, false, null, 0, 10)!!.items.single()
+        assertEquals(-6f, track.normalizationGain)
     }
 
     @Test

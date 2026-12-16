@@ -183,9 +183,12 @@ class LibraryIndex(
         LibraryCache.evictWhere { key -> STALE_AFTER_SYNC.any(key::startsWith) }
     }
 
+    // The payload version ends the key: rows saved without a field the app now reads
+    // belong to another scope, so an upgrade reads every item again at once.
     private fun scopeKey(session: Session): String = listOf(
         session.serverUrl.trimEnd('/'), session.userId,
-        LibraryFilter.musicParents().joinToString(",") { it ?: "*" }
+        LibraryFilter.musicParents().joinToString(",") { it ?: "*" },
+        "v$PAYLOAD_VERSION"
     ).joinToString("|")
 
     // ---- Reads ----------------------------------------------------------------
@@ -224,7 +227,7 @@ class LibraryIndex(
     }
 
     /** Search and genre browses; any other query shape is left to the server. */
-    suspend fun browse(query: LibraryFilter.ItemsQuery): ItemsResponse? {
+    suspend fun browse(query: LibraryFilter.ItemsQuery, maxAgeMs: Long? = null): ItemsResponse? {
         val plain = LibraryFilter.ItemsQuery(
             includeItemTypes = query.includeItemTypes, genres = query.genres, searchTerm = query.searchTerm,
             sortBy = query.sortBy, sortOrder = query.sortOrder, limit = query.limit,
@@ -234,11 +237,12 @@ class LibraryIndex(
         val kinds = query.includeItemTypes?.split(',').orEmpty()
         if (kinds.isEmpty() || kinds.any { it !in SERVED_TYPES }) return null
         val term = query.searchTerm
-        if (term != null) return if (query.genres == null && query.startIndex == 0) search(term, kinds, query.limit) else null
+        if (term != null) return if (query.genres == null && query.startIndex == 0) search(term, kinds, query.limit, maxAgeMs) else null
         val genres = query.genres?.split('|')?.map(::cleanValue)?.filter { it.isNotEmpty() }.orEmpty()
         if (genres.isEmpty() || kinds.size != 1) return null
         return page(
-            kinds.single(), query.sortBy, query.sortOrder.equals("Descending", true), query.startIndex, query.limit
+            kinds.single(), query.sortBy, query.sortOrder.equals("Descending", true), query.startIndex, query.limit,
+            maxAgeMs = maxAgeMs
         ) {
             and("pk IN (SELECT itemPk FROM index_genres WHERE cleanName IN (${genres.joinToString { "?" }}))",
                 *genres.toTypedArray())
@@ -246,10 +250,10 @@ class LibraryIndex(
     }
 
     /** Same tiers as the server's SqlSearchProvider: exact, prefix, word, anywhere. */
-    private suspend fun search(term: String, kinds: List<String>, limit: Int): ItemsResponse? {
+    private suspend fun search(term: String, kinds: List<String>, limit: Int, maxAgeMs: Long? = null): ItemsResponse? {
         val clean = cleanValue(term)
         if (clean.isEmpty()) return null
-        return read { scope ->
+        return read(maxAgeMs) { scope ->
             val filter = Filter(scope.id)
             filter.sql.append("scopeId = ? AND kind IN (${kinds.joinToString { "?" }}) AND (instr(cleanName, ?) > 0")
             filter.args.add(scope.id)
@@ -321,12 +325,13 @@ class LibraryIndex(
         startIndex: Int,
         limit: Int,
         favoritesFirst: Boolean = false,
+        maxAgeMs: Long? = null,
         where: Filter.() -> Unit
     ): ItemsResponse? {
         val random = sortBy == "Random"
         val column = SORT_COLUMNS[sortBy]
         if (column == null && !random) return null
-        return read { scope ->
+        return read(maxAgeMs) { scope ->
             val filter = Filter(scope.id).apply {
                 sql.append("FROM index_items WHERE scopeId = ? AND kind = ?")
                 args.addAll(listOf(scope.id, kind))
@@ -353,12 +358,14 @@ class LibraryIndex(
         }
     }
 
-    private suspend fun <T> read(block: (IndexScope) -> T?): T? {
+    private suspend fun <T> read(maxAgeMs: Long? = null, block: (IndexScope) -> T?): T? {
         if (!enabled()) return null
         val key = scopeKey(session() ?: return null)
         return withContext(Dispatchers.IO) {
             try {
-                dao.scope(key)?.takeIf { it.ready }?.let(block)
+                dao.scope(key)
+                    ?.takeIf { it.ready && (maxAgeMs == null || now() - it.refreshedAtMs in 0 until maxAgeMs) }
+                    ?.let(block)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
@@ -454,6 +461,9 @@ class LibraryIndex(
     }
 
     companion object {
+        /** Raised when the stored payload gains a field: 2 added the loudness gains. */
+        internal const val PAYLOAD_VERSION = 2
+
         private val SERVED_TYPES = setOf(IndexKind.TRACK, IndexKind.ALBUM, IndexKind.ARTIST, IndexKind.PLAYLIST)
 
         /** Lists in [LibraryCache] that repeat what the index holds. */

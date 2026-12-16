@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import com.hans.aura.BuildConfig
+import com.hans.aura.model.VolumeNormalization
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -154,6 +155,11 @@ object Prefs {
 
     private const val KEY_LYRICS_WEB = "lyrics_web_fallback"
     private const val KEY_LYRICS_OFFSET = "lyrics_offset_"
+    private const val KEY_LYRICS_GLOBAL_OFFSET = "lyrics_global_offset"
+
+    /** Largest timing correction for every track, and its step in Settings. */
+    const val LYRICS_GLOBAL_OFFSET_MAX_MS: Long = 2_000L
+    const val LYRICS_GLOBAL_OFFSET_STEP_MS: Long = 50L
 
     /** Largest nudge a track may carry in either direction. */
     const val LYRICS_OFFSET_MAX_MS: Long = 10_000L
@@ -178,6 +184,21 @@ object Prefs {
         return (p()?.getLong(KEY_LYRICS_OFFSET + trackId, 0L) ?: 0L)
             .coerceIn(-LYRICS_OFFSET_MAX_MS, LYRICS_OFFSET_MAX_MS)
     }
+
+    /**
+     * Settings > Lyrics timing: one correction for every track, for a sound system
+     * that delays the audio (an AV receiver, Bluetooth). Same sign as the per-track
+     * nudge, added to it: positive shows the lyrics EARLIER.
+     */
+    var lyricsGlobalOffsetMs: Long
+        get() = (p()?.getLong(KEY_LYRICS_GLOBAL_OFFSET, 0L) ?: 0L)
+            .coerceIn(-LYRICS_GLOBAL_OFFSET_MAX_MS, LYRICS_GLOBAL_OFFSET_MAX_MS)
+        set(value) {
+            val clamped = value.coerceIn(-LYRICS_GLOBAL_OFFSET_MAX_MS, LYRICS_GLOBAL_OFFSET_MAX_MS)
+            val edit = p()?.edit() ?: return
+            if (clamped == 0L) edit.remove(KEY_LYRICS_GLOBAL_OFFSET).apply()
+            else edit.putLong(KEY_LYRICS_GLOBAL_OFFSET, clamped).apply()
+        }
 
     fun setLyricsOffsetMs(trackId: String, offsetMs: Long) {
         if (trackId.isBlank()) return
@@ -238,6 +259,19 @@ object Prefs {
     fun clearRecentSearches() {
         p()?.edit()?.remove(KEY_SEARCH_RECENT)?.apply()
     }
+
+    // ---- Volume normalization ----------------------------------------------
+    private const val KEY_VOLUME_NORMALIZATION = "volume_normalization"
+
+    /** Off by default: PCM then reaches the output exactly as decoded. */
+    var volumeNormalization: VolumeNormalization
+        get() {
+            val name = p()?.getString(KEY_VOLUME_NORMALIZATION, null)
+            return VolumeNormalization.entries.find { it.name == name } ?: VolumeNormalization.OFF
+        }
+        set(value) {
+            p()?.edit()?.putString(KEY_VOLUME_NORMALIZATION, value.name)?.apply()
+        }
 
     // ---- Home layout -------------------------------------------------------
     // Raw keys only: HomeLayout owns what they mean and how they merge with the

@@ -21,6 +21,25 @@ Personal project, but PRs are welcome. Ground rules:
 - Keep the user-visible UX rules: unmistakable focus outlines, ~120dp bottom spacer so
   the now-playing bar never covers the last row, BACK restores exact focus + scroll.
 
+**Anti-slop engineering rules:**
+
+- **No speculative abstractions (YAGNI).** Build for shipped features and concrete backends.
+  Do not add factory patterns, plugin seams, or decoder/adapter infrastructure for hypothetical
+  future features; abstract only when a second concrete case exists.
+- **No new global stateful singletons.** Instantiate stateful stores in `AppContainer` (or a
+  replaceable `SessionScope`) and pass them via constructors. Do not add new mutable global
+  `object` stores that require manual `.clear()` lists on sign-out or profile switch.
+- **Cap file sizes (~350 lines) and refactor before adding.** Before adding a feature to an
+  oversized file (> ~350 lines), split its responsibilities into clean modules first, keep
+  tests green, and only then add the new feature.
+- **No silent catch blocks or unverified comments.** Every `catch` / `runCatching` must either
+  propagate an error state to the UI/caller, retry with backoff, or carry a 1-line comment
+  justifying why dropping the failure is safe. Never trust comments—verify referenced callers,
+  symbols, and invariants exist in code.
+- **No hand-rolled protocols or security boundaries.** Never write raw TCP/HTTP parsers,
+  custom auth schemes, or custom serialization from scratch when a small, standard library
+  exists.
+
 ### Regenerate the Baseline Profile
 
 Connect a disposable Android TV device or emulator (API 33+ or rooted API 28–32), install Aura with

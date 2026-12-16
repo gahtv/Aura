@@ -259,6 +259,26 @@ class MirrorServerTest {
     }
 
     @Test
+    fun oversizedChunkedBodyIsRejectedWith413BeforePairing() {
+        val chunk = "y".repeat(3_000)
+        val chunkHex = chunk.length.toString(16)
+        Socket("127.0.0.1", 8099).use { socket ->
+            socket.soTimeout = 5_000
+            val request = "POST /pair/request?name=ChunkFlood HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:8099\r\n" +
+                "Transfer-Encoding: chunked\r\n" +
+                "Connection: close\r\n\r\n" +
+                "$chunkHex\r\n$chunk\r\n$chunkHex\r\n$chunk\r\n0\r\n\r\n"
+            socket.getOutputStream().write(request.toByteArray())
+            socket.getOutputStream().flush()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(response, statusLine(response).startsWith("HTTP/1.1 413"))
+            assertNoStore(response)
+        }
+        assertNull("Oversized chunked body must not trigger pairing prompt", MirrorServer.pairing.value)
+    }
+
+    @Test
     fun pipelinedHealthFlushesImmediatelyWhilePairingWaitsOnSameSocket() {
         Socket("127.0.0.1", 8099).use { socket ->
             socket.soTimeout = 5_000

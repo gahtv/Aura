@@ -85,11 +85,42 @@ import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
 
-private enum class ArtistTab(val label: String) {
+internal enum class ArtistTab(val label: String) {
     DISCOGRAPHY("Discography"),
     POPULAR("Popular"),
     SIMILAR("Similar Artists")
 }
+
+internal fun artistAvailableTabs(
+    visibleAlbums: List<*>,
+    visibleTracks: List<*>,
+    similarArtists: List<*>,
+    albumsError: String?,
+    topTracksError: String?,
+    similarError: String?
+): List<ArtistTab> = buildList {
+    if (
+        visibleAlbums.isNotEmpty() || albumsError != null ||
+        (visibleTracks.isEmpty() && topTracksError == null &&
+            similarArtists.isEmpty() && similarError == null)
+    ) {
+        add(ArtistTab.DISCOGRAPHY)
+    }
+    if (visibleTracks.isNotEmpty() || topTracksError != null) add(ArtistTab.POPULAR)
+    if (similarArtists.isNotEmpty() || similarError != null) add(ArtistTab.SIMILAR)
+}
+
+internal fun activeArtistTabError(
+    tab: ArtistTab,
+    albumsError: String?,
+    topTracksError: String?,
+    similarError: String?,
+    fallbackError: String?
+): String? = when (tab) {
+    ArtistTab.DISCOGRAPHY -> albumsError
+    ArtistTab.POPULAR -> topTracksError
+    ArtistTab.SIMILAR -> similarError
+} ?: fallbackError
 
 private val artistGridCardSize = 176.dp
 
@@ -182,11 +213,10 @@ private fun ArtistContent(
         visibleAlbums, visibleTracks, similarArtists,
         albumsError, topTracksError, similarError
     ) {
-        buildList {
-            add(ArtistTab.DISCOGRAPHY)
-            if (visibleTracks.isNotEmpty() || topTracksError != null) add(ArtistTab.POPULAR)
-            if (similarArtists.isNotEmpty() || similarError != null) add(ArtistTab.SIMILAR)
-        }
+        artistAvailableTabs(
+            visibleAlbums, visibleTracks, similarArtists,
+            albumsError, topTracksError, similarError
+        )
     }
     var selectedTab by rememberSaveable(artist.id) { mutableStateOf(ArtistTab.DISCOGRAPHY) }
     val activeTab = if (selectedTab in availableTabs) selectedTab else availableTabs.first()
@@ -294,10 +324,13 @@ private fun ArtistContent(
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
 
+                val activeError = activeArtistTabError(
+                    activeTab, albumsError, topTracksError, similarError, state.error
+                )
                 if (state.error != null && !state.hasContent) {
                     ErrorPane(
                         message = "Couldn't load from server",
-                        detail = state.error,
+                        detail = activeError,
                         onRetry = { viewModel.retry() }
                     )
                 } else {

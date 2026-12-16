@@ -113,6 +113,45 @@ class ArtistViewModelTest {
         assertEquals("tracks offline", done.topTracksError)
     }
 
+    @Test
+    fun `empty albums are omitted from tabs and popular becomes default`() {
+        val tabs = artistAvailableTabs(
+            visibleAlbums = emptyList<Any>(),
+            visibleTracks = listOf("track"),
+            similarArtists = emptyList<Any>(),
+            albumsError = null,
+            topTracksError = null,
+            similarError = null
+        )
+
+        assertFalse(ArtistTab.DISCOGRAPHY in tabs)
+        assertEquals(ArtistTab.POPULAR, tabs.first())
+    }
+
+    @Test
+    fun `active tab error prefers the selected section`() {
+        assertEquals(
+            "albums offline",
+            activeArtistTabError(
+                tab = ArtistTab.DISCOGRAPHY,
+                albumsError = "albums offline",
+                topTracksError = "tracks offline",
+                similarError = null,
+                fallbackError = "albums offline"
+            )
+        )
+        assertEquals(
+            "tracks offline",
+            activeArtistTabError(
+                tab = ArtistTab.POPULAR,
+                albumsError = "albums offline",
+                topTracksError = "tracks offline",
+                similarError = null,
+                fallbackError = "albums offline"
+            )
+        )
+    }
+
     private fun installSource(
         similar: List<JellyfinItem>,
         albums: () -> List<JellyfinItem>,

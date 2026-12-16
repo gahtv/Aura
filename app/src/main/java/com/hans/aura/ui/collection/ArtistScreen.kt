@@ -174,14 +174,18 @@ private fun ArtistContent(
     val visibleAlbums = state.visibleAlbums
     val visibleTracks = state.visibleTopTracks
     val similarArtists = state.similar.orEmpty()
+    val albumsError = state.albumsError
+    val topTracksError = state.topTracksError
+    val similarError = state.similarError
 
-    val availableTabs = remember(visibleAlbums, visibleTracks, similarArtists) {
+    val availableTabs = remember(
+        visibleAlbums, visibleTracks, similarArtists,
+        albumsError, topTracksError, similarError
+    ) {
         buildList {
-            if (visibleAlbums.isNotEmpty() || (visibleTracks.isEmpty() && similarArtists.isEmpty())) {
-                add(ArtistTab.DISCOGRAPHY)
-            }
-            if (visibleTracks.isNotEmpty()) add(ArtistTab.POPULAR)
-            if (similarArtists.isNotEmpty()) add(ArtistTab.SIMILAR)
+            add(ArtistTab.DISCOGRAPHY)
+            if (visibleTracks.isNotEmpty() || topTracksError != null) add(ArtistTab.POPULAR)
+            if (similarArtists.isNotEmpty() || similarError != null) add(ArtistTab.SIMILAR)
         }
     }
     var selectedTab by rememberSaveable(artist.id) { mutableStateOf(ArtistTab.DISCOGRAPHY) }
@@ -298,7 +302,9 @@ private fun ArtistContent(
                     )
                 } else {
                     when (activeTab) {
-                        ArtistTab.DISCOGRAPHY -> ArtistGrid(contentFocus, leftFocus) {
+                        ArtistTab.DISCOGRAPHY -> if (visibleAlbums.isEmpty() && albumsError != null) {
+                            ArtistSectionError(albumsError) { viewModel.retry() }
+                        } else ArtistGrid(contentFocus, leftFocus) {
                             items(
                                 items = visibleAlbums,
                                 key = { "album_${it.id}" },
@@ -318,7 +324,9 @@ private fun ArtistContent(
                             }
                         }
 
-                        ArtistTab.POPULAR -> LazyColumn(
+                        ArtistTab.POPULAR -> if (visibleTracks.isEmpty() && topTracksError != null) {
+                            ArtistSectionError(topTracksError) { viewModel.retry() }
+                        } else LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(contentFocus)
@@ -354,7 +362,9 @@ private fun ArtistContent(
                             }
                         }
 
-                        ArtistTab.SIMILAR -> ArtistGrid(contentFocus, leftFocus) {
+                        ArtistTab.SIMILAR -> if (similarArtists.isEmpty() && similarError != null) {
+                            ArtistSectionError(similarError) { viewModel.retry() }
+                        } else ArtistGrid(contentFocus, leftFocus) {
                             items(
                                 items = similarArtists,
                                 key = { "similar_${it.id}" },
@@ -390,6 +400,15 @@ private fun ArtistContent(
             )
         }
     }
+}
+
+@Composable
+private fun ArtistSectionError(error: String, onRetry: () -> Unit) {
+    ErrorPane(
+        message = "Couldn't load from server",
+        detail = error,
+        onRetry = onRetry
+    )
 }
 
 @Composable

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
+import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
@@ -19,7 +20,9 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,12 +39,14 @@ class ArtistViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = ApplicationProvider.getApplicationContext()
         app.container.session.libraryCache.clear()
+        AtmosFilter.setEnabled(false)
     }
 
     @After
     fun tearDown() {
         store.clear()
         MusicSources.reset()
+        AtmosFilter.setEnabled(false)
         app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }
@@ -61,6 +66,34 @@ class ArtistViewModelTest {
         assertNull(done.error)
         assertEquals(listOf("Popular"), done.visibleTopTracks.map { it.name })
         assertEquals(listOf("similar"), done.similar?.map { it.id })
+        assertNull(done.topTracksError)
+        assertNull(done.similarError)
+        assertEquals("albums offline", done.albumsError)
+        assertTrue(done.hasContent)
+    }
+
+    @Test
+    fun `failed albums with atmos-hidden tracks surface error`() = runBlocking {
+        AtmosFilter.setEnabled(true)
+        try {
+            installSource(
+                similar = emptyList(),
+                albums = { throw IOException("albums offline") },
+                topTracks = { listOf(JellyfinItem(id = "track", name = "Popular", type = "Audio")) }
+            )
+            val model = model()
+            val done = withTimeout(5_000) {
+                model.state.first { it.error != null && it.topTracks != null && !it.contentLoading }
+            }
+
+            assertEquals("albums offline", done.error)
+            assertEquals("albums offline", done.albumsError)
+            assertEquals(listOf("Popular"), done.topTracks?.map { it.name })
+            assertTrue(done.visibleTopTracks.isEmpty())
+            assertFalse(done.hasContent)
+        } finally {
+            AtmosFilter.setEnabled(false)
+        }
     }
 
     @Test
@@ -76,6 +109,8 @@ class ArtistViewModelTest {
         }
 
         assertEquals("albums offline", done.error)
+        assertEquals("albums offline", done.albumsError)
+        assertEquals("tracks offline", done.topTracksError)
     }
 
     private fun installSource(

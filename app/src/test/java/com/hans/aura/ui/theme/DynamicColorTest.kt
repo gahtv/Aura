@@ -80,18 +80,14 @@ class DynamicColorTest {
 
     @Test
     fun cacheStoresSeedsAndClearsAtSessionEnd() {
-        ArtworkSeedCache.clear()
-        try {
-            assertEquals(null, ArtworkSeedCache.get("cover"))
-            ArtworkSeedCache.put("cover", AuraSeedArgb)
-            assertEquals(AuraSeedArgb, ArtworkSeedCache.get("cover"))
-            assertEquals(1, ArtworkSeedCache.size)
-            ArtworkSeedCache.clear()
-            assertEquals(null, ArtworkSeedCache.get("cover"))
-            assertEquals(0, ArtworkSeedCache.size)
-        } finally {
-            ArtworkSeedCache.clear()
-        }
+        val cache = ArtworkSeedCache()
+        assertEquals(null, cache.get("cover"))
+        cache.put("cover", AuraSeedArgb)
+        assertEquals(AuraSeedArgb, cache.get("cover"))
+        assertEquals(1, cache.size)
+        cache.clear()
+        assertEquals(null, cache.get("cover"))
+        assertEquals(0, cache.size)
     }
 
     private fun contrast(a: Color, b: Color): Float =

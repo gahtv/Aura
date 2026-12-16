@@ -14,16 +14,18 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class AtmosCatalogTest {
+    private lateinit var catalog: AtmosCatalog
+
     @Before
     fun setUp() {
         Prefs.init(ApplicationProvider.getApplicationContext())
         Prefs.hiddenLibraries = emptySet()
-        AtmosCatalog.clear()
+        catalog = AtmosCatalog()
     }
 
     @After
     fun tearDown() {
-        AtmosCatalog.clear()
+        catalog.clear()
     }
 
     @Test
@@ -58,20 +60,20 @@ class AtmosCatalogTest {
                 return response.await()
             }
         }
-        val first = async(start = CoroutineStart.UNDISPATCHED) { AtmosCatalog.catalog(api, "user") }
-        val second = async(start = CoroutineStart.UNDISPATCHED) { AtmosCatalog.catalog(api, "user") }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { catalog.catalog(api, "user") }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { catalog.catalog(api, "user") }
         started.await()
         assertEquals(1, queries)
         response.complete(ItemsResponse())
         assertEquals(AtmosCatalog.Catalog(), first.await())
         assertEquals(first.await(), second.await())
-        assertEquals(first.await(), AtmosCatalog.catalog(api, "user"))
+        assertEquals(first.await(), catalog.catalog(api, "user"))
         assertEquals(1, queries)
     }
 
     @Test
     fun `cached lookup does not wait for another user scan`() = runTest {
-        val cached = AtmosCatalog.catalog(FakeJellyfinApi(), "cached")
+        val cached = catalog.catalog(FakeJellyfinApi(), "cached")
         val response = CompletableDeferred<ItemsResponse>()
         val api = object : JellyfinApi by FakeJellyfinApi() {
             override suspend fun getItems(
@@ -98,18 +100,18 @@ class AtmosCatalogTest {
                 return response.await()
             }
         }
-        val pending = async(start = CoroutineStart.UNDISPATCHED) { AtmosCatalog.catalog(api, "other") }
-        assertEquals(cached, AtmosCatalog.catalog(api, "cached"))
+        val pending = async(start = CoroutineStart.UNDISPATCHED) { catalog.catalog(api, "other") }
+        assertEquals(cached, catalog.catalog(api, "cached"))
         pending.cancel()
     }
 
     @Test
     fun `failed scan is not cached and can be retried`() = runTest {
         val failing = FakeJellyfinApi(failingParents = setOf(null))
-        val result = runCatching { AtmosCatalog.catalog(failing, "user") }
+        val result = runCatching { catalog.catalog(failing, "user") }
         org.junit.Assert.assertTrue(result.isFailure)
-        assertEquals(0, AtmosCatalog.size)
-        assertEquals(AtmosCatalog.Catalog(), AtmosCatalog.catalog(FakeJellyfinApi(), "user"))
-        assertEquals(1, AtmosCatalog.size)
+        assertEquals(0, catalog.size)
+        assertEquals(AtmosCatalog.Catalog(), catalog.catalog(FakeJellyfinApi(), "user"))
+        assertEquals(1, catalog.size)
     }
 }

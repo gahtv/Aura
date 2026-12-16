@@ -34,14 +34,14 @@ class ContextMenusPlaylistMoveTest {
         server.start()
         app = ApplicationProvider.getApplicationContext()
         app.jellyfin.auth.save(Session(server.url("/").toString(), "u", "Test", "token", "device"))
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
     }
 
     @After
     fun tearDown() {
         app.container.mutations.reset()
         app.jellyfin.auth.clear()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         server.shutdown()
     }
 

@@ -37,6 +37,10 @@ import retrofit2.Retrofit
 class CachePersistenceTest {
     private lateinit var db: CacheDatabase
     private lateinit var disk: CacheDisk
+    private lateinit var libraryCache: LibraryCache
+    private lateinit var pagedLibrary: PagedLibrary
+    private lateinit var atmosCatalog: AtmosCatalog
+    private lateinit var favorites: Favorites
     private val items = listOf(Fixtures.item("a"), Fixtures.item("b"))
 
     @Before
@@ -50,18 +54,18 @@ class CachePersistenceTest {
     }
 
     private fun coldStart() {
-        Favorites.clear()
-        PagedLibrary.clear()
-        LibraryCache.install(disk)
-        AtmosCatalog.install(disk)
+        libraryCache = LibraryCache().apply { install(disk) }
+        pagedLibrary = PagedLibrary()
+        atmosCatalog = AtmosCatalog().apply { install(disk) }
+        favorites = Favorites(libraryCache, pagedLibrary)
         AtmosFilter.adopt(AtmosCatalog.Catalog())
     }
 
     @After
     fun tearDown() = runBlocking {
         disk.read { }
-        LibraryCache.install(null)
-        AtmosCatalog.install(null)
+        libraryCache.install(null)
+        atmosCatalog.install(null)
         Prefs.hiddenLibraries = emptySet()
         disk.close()
         db.close()
@@ -69,13 +73,13 @@ class CachePersistenceTest {
 
     @Test
     fun `lists including empty success survive cold start`() = runBlocking {
-        LibraryCache.put("home_new:u", items)
-        LibraryCache.put("genres:u", emptyList())
+        libraryCache.put("home_new:u", items)
+        libraryCache.put("genres:u", emptyList())
         coldStart()
-        assertEquals(items, LibraryCache.get("home_new:u"))
-        assertEquals(emptyList<JellyfinItem>(), LibraryCache.get("genres:u"))
-        assertEquals(items, LibraryCache.peek("home_new:u"))
-        assertNull(LibraryCache.get("home_new:other-user"))
+        assertEquals(items, libraryCache.get("home_new:u"))
+        assertEquals(emptyList<JellyfinItem>(), libraryCache.get("genres:u"))
+        assertEquals(items, libraryCache.peek("home_new:u"))
+        assertNull(libraryCache.get("home_new:other-user"))
     }
 
     @Test
@@ -97,14 +101,14 @@ class CachePersistenceTest {
             override fun putList(row: CachedLibraryList) = throw SQLiteException("write failed")
         })
         coldStart()
-        assertNull(LibraryCache.get("bad"))
+        assertNull(libraryCache.get("bad"))
         assertEquals(emptyList<String>(), disk.read { listKeys() })
-        LibraryCache.put("write-fails", items)
+        libraryCache.put("write-fails", items)
         assertEquals(emptyList<String>(), disk.read { listKeys() })
-        assertEquals(items, LibraryCache.peek("write-fails"))
+        assertEquals(items, libraryCache.peek("write-fails"))
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"Items":[],"TotalRecordCount":0}"""))
-            assertEquals(AtmosCatalog.Catalog(), AtmosCatalog.catalog(api(server), "u"))
+            assertEquals(AtmosCatalog.Catalog(), atmosCatalog.catalog(api(server), "u"))
             assertEquals(1, server.requestCount)
             assertTrue(deletedAtmos)
         }
@@ -120,7 +124,7 @@ class CachePersistenceTest {
             override fun deleteList(key: String) = throw SQLiteException("delete failed")
         })
         coldStart()
-        assertNull(LibraryCache.get("bad"))
+        assertNull(libraryCache.get("bad"))
         disk.close()
         disk.write { error("closed executor must not run this") }
         disk = CacheDisk(delegate)
@@ -132,8 +136,8 @@ class CachePersistenceTest {
             putList(CachedLibraryList("expired", 0, jellyfinJson.encodeToString(items)))
             putList(CachedLibraryList("corrupt", System.currentTimeMillis(), "not json"))
         }
-        assertNull(LibraryCache.get("expired"))
-        assertNull(LibraryCache.get("corrupt"))
+        assertNull(libraryCache.get("expired"))
+        assertNull(libraryCache.get("corrupt"))
         disk.read {
             assertNull(list("expired"))
             assertNull(list("corrupt"))
@@ -144,19 +148,19 @@ class CachePersistenceTest {
     fun `eviction predicates see suffixed disk keys and clear removes all rows`() = runBlocking {
         Prefs.hiddenLibraries = setOf("lib-atmos")
         val suffix = LibraryFilter.cacheSuffix()
-        LibraryCache.put("Tracks:u", items)
-        LibraryCache.put("Albums:u", items)
+        libraryCache.put("Tracks:u", items)
+        libraryCache.put("Albums:u", items)
         coldStart()
-        LibraryCache.evictWhere { it == "Tracks:u$suffix" }
-        assertNull(LibraryCache.get("Tracks:u"))
-        assertEquals(items, LibraryCache.get("Albums:u"))
-        LibraryCache.evict("Albums:u")
+        libraryCache.evictWhere { it == "Tracks:u$suffix" }
+        assertNull(libraryCache.get("Tracks:u"))
+        assertEquals(items, libraryCache.get("Albums:u"))
+        libraryCache.evict("Albums:u")
         coldStart()
-        assertNull(LibraryCache.get("Albums:u"))
-        LibraryCache.put("remaining:u", items)
-        LibraryCache.clear()
+        assertNull(libraryCache.get("Albums:u"))
+        libraryCache.put("remaining:u", items)
+        libraryCache.clear()
         coldStart()
-        assertNull(LibraryCache.get("remaining:u"))
+        assertNull(libraryCache.get("remaining:u"))
         assertEquals(true, disk.read { listKeys().isEmpty() })
     }
 
@@ -172,26 +176,26 @@ class CachePersistenceTest {
         try {
             val album = Fixtures.item("a")
             val domainAlbum = album.toDomainItem()!!
-            LibraryCache.put("home_new:u", listOf(album))
-            LibraryCache.put("arbitrary-selection-key", listOf(album))
-            LibraryCache.put("home_recent:u", items)
-            LibraryCache.put("lib_tracks:u:SortName:false", items)
-            PagedLibrary.put("lib_albums:u:SortName:false", listOf(album), 1)
-            PagedLibrary.put("lib_tracks:u:SortName:false", items, 2)
+            libraryCache.put("home_new:u", listOf(album))
+            libraryCache.put("arbitrary-selection-key", listOf(album))
+            libraryCache.put("home_recent:u", items)
+            libraryCache.put("lib_tracks:u:SortName:false", items)
+            pagedLibrary.put("lib_albums:u:SortName:false", listOf(album), 1)
+            pagedLibrary.put("lib_tracks:u:SortName:false", items, 2)
             server.enqueue(MockResponse().setBody("""{"IsFavorite":true}"""))
-            assertEquals(true, Favorites.toggle(api(server), "u", domainAlbum))
-            assertTrue(Favorites.isFavorite(domainAlbum))
-            assertEquals(listOf(album), LibraryCache.peek("home_new:u"))
-            assertEquals(listOf(album), LibraryCache.peek("arbitrary-selection-key"))
-            assertEquals(listOf(album), PagedLibrary.get("lib_albums:u:SortName:false")?.items)
-            assertNull(LibraryCache.peek("home_recent:u"))
-            assertNull(LibraryCache.peek("lib_tracks:u:SortName:false"))
-            assertNull(PagedLibrary.get("lib_tracks:u:SortName:false"))
+            assertEquals(true, favorites.toggle(api(server), "u", domainAlbum))
+            assertTrue(favorites.isFavorite(domainAlbum))
+            assertEquals(listOf(album), libraryCache.peek("home_new:u"))
+            assertEquals(listOf(album), libraryCache.peek("arbitrary-selection-key"))
+            assertEquals(listOf(album), pagedLibrary.get("lib_albums:u:SortName:false")?.items)
+            assertNull(libraryCache.peek("home_recent:u"))
+            assertNull(libraryCache.peek("lib_tracks:u:SortName:false"))
+            assertNull(pagedLibrary.get("lib_tracks:u:SortName:false"))
             assertEquals(true, disk.read { listKeys().isEmpty() })
             coldStart()
-            assertNull(LibraryCache.get("home_new:u"))
-            assertNull(LibraryCache.get("arbitrary-selection-key"))
-            assertFalse(Favorites.isFavorite(domainAlbum))
+            assertNull(libraryCache.get("home_new:u"))
+            assertNull(libraryCache.get("arbitrary-selection-key"))
+            assertFalse(favorites.isFavorite(domainAlbum))
         } finally {
             server.shutdown()
         }
@@ -202,11 +206,11 @@ class CachePersistenceTest {
         val server = MockWebServer()
         server.start()
         try {
-            LibraryCache.put("home_new:u", items)
+            libraryCache.put("home_new:u", items)
             server.enqueue(MockResponse().setResponseCode(403))
-            assertNull(Favorites.toggle(api(server), "u", items.first().toDomainItem()!!))
+            assertNull(favorites.toggle(api(server), "u", items.first().toDomainItem()!!))
             coldStart()
-            assertEquals(items, LibraryCache.get("home_new:u"))
+            assertEquals(items, libraryCache.get("home_new:u"))
         } finally {
             server.shutdown()
         }
@@ -221,17 +225,17 @@ class CachePersistenceTest {
             "lib_albums:u:SortName:false", "lib_tracks:u:DateCreated:true", "col:playlist")
         for (hidden in listOf(emptySet(), setOf("hidden"))) {
             Prefs.hiddenLibraries = hidden
-            (history + retained).forEach { LibraryCache.put(it, items) }
+            (history + retained).forEach { libraryCache.put(it, items) }
         }
-        PagedLibrary.put("lib_tracks:u:PlayCount:true", items, 2)
-        LibraryCache.evictPlaybackHistoryFromDisk()
-        (history + retained).forEach { assertEquals(items, LibraryCache.peek(it)) }
-        assertEquals(items, PagedLibrary.get("lib_tracks:u:PlayCount:true")?.items)
+        pagedLibrary.put("lib_tracks:u:PlayCount:true", items, 2)
+        libraryCache.evictPlaybackHistoryFromDisk()
+        (history + retained).forEach { assertEquals(items, libraryCache.peek(it)) }
+        assertEquals(items, pagedLibrary.get("lib_tracks:u:PlayCount:true")?.items)
         coldStart()
         for (hidden in listOf(emptySet(), setOf("hidden"))) {
             Prefs.hiddenLibraries = hidden
-            history.forEach { assertNull(it, LibraryCache.get(it)) }
-            retained.forEach { assertEquals(it, items, LibraryCache.get(it)) }
+            history.forEach { assertNull(it, libraryCache.get(it)) }
+            retained.forEach { assertEquals(it, items, libraryCache.get(it)) }
         }
     }
 
@@ -241,25 +245,25 @@ class CachePersistenceTest {
         val other = Fixtures.item("other", playCount = 3)
         for (hidden in listOf(emptySet(), setOf("hidden"))) {
             Prefs.hiddenLibraries = hidden
-            LibraryCache.put("col:album", listOf(played, other))
-            LibraryCache.put("lib_tracks:u:SortName:false", listOf(played))
-            LibraryCache.put("col:other", listOf(other))
-            LibraryCache.put("empty", emptyList())
+            libraryCache.put("col:album", listOf(played, other))
+            libraryCache.put("lib_tracks:u:SortName:false", listOf(played))
+            libraryCache.put("col:other", listOf(other))
+            libraryCache.put("empty", emptyList())
         }
-        PagedLibrary.put("tracks", listOf(played), 1)
+        pagedLibrary.put("tracks", listOf(played), 1)
         retrofit2.Response.error<Unit>(503, okhttp3.ResponseBody.create(null, "failed"))
-            .invalidateHistoryOnSuccess(played.id)
+            .invalidateHistoryOnSuccess(played.id, libraryCache)
         assertEquals(8, disk.read { listKeys().size })
-        retrofit2.Response.success(Unit).invalidateHistoryOnSuccess(played.id)
-        assertEquals(listOf(played, other), LibraryCache.peek("col:album"))
-        assertEquals(listOf(played), PagedLibrary.get("tracks")?.items)
+        retrofit2.Response.success(Unit).invalidateHistoryOnSuccess(played.id, libraryCache)
+        assertEquals(listOf(played, other), libraryCache.peek("col:album"))
+        assertEquals(listOf(played), pagedLibrary.get("tracks")?.items)
         coldStart()
         for (hidden in listOf(emptySet(), setOf("hidden"))) {
             Prefs.hiddenLibraries = hidden
-            assertNull(LibraryCache.get("col:album"))
-            assertNull(LibraryCache.get("lib_tracks:u:SortName:false"))
-            assertEquals(listOf(other), LibraryCache.get("col:other"))
-            assertEquals(emptyList<JellyfinItem>(), LibraryCache.get("empty"))
+            assertNull(libraryCache.get("col:album"))
+            assertNull(libraryCache.get("lib_tracks:u:SortName:false"))
+            assertEquals(listOf(other), libraryCache.get("col:other"))
+            assertEquals(emptyList<JellyfinItem>(), libraryCache.get("empty"))
         }
     }
 
@@ -283,7 +287,7 @@ class CachePersistenceTest {
                 }
             } as Player
             val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
-            val reporter = PlaybackReporter(client, player, scope = scope)
+            val reporter = PlaybackReporter(client, player, scope = scope, libraryCache = libraryCache)
             suspend fun awaitReport(path: String) {
                 assertEquals(path, server.takeRequest(5, TimeUnit.SECONDS)?.path)
                 scope.coroutineContext.job.children.toList().forEach { it.join() }
@@ -293,26 +297,26 @@ class CachePersistenceTest {
                 reporter.start()
                 shadowOf(Looper.getMainLooper()).idle()
                 awaitReport("/Sessions/Playing")
-                LibraryCache.put("home_recent:u", items)
+                libraryCache.put("home_recent:u", items)
                 val unrelated = listOf(Fixtures.item("unrelated"))
-                LibraryCache.put("home_new:u", unrelated)
-                PagedLibrary.put("lib_tracks:u:PlayCount:true", items, 2)
+                libraryCache.put("home_new:u", unrelated)
+                pagedLibrary.put("lib_tracks:u:PlayCount:true", items, 2)
                 val before = disk.read { listKeys().associateWith { list(it) } }
                 server.enqueue(MockResponse().setResponseCode(204))
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(11))
                 awaitReport("/Sessions/Playing/Progress")
-                assertEquals(items, LibraryCache.peek("home_recent:u"))
-                assertEquals(unrelated, LibraryCache.peek("home_new:u"))
+                assertEquals(items, libraryCache.peek("home_recent:u"))
+                assertEquals(unrelated, libraryCache.peek("home_new:u"))
                 assertEquals(before, disk.read { listKeys().associateWith { list(it) } })
                 state = Player.STATE_IDLE
                 server.enqueue(MockResponse().setResponseCode(204))
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
                 awaitReport("/Sessions/Playing/Stopped")
-                assertEquals(items, LibraryCache.peek("home_recent:u"))
-                assertEquals(items, PagedLibrary.get("lib_tracks:u:PlayCount:true")?.items)
+                assertEquals(items, libraryCache.peek("home_recent:u"))
+                assertEquals(items, pagedLibrary.get("lib_tracks:u:PlayCount:true")?.items)
                 coldStart()
-                assertNull(LibraryCache.get("home_recent:u"))
-                assertEquals(unrelated, LibraryCache.get("home_new:u"))
+                assertNull(libraryCache.get("home_recent:u"))
+                assertEquals(unrelated, libraryCache.get("home_new:u"))
             } finally {
                 reporter.stop()
                 client.auth.clearSession()
@@ -327,17 +331,17 @@ class CachePersistenceTest {
         try {
             server.enqueue(MockResponse().setBody("""{"Items":[{"Id":"t","AlbumId":"a","MediaSources":[{"MediaStreams":[{"Codec":"eac3","Profile":"JOC"}]}]}],"TotalRecordCount":1}"""))
             val api = api(server)
-            val scanned = AtmosCatalog.catalog(api, "u")
+            val scanned = atmosCatalog.catalog(api, "u")
             assertEquals(setOf("a"), scanned.albumIds)
             assertEquals(setOf("t"), scanned.trackIds)
             assertEquals("/Items", server.takeRequest().requestUrl!!.encodedPath)
             assertEquals(1, server.requestCount)
             coldStart()
-            assertEquals(scanned, AtmosCatalog.catalog(api, "u"))
+            assertEquals(scanned, atmosCatalog.catalog(api, "u"))
             assertEquals(scanned.albumIds, AtmosFilter.albumIds())
             assertEquals(scanned.trackIds, AtmosFilter.trackIds())
             assertEquals(1, server.requestCount)
-            AtmosCatalog.clear()
+            atmosCatalog.clear()
             coldStart()
             assertNull(disk.read { atmos("u") })
         } finally {
@@ -357,12 +361,12 @@ class CachePersistenceTest {
             }
             for (user in listOf("expired", "corrupt", "new-user")) {
                 server.enqueue(MockResponse().setBody("""{"Items":[],"TotalRecordCount":0}"""))
-                assertEquals(AtmosCatalog.Catalog(), AtmosCatalog.catalog(api(server), user))
+                assertEquals(AtmosCatalog.Catalog(), atmosCatalog.catalog(api(server), user))
                 assertEquals("/Items", server.takeRequest().requestUrl!!.encodedPath)
             }
             assertEquals(3, server.requestCount)
             coldStart()
-            assertEquals(AtmosCatalog.Catalog(), AtmosCatalog.catalog(api(server), "expired"))
+            assertEquals(AtmosCatalog.Catalog(), atmosCatalog.catalog(api(server), "expired"))
             assertEquals(3, server.requestCount)
         } finally {
             server.shutdown()

@@ -252,8 +252,5 @@ object LibraryFilter {
             lastLibraryListUserId = null
             lastLibraryListRefreshedAtMs = 0L
         }
-        LibraryCache.clear()
-        PagedLibrary.clear()
-        AtmosCatalog.clear()
     }
 }

@@ -9,9 +9,11 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class LrclibTest {
+    private val lrclib = Lrclib()
+
     @Test
     fun `instrumental response is distinct from missing lyrics`() {
-        val result = Lrclib.parseResponse(
+        val result = lrclib.parseResponse(
             """{"id":42,"instrumental":true,"plainLyrics":null,"syncedLyrics":null}"""
         )
         assertEquals(LyricsResult.Instrumental, result)
@@ -19,16 +21,16 @@ class LrclibTest {
 
     @Test
     fun `synced and plain responses retain their lines`() {
-        val synced = Lrclib.parseResponse("""{"syncedLyrics":"[00:01]Hello"}""")
+        val synced = lrclib.parseResponse("""{"syncedLyrics":"[00:01]Hello"}""")
         assertEquals(listOf(LyricLine(1000, "Hello", isSynced = true)), synced.lines)
-        val plain = Lrclib.parseResponse("""{"plainLyrics":"Hello"}""")
+        val plain = lrclib.parseResponse("""{"plainLyrics":"Hello"}""")
         assertEquals("Hello", plain.lines.single().text)
         assertTrue(plain.lines.none { it.isSynced })
     }
 
     @Test
     fun `empty response is not instrumental`() {
-        assertEquals(LyricsResult.NotFound, Lrclib.parseResponse(
+        assertEquals(LyricsResult.NotFound, lrclib.parseResponse(
             """{"instrumental":false,"plainLyrics":null,"syncedLyrics":null}"""
         ))
     }
@@ -36,31 +38,31 @@ class LrclibTest {
     @Test
     fun `instrumental result is cached and line-only consumers do not re-fetch`() = runTest {
         val item = JellyfinItem(id = "instrumental-cache", name = "", type = "Audio").toDomainItem() as com.hans.aura.model.Track
-        val result = Lrclib.cachedLookup(item) {
-            Lrclib.parseResponse("""{"instrumental":true,"plainLyrics":null,"syncedLyrics":null}""")
+        val result = lrclib.cachedLookup(item) {
+            lrclib.parseResponse("""{"instrumental":true,"plainLyrics":null,"syncedLyrics":null}""")
         }
         assertEquals(LyricsResult.Instrumental, result)
-        assertEquals(result, Lrclib.cached(item.id))
-        assertEquals(result, Lrclib.cachedLookup(item) { error("must not re-fetch") })
-        assertEquals(result, Lrclib.lookupResult(item))
-        assertTrue(Lrclib.lookup(item).isEmpty())
+        assertEquals(result, lrclib.cached(item.id))
+        assertEquals(result, lrclib.cachedLookup(item) { error("must not re-fetch") })
+        assertEquals(result, lrclib.lookupResult(item))
+        assertTrue(lrclib.lookup(item).isEmpty())
     }
 
     @Test
     fun `malformed response is not cached and can recover`() = runTest {
         val item = JellyfinItem(id = "instrumental-retry", name = "", type = "Audio").toDomainItem() as com.hans.aura.model.Track
-        assertEquals(LyricsResult.NotFound, Lrclib.cachedLookup(item) {
-            Lrclib.parseResponse("not json")
+        assertEquals(LyricsResult.NotFound, lrclib.cachedLookup(item) {
+            lrclib.parseResponse("not json")
         })
-        assertEquals(null, Lrclib.cached(item.id))
-        assertEquals(LyricsResult.Instrumental, Lrclib.cachedLookup(item) {
-            Lrclib.parseResponse("""{"instrumental":true}""")
+        assertEquals(null, lrclib.cached(item.id))
+        assertEquals(LyricsResult.Instrumental, lrclib.cachedLookup(item) {
+            lrclib.parseResponse("""{"instrumental":true}""")
         })
     }
 
     @Test
     fun `find lyrics candidates rank the playing recording first and drop unusable copies`() {
-        val candidates = Lrclib.parseCandidates(
+        val candidates = lrclib.parseCandidates(
             """
             [
               {"id":1,"trackName":"Song (Live)","albumName":"Live","duration":300,"plainLyrics":"Plain line"},

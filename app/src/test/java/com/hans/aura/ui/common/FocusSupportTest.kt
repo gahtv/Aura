@@ -24,7 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
 import com.hans.aura.ui.theme.ArtworkSeedCache
+import com.hans.aura.ui.theme.LocalArtworkSeedCache
 import com.hans.aura.ui.theme.AuraDynamicTheme
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Assert.assertEquals
@@ -49,10 +51,11 @@ class FocusSupportTest {
     private fun themeChangesKeepFocus(back: Boolean) {
         compose.mainClock.autoAdvance = false
         val artwork = mutableStateOf<String?>("focus-theme-red")
-        ArtworkSeedCache.put("focus-theme-red", 0xFFDD2222.toInt())
-        ArtworkSeedCache.put("focus-theme-blue", 0xFF2244DD.toInt())
-        try {
-            compose.setContent {
+        val cache = ArtworkSeedCache()
+        cache.put("focus-theme-red", 0xFFDD2222.toInt())
+        cache.put("focus-theme-blue", 0xFF2244DD.toInt())
+        compose.setContent {
+            CompositionLocalProvider(LocalArtworkSeedCache provides cache) {
                 AuraTheme {
                     AuraDynamicTheme(artwork.value) {
                         val first = remember { FocusRequester() }
@@ -64,17 +67,15 @@ class FocusSupportTest {
                     }
                 }
             }
-            repeat(6) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
-            compose.onNodeWithTag("first").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        }
+        repeat(6) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+        compose.onNodeWithTag("first").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithTag("second").assertIsFocused()
+        for (url in listOf("focus-theme-blue", "file:///nonexistent-focus-artwork.jpg", null)) {
+            compose.runOnIdle { artwork.value = url }
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
             compose.onNodeWithTag("second").assertIsFocused()
-            for (url in listOf("focus-theme-blue", "file:///nonexistent-focus-artwork.jpg", null)) {
-                compose.runOnIdle { artwork.value = url }
-                compose.mainClock.advanceTimeBy(600)
-                compose.waitForIdle()
-                compose.onNodeWithTag("second").assertIsFocused()
-            }
-        } finally {
-            ArtworkSeedCache.clear()
         }
     }
 

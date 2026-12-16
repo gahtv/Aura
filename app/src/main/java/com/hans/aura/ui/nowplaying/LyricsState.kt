@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
-import com.hans.aura.data.Lrclib
 import com.hans.aura.data.LyricLine
 import com.hans.aura.data.LyricsResult
 import com.hans.aura.data.MusicSources
@@ -128,7 +127,7 @@ internal fun rememberLyricsState(app: AuraApp, item: Track?): LyricsState {
             return@LaunchedEffect
         }
         // In-process cache inside Lrclib: re-entering the pane does not re-query.
-        val result = Lrclib.lookupResult(cur)
+        val result = app.container.session.lrclib.lookupResult(cur)
         val remote = result.lines
         state.instrumental = result == LyricsResult.Instrumental
         state.webChecked = true

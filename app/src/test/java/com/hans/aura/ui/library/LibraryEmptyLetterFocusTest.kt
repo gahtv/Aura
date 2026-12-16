@@ -47,7 +47,7 @@ class LibraryEmptyLetterFocusTest {
     fun clearLibrary() {
         if (::player.isInitialized) player.disconnect()
         app.jellyfin.auth.clear()
-        PagedLibrary.clear()
+        app.container.session.pagedLibrary.clear()
     }
 
     @Test
@@ -56,9 +56,9 @@ class LibraryEmptyLetterFocusTest {
         app.jellyfin.auth.installSession(session)
         val album = JellyfinItem(id = "album", name = "Atlas", type = "MusicAlbum")
         val titleKey = "lib_albums:${session.userId}:SortName:false"
-        PagedLibrary.put(titleKey, listOf(album), total = 1)
-        PagedLibrary.put("${titleKey}:az_#", emptyList(), total = 0)
-        PagedLibrary.put("${titleKey}:az_A", listOf(album), total = 1)
+        app.container.session.pagedLibrary.put(titleKey, listOf(album), total = 1)
+        app.container.session.pagedLibrary.put("${titleKey}:az_#", emptyList(), total = 0)
+        app.container.session.pagedLibrary.put("${titleKey}:az_A", listOf(album), total = 1)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         player = PlayerConnection(app) { session }
         compose.setContent {
@@ -88,8 +88,8 @@ class LibraryEmptyLetterFocusTest {
         val artists = (1..30).map {
             JellyfinItem(id = "artist-$it", name = "Artist %02d".format(it), type = "MusicArtist")
         }
-        PagedLibrary.put("lib_artists:${session.userId}:SortName:false", artists, total = artists.size)
-        PagedLibrary.put("lib_artists:${session.userId}:SortName:true", artists.reversed(), total = artists.size)
+        app.container.session.pagedLibrary.put("lib_artists:${session.userId}:SortName:false", artists, total = artists.size)
+        app.container.session.pagedLibrary.put("lib_artists:${session.userId}:SortName:true", artists.reversed(), total = artists.size)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         player = PlayerConnection(app) { session }
         compose.setContent {

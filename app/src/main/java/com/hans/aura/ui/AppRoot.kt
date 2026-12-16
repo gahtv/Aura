@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.NavRequests
+import com.hans.aura.ui.common.PlaybackErrorBanner
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalArtworkVisibility
 import com.hans.aura.ui.common.LocalDestinationActive
@@ -79,6 +81,7 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.theme.AuraMotion
+import com.hans.aura.ui.theme.AuraSizes
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -189,6 +192,7 @@ fun AppRoot() {
     var hadQueue by remember { mutableStateOf(false) }
     val currentForAutoShow by player.current.collectAsState()
     val queueForAutoShow by player.queue.collectAsState()
+    val playbackError by player.playbackError.collectAsState()
     LaunchedEffect(currentForAutoShow, queueForAutoShow) {
         if (currentForAutoShow == null) {
             hadQueue = false
@@ -342,6 +346,24 @@ fun AppRoot() {
                 )
             }
         }
+        val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
+        val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
+            com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
+            pairingRequest != null
+
+        playbackError?.let { error ->
+            PlaybackErrorBanner(
+                error = error,
+                canRetry = currentForAutoShow != null,
+                onRetry = player::retryPlayback,
+                onDismiss = player::clearPlaybackError,
+                claimFocus = !modalOverlayOpen,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = AuraSizes.bottomBarClearance)
+            )
+        }
+
         // Long-press context menus + their playlist picker, always on top.
         ContextMenuHosts(app)
 

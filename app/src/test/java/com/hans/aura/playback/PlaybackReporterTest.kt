@@ -5,13 +5,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Looper
+import android.util.Log
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.ResumePoints
 import com.hans.aura.data.Session
+import com.hans.aura.util.AuraTag
 import java.lang.reflect.Proxy
 import java.time.Duration
 import java.util.concurrent.TimeUnit
@@ -26,12 +29,14 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -114,6 +119,23 @@ class PlaybackReporterTest {
         assertEquals(0, applies)
         assertEquals(0, queueReads)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `onError logs the error code and message`() = withReporter {
+        ShadowLog.clear()
+        reporter.onError(
+            PlaybackException(
+                "decoder blew up",
+                null,
+                PlaybackException.ERROR_CODE_DECODING_FAILED
+            )
+        )
+        val log = ShadowLog.getLogsForTag(AuraTag.PLAY.tag)
+            .lastOrNull { it.msg.contains("decoder blew up") }
+        assertNotNull(log)
+        assertEquals(Log.ERROR, log!!.type)
+        assertTrue(log.msg.contains("ERROR_CODE_DECODING_FAILED"))
     }
 
     private fun withReporter(responseCode: Int = 204, test: suspend Fixture.() -> Unit) = runBlocking {

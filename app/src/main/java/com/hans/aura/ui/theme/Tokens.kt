@@ -245,6 +245,7 @@ object AuraSizes {
     val lyricCardWidth: Dp = 520.dp
     val peekWidth: Dp = 560.dp
     val dialogWidth: Dp = 640.dp
+    val errorBannerMaxWidth: Dp = 760.dp
     val bioWidth: Dp = 900.dp
     val contextMenuWidth: Dp = 520.dp
 

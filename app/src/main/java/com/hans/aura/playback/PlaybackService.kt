@@ -494,7 +494,10 @@ internal class PlaybackReporter(
         (0 until p.mediaItemCount).map { com.hans.aura.data.QueueItem(id = p.getMediaItemAt(it).mediaId) }
 
     fun onError(error: PlaybackException) {
-        // Logged by ExoPlayer; surfaced in UI via the shared player state.
+        AuraLog.e(
+            AuraTag.PLAY,
+            "playback error code=${error.errorCodeName} message=${error.message}"
+        )
     }
 
     private fun saveFinalPosition(itemId: String) {

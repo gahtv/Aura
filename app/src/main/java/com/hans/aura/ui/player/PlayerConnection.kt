@@ -3,6 +3,7 @@ package com.hans.aura.ui.player
 import android.content.Context
 import android.os.SystemClock
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.hans.aura.data.JellyfinClient
@@ -105,12 +106,14 @@ class PlayerConnection(
     private val _shuffleEnabled = MutableStateFlow(false)
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     private val _smartShuffle = MutableStateFlow(false)
+    private val _playbackError = MutableStateFlow<PlaybackError?>(null)
 
     /** True while the queue's upcoming items are in smart (least-played) order. */
     val smartShuffle: StateFlow<Boolean> = _smartShuffle
 
     val current: StateFlow<Track?> = _currentItem
     val isPlaying: StateFlow<Boolean> = _isPlaying
+    val playbackError: StateFlow<PlaybackError?> = _playbackError
     val clock: StateFlow<PlaybackAnchor> = playback.clock
     val durationMs: StateFlow<Long> = playback.durationMs
     val queue: StateFlow<List<Track>> = _queue
@@ -135,6 +138,7 @@ class PlayerConnection(
             }
 
             override fun onMediaItemTransition(c: MediaController, mediaId: String?) {
+                _playbackError.value = null
                 syncItem(c, mediaId)
                 _queueIndex.value = c.currentMediaItemIndex
                 readUpcoming(c)
@@ -143,6 +147,7 @@ class PlayerConnection(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
                 if (isPlaying) {
+                    _playbackError.value = null
                     playStartTrace?.end()
                     playStartTrace = null
                 }
@@ -168,6 +173,10 @@ class PlayerConnection(
                 // Remote Play Next/Last mutate the playlist without a playback
                 // state change — keep the queue screen in sync.
                 readQueue(c)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _playbackError.value = error.toPlaybackError()
             }
         })
         playback.connect()
@@ -278,6 +287,7 @@ class PlayerConnection(
     ) {
         val c = controller() ?: return
         val session = sessionProvider() ?: return
+        _playbackError.value = null
 
         // Pressing the track that is ALREADY playing from this same list must not
         // restart it from zero — treat it as "show me what's playing". Requires
@@ -394,6 +404,19 @@ class PlayerConnection(
     }
 
     fun playPause() { controller()?.let { if (it.isPlaying) it.pause() else it.play() } }
+
+    fun clearPlaybackError() {
+        _playbackError.value = null
+    }
+
+    /** Clear the error and retry the loaded item from where the player stopped. */
+    fun retryPlayback() = onMainThread {
+        _playbackError.value = null
+        val c = controller() ?: return@onMainThread
+        if (c.currentMediaItem == null) return@onMainThread
+        c.prepare()
+        c.play()
+    }
     fun next() { controller()?.seekToNextMediaItem() }
     fun previous() { controller()?.seekToPreviousMediaItem() }
     fun seekTo(ms: Long) { controller()?.seekTo(ms) }
@@ -560,6 +583,7 @@ class PlayerConnection(
         _queueIndex.value = 0
         _upcoming.value = emptyList()
         _playOrder.value = emptyList()
+        _playbackError.value = null
         sleep.clear()
         scope.cancel()
     }
@@ -598,6 +622,7 @@ class PlayerConnection(
         _shuffleEnabled.value = false
         _repeatMode.value = Player.REPEAT_MODE_OFF
         _smartShuffle.value = false
+        _playbackError.value = null
         sleep.clear()
         registry.resetOrderState()
         autoplay.reset()

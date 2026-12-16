@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -46,6 +47,7 @@ class PlaybackController(
         fun onRepeatModeChanged(repeatMode: Int)
         fun onPlaybackStateChanged(c: MediaController, state: Int)
         fun onTimelineChanged(c: MediaController)
+        fun onPlayerError(error: PlaybackException) {}
     }
 
     private val appContext = context.applicationContext
@@ -195,6 +197,10 @@ class PlaybackController(
                 reanchor(c)
                 listener?.onTimelineChanged(c)
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                listener?.onPlayerError(error)
+            }
         }
         c.addListener(l)
         reanchor(c)
@@ -203,6 +209,7 @@ class PlaybackController(
         val sink = listener ?: return
         sink.onAttached(c)
         sink.onIsPlayingChanged(c.isPlaying)
+        c.playerError?.let { sink.onPlayerError(it) }
     }
 
     /**

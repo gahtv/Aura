@@ -435,4 +435,55 @@ class GlobalSearchProviderQueryTest {
             assertTrue(Prefs.knownLibraries.any { it.id == "lib-jazz" })
         }
     }
+
+    @Test
+    fun `query without ready index keeps multi-library matches exceeding fallback timeout`() {
+        MockWebServer().use { server ->
+            val jazzLib = LibraryRef(id = "lib-jazz", name = "Jazz", collectionType = "music")
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    if (url.encodedPath.endsWith("/UserViews")) {
+                        return MockResponse().setBody(
+                            """{"Items":[
+                                {"Id":"lib-music","Name":"Music","CollectionType":"music"},
+                                {"Id":"lib-atmos","Name":"Atmos","CollectionType":"music"},
+                                {"Id":"lib-jazz","Name":"Jazz","CollectionType":"music"}
+                            ],"TotalRecordCount":3,"StartIndex":0}"""
+                        )
+                    }
+                    val parentId = url.queryParameter("ParentId")
+                    val types = url.queryParameter("IncludeItemTypes")
+                    return when {
+                        parentId == "lib-atmos" -> MockResponse()
+                            .setHeadersDelay(120, TimeUnit.MILLISECONDS)
+                            .setBody("""{"Items":[{"Id":"t-atmos","Name":"Atmos Match","Type":"Audio"}],"TotalRecordCount":1,"StartIndex":0}""")
+                        parentId == "lib-jazz" -> MockResponse()
+                            .setHeadersDelay(120, TimeUnit.MILLISECONDS)
+                            .setBody("""{"Items":[{"Id":"t-jazz","Name":"Jazz Match","Type":"Audio"}],"TotalRecordCount":1,"StartIndex":0}""")
+                        types == "Playlist" -> MockResponse()
+                            .setHeadersDelay(120, TimeUnit.MILLISECONDS)
+                            .setBody("""{"Items":[{"Id":"pl-1","Name":"Playlist Match","Type":"Playlist"}],"TotalRecordCount":1,"StartIndex":0}""")
+                        else -> MockResponse().setBody("""{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")
+                    }
+                }
+            }
+            val serverUrl = server.url("/").toString()
+            MusicSources.install(app.container.source)
+            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            Prefs.libraryIndex = false
+            Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib, jazzLib)
+            Prefs.hiddenLibraries = setOf("lib-music")
+            // Three sequential 120ms requests exceed 200ms combined; without a ready index
+            // fallback, completed matches must not be dropped by the fallback deadline.
+            app.container.media.launcherSearchTimeoutMs = 200L
+
+            query("Match").use { cursor ->
+                val textCol = cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)
+                val titles = mutableListOf<String>()
+                while (cursor.moveToNext()) titles += cursor.getString(textCol)
+                assertEquals(setOf("Atmos Match", "Jazz Match", "Playlist Match"), titles.toSet())
+            }
+        }
+    }
 }

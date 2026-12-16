@@ -80,7 +80,7 @@ fun SettingsScreen(
     // a manual refresh or the labels would keep showing the pre-refresh values.
     var refreshTick by remember { mutableStateOf(0) }
 
-    // Both session-ending actions are confirmed: a failed login on a TV has no
+    // Session-ending actions are confirmed: a failed login on a TV has no
     // recovery path without adb, so a single mistaken OK must not be enough.
     var confirm by remember { mutableStateOf<String?>(null) }
 
@@ -139,6 +139,10 @@ fun SettingsScreen(
                 androidx.tv.material3.Text(
                     "Signed in as ${session.userName}",
                     fontSize = 14.sp, color = TextSecondary
+                )
+                androidx.tv.material3.Text(
+                    "${appName()} ${com.hans.aura.BuildConfig.VERSION_NAME}",
+                    fontSize = 13.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
                 Row {
@@ -345,7 +349,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    androidx.tv.material3.Button(onClick = { confirm = "again" }) {
+                    androidx.tv.material3.Button(onClick = { confirm = "add" }) {
                         androidx.tv.material3.Text("Add account")
                     }
                 }
@@ -356,7 +360,7 @@ fun SettingsScreen(
                 androidx.tv.material3.Text("Session", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
                 // AppRoot owns the teardown + auth clearing for every exit path.
-                androidx.tv.material3.Button(onClick = { onSignOut() }) {
+                androidx.tv.material3.Button(onClick = { confirm = "signout" }) {
                     androidx.tv.material3.Text("Sign out")
                 }
 
@@ -378,6 +382,19 @@ fun SettingsScreen(
                 onDismiss = { confirm = null }
             )
 
+            "add" -> ConfirmDialog(
+                title = "Add account?",
+                message = "Playback stops and the cached library is cleared. " +
+                    "You'll come back to the login screen with ${session.serverUrl} " +
+                    "filled in, ready to sign in as another account. Your saved profiles stay.",
+                confirmLabel = "Add account",
+                onConfirm = {
+                    confirm = null
+                    onSignInAgain()
+                },
+                onDismiss = { confirm = null }
+            )
+
             "server" -> ConfirmDialog(
                 title = "Change server?",
                 message = "Playback stops, the cached library is cleared and this " +
@@ -387,6 +404,19 @@ fun SettingsScreen(
                 onConfirm = {
                     confirm = null
                     onChangeServer()
+                },
+                onDismiss = { confirm = null }
+            )
+
+            "signout" -> ConfirmDialog(
+                title = "Sign out?",
+                message = "Playback stops and the cached library is cleared. " +
+                    "You'll return to the login screen with ${session.serverUrl} " +
+                    "filled in. Your other saved profiles stay on this TV.",
+                confirmLabel = "Sign out",
+                onConfirm = {
+                    confirm = null
+                    onSignOut()
                 },
                 onDismiss = { confirm = null }
             )

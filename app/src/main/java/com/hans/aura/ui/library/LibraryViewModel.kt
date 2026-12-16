@@ -103,7 +103,7 @@ class LibraryViewModel(
     // AppRoot's refreshKey starts at 0; the first LaunchedEffect(0) must not
     // double-load what init already fetched.
     private var refreshKeySeen = 0
-    private var libraryRevisionSeen = app.container.media.libraryRevisions.value
+    private var libraryRevisionSeen = SourceQueries.libraryRevision()
 
     private val userId: String get() = SourceQueries.session()?.userId ?: ""
     private val playlistUserId = userId.takeIf { kind == "Playlists" }
@@ -113,7 +113,7 @@ class LibraryViewModel(
         reload()
         if (playlistUserId != null) {
             viewModelScope.launch {
-                app.container.media.playlistRevisions.collect {
+                SourceQueries.playlistRevisions().collect {
                     if (playlistUserId == userId && playlistRevisionSeen != currentPlaylistRevision()) reload()
                 }
             }
@@ -121,7 +121,7 @@ class LibraryViewModel(
     }
 
     private fun currentPlaylistRevision(): Long =
-        playlistUserId?.let { app.container.media.playlistRevisions.value[it] } ?: 0L
+        playlistUserId?.let { SourceQueries.playlistRevision(it) } ?: 0L
 
     /** Settings > Refresh library (and a library-selection change) bumps this. */
     fun onRefreshKey(key: Int) {
@@ -136,7 +136,7 @@ class LibraryViewModel(
     fun refreshIfEvicted() {
         val current = _state.value
         if (!(current.likedOnly || kind == "Playlists") || !current.initialized || current.loading ||
-            current.error != null || app.container.media.hasCachedPage(current.cacheKey)
+            current.error != null || SourceQueries.hasCachedPage(current.cacheKey)
         ) return
 
         val generation = ++loadGeneration
@@ -159,7 +159,7 @@ class LibraryViewModel(
         if (current.error != null) return
         if (current.sort == SortMode.RANDOM) {
             // Only deleted items have left the stored page.
-            app.container.media.cachedPage(current.cacheKey)?.let { page ->
+            SourceQueries.cachedPage(current.cacheKey)?.let { page ->
                 _state.update { it.copy(items = page.items, total = page.total) }
             }
             return
@@ -233,7 +233,7 @@ class LibraryViewModel(
     private fun reload(resetViewport: Boolean = false) {
         val generation = ++loadGeneration
         playlistRevisionSeen = currentPlaylistRevision()
-        libraryRevisionSeen = app.container.media.libraryRevisions.value
+        libraryRevisionSeen = SourceQueries.libraryRevision()
         loadJob?.cancel()
         val current = _state.value
         val effective = current.atmosCapable && (current.atmosView || AtmosFilter.on)
@@ -253,7 +253,7 @@ class LibraryViewModel(
         scanAtmos()
         loadJob = viewModelScope.launch {
             if (!isCurrentLoad(generation)) return@launch
-            val cached = app.container.media.cachedLibraryPage(key, current.sort.sortBy)
+            val cached = SourceQueries.cachedLibraryPage(key, current.sort.sortBy)
             if (cached != null) {
                 _state.update { it.copy(items = cached.items, total = cached.total, initialized = true) }
                 return@launch
@@ -269,9 +269,9 @@ class LibraryViewModel(
     private suspend fun loadPage(key: String, generation: Long, replaceLoadedRange: Boolean = false) {
         if (!isCurrentLoad(generation)) return
         val snapshot = _state.value
-        val refreshCachedPage = app.container.media.cachedPageRequiresRefresh(key)
+        val refreshCachedPage = SourceQueries.cachedPageRequiresRefresh(key)
         val accumulatedPageMissing = !replaceLoadedRange && snapshot.items.isNotEmpty() &&
-            !app.container.media.hasCachedPage(key)
+            !SourceQueries.hasCachedPage(key)
         val replace = replaceLoadedRange || refreshCachedPage || accumulatedPageMissing
         if (snapshot.loading || (!replace && snapshot.items.size >= snapshot.total)) return
         _state.update { it.copy(loading = true) }
@@ -282,7 +282,7 @@ class LibraryViewModel(
             else -> PAGE_SIZE
         }
         runCatching {
-            app.container.media.libraryPage(
+            SourceQueries.libraryPage(
                 key = key,
                 kind = kind,
                 sortBy = snapshot.sort.sortBy,

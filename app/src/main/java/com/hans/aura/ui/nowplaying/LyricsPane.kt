@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -247,8 +248,10 @@ fun LyricsPane(
     val (currentLineIndex, activeBreak, overlappingLines, pendingLine) = cursor
     val rows = remember(lines, breaks) { lyricRows(lines.orEmpty().size, breaks) }
     // The list starts moving before the line is due, so it is in place when it lights up.
+    // Paused, nothing is coming: a seek to a line must leave that line at the anchor.
+    val playing = rememberUpdatedState(player.isPlaying.collectAsState().value)
     val scrollPosition: () -> Long = remember(effectivePosition) {
-        { effectivePosition() + LyricsTiming.SCROLL_LEAD_MS }
+        { LyricsTiming.scrollPosition(effectivePosition(), playing.value) }
     }
     val scrollCursor by rememberLyricCursor(lines, breaks, scrollPosition)
     val followRow = followRow(rows, scrollCursor)
@@ -705,6 +708,10 @@ internal object LyricsTiming {
     /** The clock the highlight follows: playback, the timing corrections and the lead. */
     fun highlightPosition(playbackMs: Long, offsetMs: Long): Long =
         (playbackMs + offsetMs + HIGHLIGHT_LEAD_MS).coerceAtLeast(0L)
+
+    /** The clock the scroll follows: ahead of the highlight only while the music moves. */
+    fun scrollPosition(highlightMs: Long, playing: Boolean): Long =
+        if (playing) highlightMs + SCROLL_LEAD_MS else highlightMs
 }
 
 /** The row the list keeps at its anchor. During a break the dots take the current line's slot. */

@@ -11,8 +11,8 @@ class LyricsTimingTest {
     private fun lit(playbackMs: Long, offsetMs: Long = 0L) =
         computeCurrentLine(lines, LyricsTiming.highlightPosition(playbackMs, offsetMs))
 
-    private fun anchored(playbackMs: Long): Int {
-        val position = LyricsTiming.highlightPosition(playbackMs, 0L) + LyricsTiming.SCROLL_LEAD_MS
+    private fun anchored(playbackMs: Long, playing: Boolean = true): Int {
+        val position = LyricsTiming.scrollPosition(LyricsTiming.highlightPosition(playbackMs, 0L), playing)
         return followRow(rows, LyricCursor(computeCurrentLine(lines, position), null))
     }
 
@@ -36,5 +36,13 @@ class LyricsTimingTest {
         assertEquals("later", 1, lit(6_000L, offsetMs = -900L))
         assertEquals(0, lit(5_500L, offsetMs = -1_000L))
         assertEquals("never before the start", -1, computeCurrentLine(lines.drop(1), LyricsTiming.highlightPosition(0L, -2_000L)))
+    }
+
+    @Test
+    fun aPausedSeekKeepsTheChosenLineAtTheAnchor() {
+        // Choosing line 0 while paused, with line 1 due within the scroll lead.
+        val playback = 5_000L - LyricsTiming.HIGHLIGHT_LEAD_MS - 100
+        assertEquals(rows.indexOf(LyricRow.Line(0)), anchored(playback, playing = false))
+        assertEquals(rows.indexOf(LyricRow.Line(1)), anchored(playback, playing = true))
     }
 }

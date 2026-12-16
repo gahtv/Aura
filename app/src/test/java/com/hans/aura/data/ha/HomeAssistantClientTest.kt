@@ -53,6 +53,33 @@ class HomeAssistantClientTest {
     }
 
     @Test
+    fun `testConnection rejects HTTP 200 HTML login page`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/html")
+                .setBody("<!DOCTYPE html><html><body><form>Sign in</form></body></html>")
+        )
+
+        val result = client.testConnection(baseUrl(), "secret-token")
+
+        assertTrue("HTML 200 must fail", result.isFailure)
+    }
+
+    @Test
+    fun `testConnection rejects empty or message-less JSON bodies`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"message":"   "}"""))
+
+        repeat(3) { index ->
+            val result = client.testConnection(baseUrl(), "token")
+            assertTrue("body #$index must fail", result.isFailure)
+            server.takeRequest()
+        }
+    }
+
+    @Test
     fun `listVolumeMediaPlayers filters, decodes bitmasks and sorts available on first`() = runTest {
         server.enqueue(
             MockResponse().setBody(

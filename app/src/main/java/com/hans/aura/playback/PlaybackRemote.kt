@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.Player
 import com.hans.aura.data.APP_VERSION
 import com.hans.aura.data.JellyfinClient
+import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track
@@ -77,15 +78,22 @@ class PlaybackRemote(
                 }
             }
             launch {
-                // If the HA volume bridge is toggled while we are connected,
-                // re-advertise capabilities so Jellyfin clients show/hide volume.
+                // If the HA volume bridge is toggled or entity capabilities
+                // hydrate/change (e.g. target switch), re-advertise capabilities
+                // so Jellyfin clients see the exact volume commands we support.
                 val volume = haVolume ?: return@launch
-                var bridgeActive = volume.isJellyfinBridgeActive()
-                volume.state.collect {
-                    val next = volume.isJellyfinBridgeActive()
-                    if (next != bridgeActive) {
-                        bridgeActive = next
-                        AuraLog.i(AuraTag.REMOTE, "ha volume bridge active=$next; refreshing capabilities")
+                var advertised: Set<String> = advertisedVolumeCommands(
+                    volume.isJellyfinBridgeActive(),
+                    volume.state.value
+                ).toSet()
+                volume.state.collect { state ->
+                    val next = advertisedVolumeCommands(
+                        volume.isJellyfinBridgeActive(),
+                        state
+                    ).toSet()
+                    if (next != advertised) {
+                        advertised = next
+                        AuraLog.i(AuraTag.REMOTE, "ha volume commands=$next; refreshing capabilities")
                         postCapabilities(session.accessToken, session.deviceId, session.serverUrl)
                     }
                 }
@@ -96,7 +104,9 @@ class PlaybackRemote(
 
     /** Raw POST — the Retrofit path didn't bind capabilities reliably on Jellyfin 12. */
     private fun postCapabilities(token: String, deviceId: String, serverUrl: String) {
-        val body = capabilitiesJson(haVolume?.isJellyfinBridgeActive() == true)
+        val volume = haVolume
+        val bridgeActive = volume?.isJellyfinBridgeActive() == true
+        val body = capabilitiesJson(bridgeActive, volume?.state?.value)
         val req = Request.Builder()
             .url("$serverUrl/Sessions/Capabilities/Full")
             .header(
@@ -371,13 +381,35 @@ class PlaybackRemote(
         private val BASE_COMMANDS = listOf(
             "Play", "Playstate", "DisplayMessage", "SetRepeatMode", "SetShuffleQueue"
         )
-        private val VOLUME_COMMANDS = listOf(
-            "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
-        )
+        /** Volume commands the bridged HA entity can actually handle. */
+        internal fun advertisedVolumeCommands(
+            bridgeActive: Boolean,
+            state: HaVolumeState?
+        ): List<String> {
+            if (!bridgeActive || state == null) return emptyList()
+            return buildList {
+                if (state.supportsSet) {
+                    add("SetVolume")
+                    add("VolumeUp")
+                    add("VolumeDown")
+                } else if (state.supportsStep) {
+                    add("VolumeUp")
+                    add("VolumeDown")
+                }
+                if (state.supportsMute) {
+                    add("ToggleMute")
+                    add("Mute")
+                    add("Unmute")
+                }
+            }
+        }
 
         /** Jellyfin `Sessions/Capabilities/Full` body; volume commands only when the HA bridge is active. */
-        internal fun capabilitiesJson(bridgeActive: Boolean): String {
-            val commands = if (bridgeActive) BASE_COMMANDS + VOLUME_COMMANDS else BASE_COMMANDS
+        internal fun capabilitiesJson(
+            bridgeActive: Boolean,
+            state: HaVolumeState? = null
+        ): String {
+            val commands = BASE_COMMANDS + advertisedVolumeCommands(bridgeActive, state)
             return buildJsonObject {
                 put("PlayableMediaTypes", buildJsonArray { add(JsonPrimitive("Audio")) })
                 put("SupportedCommands", buildJsonArray { commands.forEach { add(JsonPrimitive(it)) } })

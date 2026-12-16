@@ -13,6 +13,8 @@ import com.hans.aura.ui.DebugNav
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
+    private val capturedVolumeKeys = mutableSetOf<Int>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // LAN mirror link: /state + /navigate for remote controls.
@@ -66,21 +68,27 @@ class MainActivity : ComponentActivity() {
         // Opt-in hardware volume key capture (HA bridge); off by default so the
         // OS/CEC passthrough keeps owning the volume keys.
         val ha = (application as? AuraApp)?.container?.haVolumeController
-        if (ha?.isKeyCaptureActive() == true) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) ha.volumeUp()
-                    return true
-                }
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) ha.volumeDown()
-                    return true
-                }
-                KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        ha.toggleMute()
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (ha?.canHandleVolumeStep() == true) {
+                        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
+                        capturedVolumeKeys.add(event.keyCode)
+                        return true
                     }
-                    return true
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    if (capturedVolumeKeys.remove(event.keyCode)) return true
+                }
+            }
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (ha?.canHandleMute() == true) {
+                        if (event.repeatCount == 0) ha.toggleMute()
+                        capturedVolumeKeys.add(event.keyCode)
+                        return true
+                    }
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    if (capturedVolumeKeys.remove(event.keyCode)) return true
                 }
             }
         }

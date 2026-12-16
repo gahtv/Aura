@@ -1,6 +1,8 @@
 package com.hans.aura.data.ha
 
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -167,6 +169,8 @@ class HomeAssistantVolumeControllerTest {
         val hydrated = awaitState { it.available && it.level != null && it.connected }
         assertTrue(c.isActive())
         assertTrue(c.isKeyCaptureActive())
+        assertTrue(c.canHandleVolumeStep())
+        assertTrue(c.canHandleMute())
         assertFalse(c.isJellyfinBridgeActive())
         assertTrue(c.isNowPlayingControlActive())
         assertTrue(hydrated.configured && hydrated.enabled)
@@ -270,6 +274,127 @@ class HomeAssistantVolumeControllerTest {
     }
 
     @Test
+    fun `reconnect refreshes stale cached level before stepping`() {
+        val currentState = AtomicReference(stateJson(features = 4, level = 0.2f))
+        val serverSocket = AtomicReference<WebSocket?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                serverSocket.set(webSocket)
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" -> Unit
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(currentState.get())
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" ->
+                        MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5, captureKeys = true))
+        awaitState { it.connected && it.level == 0.2f }
+        assertTrue(c.canHandleVolumeStep())
+        assertFalse(c.canHandleMute())
+
+        currentState.set(stateJson(features = 4, level = 0.8f))
+        serverSocket.get()!!.close(1000, "drop")
+        awaitState(timeoutMs = 8_000L) { !it.connected }
+        assertEquals(0.2f, c.state.value.level!!, 0.0001f)
+
+        // Reconnect triggers a REST snapshot refresh before the next absolute step.
+        awaitState(timeoutMs = 8_000L) { it.connected && it.level == 0.8f }
+        c.volumeDown()
+        assertEquals(0.75f, c.state.value.level!!, 0.0001f)
+        val req = takeRequestMatching(predicate = isService("volume_set"))
+        val body = json.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals(0.75f, body["volume_level"]!!.jsonPrimitive.content.toFloat(), 0.0001f)
+    }
+
+    @Test
+    fun `slower REST snapshot does not overwrite newer WebSocket event`() {
+        val stateRequests = AtomicInteger(0)
+        val serverSocket = AtomicReference<WebSocket?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" -> serverSocket.set(webSocket)
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" -> {
+                        stateRequests.incrementAndGet()
+                        MockResponse()
+                            .setBody(stateJson(level = 0.2f))
+                            .setBodyDelay(800, TimeUnit.MILLISECONDS)
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5))
+        awaitState { it.connected }
+        val deadline = System.currentTimeMillis() + 4_000L
+        while ((stateRequests.get() < 2 || serverSocket.get() == null) &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertTrue("initial and reconnect snapshots should be in flight", stateRequests.get() >= 2)
+        val ws = serverSocket.get()!!
+        ws.send(
+            """
+            {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+              "entity_id":"media_player.tv","new_state":{"entity_id":"media_player.tv",
+              "state":"on","attributes":{"friendly_name":"Living Room TV",
+              "supported_features":1036,"volume_level":0.7,"is_volume_muted":false}}}}}
+            """.trimIndent()
+        )
+        awaitState { it.level == 0.7f }
+
+        // Wait for the delayed REST snapshots (with stale 0.2) to arrive.
+        Thread.sleep(1_200)
+        assertEquals(0.7f, c.state.value.level!!, 0.0001f)
+    }
+
+    @Test
     fun `teardown resets state and flags when config is disabled`() {
         configureServer()
         val c = startController(activeConfig())
@@ -281,6 +406,8 @@ class HomeAssistantVolumeControllerTest {
 
         assertFalse(c.isActive())
         assertFalse(c.isKeyCaptureActive())
+        assertFalse(c.canHandleVolumeStep())
+        assertFalse(c.canHandleMute())
         assertFalse(c.isJellyfinBridgeActive())
         assertFalse(c.isNowPlayingControlActive())
         val s = c.state.value

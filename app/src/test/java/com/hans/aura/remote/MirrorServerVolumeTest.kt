@@ -90,7 +90,7 @@ class MirrorServerVolumeTest {
     }
 
     @Test
-    fun `volume control actions dispatch and normalize 0-1 and 0-100 levels`() {
+    fun `volume control actions dispatch canonical level and percent parameters`() {
         val c = startController(level = 0.10f)
 
         val up = http("POST", "/control?action=volume_up", token)
@@ -105,21 +105,29 @@ class MirrorServerVolumeTest {
         val secondSet = awaitService("/api/services/media_player/volume_set", 2)
         assertEquals(0.10f, bodyFloat(secondSet.body, "volume_level"), 0.0001f)
 
-        val setPercent = http("POST", "/control?action=volume_set&level=42", token)
-        assertEquals(204, setPercent.status)
-        assertEquals(0.42f, c.state.value.level!!, 0.0001f)
-        val thirdSet = awaitService("/api/services/media_player/volume_set", 3)
-        assertEquals(0.42f, bodyFloat(thirdSet.body, "volume_level"), 0.0001f)
-
-        val setFraction = http("POST", "/control?action=volume_set&level=0.25", token)
+        val setFraction = http("POST", "/control?action=volume_set&level=0.01", token)
         assertEquals(204, setFraction.status)
-        assertEquals(0.25f, c.state.value.level!!, 0.0001f)
-        val fourthSet = awaitService("/api/services/media_player/volume_set", 4)
-        assertEquals(0.25f, bodyFloat(fourthSet.body, "volume_level"), 0.0001f)
+        assertEquals(0.01f, c.state.value.level!!, 0.0001f)
+        val thirdSet = awaitService("/api/services/media_player/volume_set", 3)
+        assertEquals(0.01f, bodyFloat(thirdSet.body, "volume_level"), 0.0001f)
 
-        val setOver = http("POST", "/control?action=volume_set&level=150", token)
-        assertEquals(204, setOver.status)
+        val setOne = http("POST", "/control?action=volume_set&level=1", token)
+        assertEquals(204, setOne.status)
         assertEquals(1.0f, c.state.value.level!!, 0.0001f)
+        val fourthSet = awaitService("/api/services/media_player/volume_set", 4)
+        assertEquals(1.0f, bodyFloat(fourthSet.body, "volume_level"), 0.0001f)
+
+        val setPercentOne = http("POST", "/control?action=volume_set&percent=1", token)
+        assertEquals(204, setPercentOne.status)
+        assertEquals(0.01f, c.state.value.level!!, 0.0001f)
+        val fifthSet = awaitService("/api/services/media_player/volume_set", 5)
+        assertEquals(0.01f, bodyFloat(fifthSet.body, "volume_level"), 0.0001f)
+
+        val setPercentFull = http("POST", "/control?action=volume_set&percent=100", token)
+        assertEquals(204, setPercentFull.status)
+        assertEquals(1.0f, c.state.value.level!!, 0.0001f)
+        val sixthSet = awaitService("/api/services/media_player/volume_set", 6)
+        assertEquals(1.0f, bodyFloat(sixthSet.body, "volume_level"), 0.0001f)
 
         val toggle = http("POST", "/control?action=volume_mute", token)
         assertEquals(204, toggle.status)
@@ -151,7 +159,7 @@ class MirrorServerVolumeTest {
             "/control?action=volume_up",
             "/control?action=volume_down",
             "/control?action=volume_mute",
-            "/control?action=volume_set&level=50"
+            "/control?action=volume_set&percent=50"
         )
         for (path in actions) {
             val response = http("POST", path, token)

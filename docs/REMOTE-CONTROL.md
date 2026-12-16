@@ -52,8 +52,11 @@ Aura advertises `Play`, `Playstate`, `DisplayMessage`, `SetRepeatMode` and
 always stays at unity gain (`player.volume = 1f`) to preserve bit-perfect Dolby Atmos
 passthrough. By default, Jellyfin volume commands are ignored; when **Settings → Home
 Assistant volume** is enabled with **Bridge Jellyfin remote volume** on, Aura also
-advertises `SetVolume`, `VolumeUp`, `VolumeDown`, `ToggleMute`, `Mute` and `Unmute` and
-forwards them to the configured Home Assistant `media_player` entity. Do not rely on
+advertises the volume commands supported by the configured Home Assistant
+`media_player` entity and forwards them to it: `SetVolume`, `VolumeUp` and
+`VolumeDown` for volume-set entities (`VolumeUp`/`VolumeDown` only for step-only
+entities), and `ToggleMute`, `Mute` and `Unmute` for mute-capable entities.
+Capabilities are re-posted when the entity hydrates or changes target. Do not rely on
 Jellyfin's session queue as Aura's live queue; use the mirror link below.
 
 ## 2. Mirror link
@@ -132,8 +135,10 @@ Control actions: `play`, `pause`, `playpause`, `next`, `prev`, `seek&position=<m
 `skip&index=<n>`, `shuffle&on=true|false`, `repeat&mode=0|1|2` (off/one/all).
 When Home Assistant volume bridging is enabled, `/control` also accepts
 `volume_up`, `volume_down`, `volume_mute` (optional `&muted=true|false`, else toggle),
-and `volume_set&level=<0..1 or 0..100>` (returning `409 {"error":"ha_volume_disabled"}`
-when the HA bridge is disabled or unconfigured).
+`volume_set&level=<0.0..1.0>` (canonical fraction, clamped) or
+`volume_set&percent=<0..100>` (divided by 100 and clamped; takes precedence if both are
+given), returning `409 {"error":"ha_volume_disabled"}` when the HA bridge is disabled or
+unconfigured.
 Commands are posted to the main thread. A recognised action with a bound player returns
 204 even if a required numeric argument is missing/invalid or execution later fails;
 unknown actions or no player return 400. There is no mirror stop action.

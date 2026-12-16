@@ -56,6 +56,8 @@ class HomeAssistantVolumeController(
     private var stream: Closeable? = null
     private var pendingVolumeJob: Job? = null
     private var generation = 0L
+    private var streamEventSeq = 0L
+    private var needsResync = false
 
     /** Read current settings, tear down any old stream, and reconnect if fully configured. */
     fun refreshConfig() {
@@ -67,6 +69,8 @@ class HomeAssistantVolumeController(
             pendingVolumeJob = null
             stream?.close()
             stream = null
+            streamEventSeq = 0L
+            needsResync = false
             generation
         }
         val configured = isConfigured(cfg)
@@ -91,26 +95,22 @@ class HomeAssistantVolumeController(
             entityName = cfg.entityName
         )
 
-        scope.launch {
-            client.getEntityState(cfg.serverUrl, cfg.accessToken, cfg.entityId)
-                .onSuccess { info ->
-                    if (isCurrent(gen)) {
-                        applyInfo(info)
-                    }
-                }
-                .onFailure { error ->
-                    if (isCurrent(gen)) {
-                        recordError("Initial state failed: ${error.message ?: error.javaClass.simpleName}")
-                    }
-                }
-        }
+        refreshSnapshot(cfg, gen)
 
         val handle = client.openStateStream(
             baseUrl = cfg.serverUrl,
             token = cfg.accessToken,
             entityId = cfg.entityId,
             onConnected = { connected ->
-                if (isCurrent(gen)) {
+                val current = synchronized(lock) {
+                    if (generation != gen) {
+                        false
+                    } else {
+                        if (!connected) needsResync = true
+                        true
+                    }
+                }
+                if (current) {
                     _state.update {
                         it.copy(
                             connected = connected,
@@ -118,10 +118,17 @@ class HomeAssistantVolumeController(
                         )
                     }
                     log("stream connected=$connected entity=${cfg.entityId}")
+                    if (connected) refreshSnapshot(cfg, gen)
                 }
             },
             onUpdate = { info ->
-                if (isCurrent(gen)) applyInfo(info)
+                synchronized(lock) {
+                    if (generation == gen) {
+                        streamEventSeq++
+                        needsResync = false
+                        applyInfo(info)
+                    }
+                }
             },
             onError = { message ->
                 if (isCurrent(gen)) recordError("Stream error: $message")
@@ -145,6 +152,12 @@ class HomeAssistantVolumeController(
     }
 
     fun isKeyCaptureActive(): Boolean = isActive() && config.captureVolumeKeys
+
+    fun canHandleVolumeStep(): Boolean =
+        isKeyCaptureActive() && (_state.value.supportsSet || _state.value.supportsStep)
+
+    fun canHandleMute(): Boolean =
+        isKeyCaptureActive() && _state.value.supportsMute
 
     fun isJellyfinBridgeActive(): Boolean = isActive() && config.bridgeJellyfinVolume
 
@@ -217,7 +230,10 @@ class HomeAssistantVolumeController(
         val snapshot = _state.value
         val stepFraction = config.volumeStepPercent.coerceIn(1, 100) / 100f
         touchInteraction()
-        if (snapshot.supportsSet && snapshot.level != null) {
+        val needsFreshState = synchronized(lock) {
+            needsResync || (!snapshot.connected && snapshot.level != null)
+        }
+        if (snapshot.supportsSet && snapshot.level != null && !needsFreshState) {
             val next = (snapshot.level + direction * stepFraction).coerceIn(0f, 1f)
             _state.update { it.copy(level = next, lastStepDirection = direction) }
             log("step dir=$direction optimistic=${"%.2f".format(next)} entity=${config.entityId}")
@@ -232,21 +248,34 @@ class HomeAssistantVolumeController(
                         recordError("volume step failed: ${error.message ?: error.javaClass.simpleName}")
                     }
             }
+            if (needsFreshState) {
+                val gen = synchronized(lock) { generation }
+                refreshSnapshot(cfg, gen)
+            }
         } else if (snapshot.supportsSet) {
             val cfg = config
             val gen = synchronized(lock) { generation }
+            val seqAtStart = synchronized(lock) { streamEventSeq }
             _state.update { it.copy(lastStepDirection = direction) }
-            log("step dir=$direction refreshing unknown volume_level for entity=${cfg.entityId}")
+            log("step dir=$direction refreshing ${if (needsFreshState) "stale" else "unknown"} volume_level for entity=${cfg.entityId}")
             scope.launch {
                 client.getEntityState(cfg.serverUrl, cfg.accessToken, cfg.entityId)
                     .onSuccess { fresh ->
-                        if (!isCurrent(gen)) return@onSuccess
-                        applyInfo(fresh)
-                        val base = fresh.volumeLevel
-                        if (base != null) {
-                            val next = (base + direction * stepFraction).coerceIn(0f, 1f)
-                            _state.update { it.copy(level = next, lastStepDirection = direction) }
-                            scheduleVolumeSet(next)
+                        var next: Float? = null
+                        synchronized(lock) {
+                            if (generation != gen) return@onSuccess
+                            needsResync = false
+                            val hasNewerEvent = streamEventSeq != seqAtStart
+                            if (!hasNewerEvent) applyInfo(fresh)
+                            val base = if (hasNewerEvent) _state.value.level else fresh.volumeLevel
+                            if (base != null) {
+                                next = (base + direction * stepFraction).coerceIn(0f, 1f)
+                                _state.update { it.copy(level = next!!, lastStepDirection = direction) }
+                            }
+                        }
+                        val target = next
+                        if (target != null) {
+                            scheduleVolumeSet(target)
                         } else {
                             log("step ignored: entity ${cfg.entityId} reports no volume_level")
                         }
@@ -258,6 +287,25 @@ class HomeAssistantVolumeController(
             }
         } else {
             log("step ignored: entity ${config.entityId} supports no volume control")
+        }
+    }
+
+    private fun refreshSnapshot(cfg: HaVolumeConfig, gen: Long) {
+        val seqAtStart = synchronized(lock) { streamEventSeq }
+        scope.launch {
+            client.getEntityState(cfg.serverUrl, cfg.accessToken, cfg.entityId)
+                .onSuccess { info ->
+                    synchronized(lock) {
+                        if (generation != gen) return@onSuccess
+                        needsResync = false
+                        if (streamEventSeq == seqAtStart) applyInfo(info)
+                    }
+                }
+                .onFailure { error ->
+                    if (isCurrent(gen)) {
+                        recordError("Initial state failed: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
         }
     }
 

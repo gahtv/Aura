@@ -413,9 +413,15 @@ object MirrorServer {
                     else -> ha.toggleMute()
                 }
                 "volume_set" -> {
-                    val raw = query["level"]?.trim()?.toFloatOrNull()
-                    if (raw == null || !raw.isFinite()) return 400
-                    val normalized = if (raw > 1f) raw / 100f else raw
+                    val normalized = if (query.containsKey("percent")) {
+                        val raw = query["percent"]?.trim()?.toFloatOrNull()
+                        if (raw == null || !raw.isFinite()) return 400
+                        raw / 100f
+                    } else {
+                        val raw = query["level"]?.trim()?.toFloatOrNull()
+                        if (raw == null || !raw.isFinite()) return 400
+                        raw
+                    }
                     ha.setVolume(normalized.coerceIn(0f, 1f))
                 }
                 else -> return 400

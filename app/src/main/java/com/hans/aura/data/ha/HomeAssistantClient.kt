@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,9 +49,16 @@ class HomeAssistantClient(
                 httpClient.newCall(request).execute().use { response ->
                     val body = response.requireSuccess("GET /api/")
                     val message = runCatching {
-                        json.decodeFromString(HaApiStatusDto.serializer(), body).message
+                        json.parseToJsonElement(body).jsonObject["message"]
+                            ?.jsonPrimitive
+                            ?.takeIf { it.isString }
+                            ?.content
+                            ?.takeIf { it.isNotBlank() }
                     }.getOrNull()
-                    message?.takeIf { it.isNotBlank() } ?: body.trim()
+                    require(!message.isNullOrBlank()) {
+                        "GET /api/ did not return a Home Assistant API status"
+                    }
+                    message
                 }
             }
         }

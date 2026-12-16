@@ -67,26 +67,79 @@ class PlaybackRemoteVolumeBridgeTest {
         server.shutdown()
     }
 
+    private val baseCommands = listOf(
+        "Play", "Playstate", "DisplayMessage", "SetRepeatMode", "SetShuffleQueue"
+    )
+
+    private fun supportedCommands(
+        bridgeActive: Boolean,
+        state: HaVolumeState?
+    ): List<String> {
+        val json = Json.parseToJsonElement(PlaybackRemote.capabilitiesJson(bridgeActive, state))
+            .jsonObject
+        return json.getValue("SupportedCommands").jsonArray.map { it.jsonPrimitive.content }
+    }
+
     @Test
     fun `capabilities include volume commands only when Jellyfin bridge is active`() {
-        val base = listOf(
-            "Play", "Playstate", "DisplayMessage", "SetRepeatMode", "SetShuffleQueue"
+        val full = HaVolumeState(
+            supportsSet = true,
+            supportsStep = true,
+            supportsMute = true
         )
-        val off = Json.parseToJsonElement(PlaybackRemote.capabilitiesJson(false)).jsonObject
-        assertEquals(
-            base,
-            off.getValue("SupportedCommands").jsonArray.map { it.jsonPrimitive.content }
-        )
+        val off = Json.parseToJsonElement(PlaybackRemote.capabilitiesJson(false, full)).jsonObject
+        assertEquals(baseCommands, supportedCommands(false, full))
         assertEquals(true, off.getValue("SupportsMediaControl").jsonPrimitive.content.toBoolean())
 
-        val on = Json.parseToJsonElement(PlaybackRemote.capabilitiesJson(true)).jsonObject
+        val displayed = Json.parseToJsonElement(PlaybackRemote.capabilitiesJson(true, full)).jsonObject
         assertEquals(
-            base + listOf(
+            baseCommands + listOf(
                 "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
             ),
-            on.getValue("SupportedCommands").jsonArray.map { it.jsonPrimitive.content }
+            supportedCommands(true, full)
         )
-        assertEquals(true, on.getValue("SupportsMediaControl").jsonPrimitive.content.toBoolean())
+        assertEquals(true, displayed.getValue("SupportsMediaControl").jsonPrimitive.content.toBoolean())
+    }
+
+    @Test
+    fun `step-only entity advertises only step commands without SetVolume`() {
+        val stepOnly = HaVolumeState(
+            supportsSet = false,
+            supportsStep = true,
+            supportsMute = false
+        )
+        assertEquals(
+            baseCommands + listOf("VolumeUp", "VolumeDown"),
+            supportedCommands(true, stepOnly)
+        )
+    }
+
+    @Test
+    fun `set-only entity advertises set and step commands without mute commands`() {
+        val setOnly = HaVolumeState(
+            supportsSet = true,
+            supportsStep = false,
+            supportsMute = false
+        )
+        assertEquals(
+            baseCommands + listOf("SetVolume", "VolumeUp", "VolumeDown"),
+            supportedCommands(true, setOnly)
+        )
+    }
+
+    @Test
+    fun `full entity advertises all volume and mute commands`() {
+        val full = HaVolumeState(
+            supportsSet = true,
+            supportsStep = true,
+            supportsMute = true
+        )
+        assertEquals(
+            baseCommands + listOf(
+                "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
+            ),
+            supportedCommands(true, full)
+        )
     }
 
     @Test

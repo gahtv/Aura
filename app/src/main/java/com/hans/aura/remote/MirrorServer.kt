@@ -7,14 +7,12 @@ import android.view.KeyEvent
 import com.hans.aura.data.DeviceNames
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
-import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.serverConfig
 import io.ktor.server.cio.CIO
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.*
-import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import java.lang.ref.WeakReference
 import java.util.UUID
@@ -183,7 +181,7 @@ object MirrorServer {
                 parentCoroutineContext = CoroutineExceptionHandler { _, error ->
                     AuraLog.w(AuraTag.MIRROR, "server error: ${error.message}")
                 }
-                module { mirrorRoutes { handleMirror(it) } }
+                module { mirrorRoutes { call, endpoint -> handleMirror(call, endpoint) } }
             }
             server = embeddedServer(
                 CIO,
@@ -207,10 +205,8 @@ object MirrorServer {
         }
     }
 
-    private suspend fun handleMirror(call: ApplicationCall) {
+    private suspend fun handleMirror(call: ApplicationCall, endpoint: MirrorEndpoint?) {
         val request = call.request
-        val path = request.path()
-        val method = request.httpMethod
         val query = request.queryParameters.entries()
             .associate { it.key to it.value.firstOrNull().orEmpty() }
         val currentToken = token
@@ -218,15 +214,15 @@ object MirrorServer {
         // missing header against a null token would otherwise let null == null
         // through.
         val authorised = currentToken != null && request.headers["X-Aura-Token"] == currentToken
-        if (!isOpenEndpoint(method, path) && !authorised) {
-            AuraLog.w(AuraTag.MIRROR, "rejected $path: bad token")
+        if (endpoint?.isOpen != true && !authorised) {
+            AuraLog.w(AuraTag.MIRROR, "rejected ${endpoint?.canonicalPath ?: request.path()}: bad token")
             call.respondMirror(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""")
             return
         }
-        when {
-            path == "/health" && method == HttpMethod.Get ->
+        when (endpoint) {
+            MirrorEndpoint.HEALTH ->
                 call.respondMirror(HttpStatusCode.OK, "ok", MIRROR_CONTENT_TYPE_TEXT)
-            path == "/pair/request" && method == HttpMethod.Post -> {
+            MirrorEndpoint.PAIR_REQUEST -> {
                 val name = query["name"]?.takeIf { it.isNotBlank() } ?: "Unknown device"
                 val issued = promptAndPair(name)
                 if (issued == null) {
@@ -235,21 +231,21 @@ object MirrorServer {
                     call.respondMirror(HttpStatusCode.OK, pairJson(issued, deviceName()))
                 }
             }
-            path == "/state" && method == HttpMethod.Get ->
+            MirrorEndpoint.STATE ->
                 call.respondMirror(HttpStatusCode.OK, stateJson())
-            path == "/navigate" && method == HttpMethod.Post -> {
+            MirrorEndpoint.NAVIGATE -> {
                 request(query["screen"] ?: "home", query["itemId"])
                 call.respondMirror(HttpStatusCode.NoContent)
             }
-            path == "/control" && method == HttpMethod.Post ->
+            MirrorEndpoint.CONTROL ->
                 call.respondMirror(mirrorStatus(control(query["action"] ?: "", query)))
-            path == "/input" && method == HttpMethod.Post -> {
+            MirrorEndpoint.INPUT -> {
                 val key = query["key"] ?: ""
                 val ok = handleInput(key)
                 AuraLog.i(AuraTag.MIRROR, "input $key ok=$ok")
                 call.respondMirror(mirrorStatus(ok))
             }
-            else -> call.respondMirror(HttpStatusCode.NotFound)
+            null -> call.respondMirror(HttpStatusCode.NotFound)
         }
     }
 

@@ -185,6 +185,23 @@ class MirrorServerTest {
         assertNoStore(health)
     }
 
+    @Test
+    fun percentEncodedPathsPreserveAuthAndRouteMatching() {
+        val encodedHealth = httpRequest("GET", "/%68ealth")
+        assertEquals("HTTP/1.1 200 OK", statusLine(encodedHealth))
+        assertEquals("ok", body(encodedHealth))
+        assertNoStore(encodedHealth)
+
+        val unauthState = httpRequest("GET", "/%73tate")
+        assertEquals("HTTP/1.1 401 Unauthorized", statusLine(unauthState))
+
+        val token = pairWithClient("EncodedClient")
+        val authState = httpRequest("GET", "/%73tate", token = token)
+        assertEquals("HTTP/1.1 200 OK", statusLine(authState))
+        assertTrue(body(authState).contains("\"deviceName\""))
+        assertNoStore(authState)
+    }
+
     private fun awaitListening() {
         val deadline = System.nanoTime() + 5_000_000_000L
         while (true) {

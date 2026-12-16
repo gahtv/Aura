@@ -4,7 +4,6 @@ import android.view.KeyEvent
 import com.hans.aura.ui.player.PlayerConnection
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -38,10 +37,15 @@ internal fun mirrorInputKeyCode(key: String): Int? = when (key) {
     else -> null
 }
 
-/** Only GET /health and POST /pair/request are reachable without a token. */
-internal fun isOpenEndpoint(method: HttpMethod, path: String): Boolean =
-    (path == "/health" && method == HttpMethod.Get) ||
-        (path == "/pair/request" && method == HttpMethod.Post)
+/** Canonical endpoints matched by Ktor routing (immune to percent-encoded path mismatches). */
+internal enum class MirrorEndpoint(val canonicalPath: String, val isOpen: Boolean = false) {
+    HEALTH("/health", isOpen = true),
+    PAIR_REQUEST("/pair/request", isOpen = true),
+    STATE("/state"),
+    NAVIGATE("/navigate"),
+    CONTROL("/control"),
+    INPUT("/input")
+}
 
 /** Every API response is no-store; 204 responses carry no body. */
 internal suspend fun ApplicationCall.respondMirror(
@@ -61,15 +65,15 @@ internal fun mirrorStatus(ok: Boolean): HttpStatusCode =
     if (ok) HttpStatusCode.NoContent else HttpStatusCode.BadRequest
 
 /** Registers every mirror endpoint plus a catch-all so auth/404 stay uniform. */
-internal fun Application.mirrorRoutes(handler: suspend (ApplicationCall) -> Unit) {
+internal fun Application.mirrorRoutes(handler: suspend (ApplicationCall, MirrorEndpoint?) -> Unit) {
     routing {
-        get("/health") { handler(call) }
-        post("/pair/request") { handler(call) }
-        get("/state") { handler(call) }
-        post("/navigate") { handler(call) }
-        post("/control") { handler(call) }
-        post("/input") { handler(call) }
-        route("{...}") { handle { handler(call) } }
+        get("/health") { handler(call, MirrorEndpoint.HEALTH) }
+        post("/pair/request") { handler(call, MirrorEndpoint.PAIR_REQUEST) }
+        get("/state") { handler(call, MirrorEndpoint.STATE) }
+        post("/navigate") { handler(call, MirrorEndpoint.NAVIGATE) }
+        post("/control") { handler(call, MirrorEndpoint.CONTROL) }
+        post("/input") { handler(call, MirrorEndpoint.INPUT) }
+        route("{...}") { handle { handler(call, null) } }
     }
 }
 

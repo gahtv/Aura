@@ -38,6 +38,7 @@ import com.hans.aura.data.Fixtures
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.Session
+import com.hans.aura.data.PlaylistEditOutcome
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.collection.trackRowFocusId
@@ -356,8 +357,62 @@ class ContextMenuFocusReturnTest {
         assertEquals(listOf(0, 0, 1, 0, 2, 1), entryOccurrences(tracks).toList())
     }
 
+    @Test
+    fun playlistRefreshKeepsMovedOpenerAndRemovalFocusesItsNeighbor() {
+        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        val ids = CopyOnWriteArrayList(listOf("A", "B", "C", "D"))
+        installPlaylist(ids) { id, _ -> ids.remove(id) }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val runtime = FocusRuntime()
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                            Box {
+                                CollectionScreen(app, Playlist(id = "p", name = "Mix"), player, onBack = {})
+                                ContextMenuHosts(app)
+                            }
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            val song = compose.onNodeWithText("Song C")
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Song C").fetchSemanticsNodes().isNotEmpty()
+            }
+            song.performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.runOnIdle {
+                val mutations = app.container.mutations
+                val token = mutations.beginPlaylistEdit("p")
+                ids.remove("C")
+                ids.add(1, "C")
+                mutations.finishPlaylistEdit("p", token, PlaylistEditOutcome.SUCCESS)
+            }
+            compose.waitUntil(5_000) {
+                val b = compose.onNodeWithText("Song B").fetchSemanticsNode().boundsInRoot
+                song.fetchSemanticsNode().boundsInRoot.top < b.top
+            }
+            song.assertIsFocused()
+
+            song.performKeyInput { pressKey(Key.Menu) }
+            compose.onNodeWithText("Remove from playlist").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Song C").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithText("Song B").assertIsFocused()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
+    }
+
     /** Installs a source serving [ids] as playlist "p"; returns recorded (playlist, track, occurrence) removals. */
-    private fun installPlaylist(ids: List<String>): MutableList<Triple<String, String, Int>> {
+    private fun installPlaylist(
+        ids: List<String>,
+        onRemove: (String, Int) -> Unit = { _, _ -> }
+    ): MutableList<Triple<String, String, Int>> {
         val removals = CopyOnWriteArrayList<Triple<String, String, Int>>()
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
@@ -373,6 +428,7 @@ class ContextMenuFocusReturnTest {
             }
             override suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) {
                 removals.add(Triple(playlistId, itemId, occurrence))
+                onRemove(itemId, occurrence)
             }
         })
         return removals

@@ -489,22 +489,22 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
         // screen comes back with the URL already filled in; "change server"
         // clears it and this is null.
         Box(Modifier.focusRequester(loginFocus).focusGroup()) {
-        LoginScreen(
-            app = app,
-            initialServerUrl = app.jellyfin.auth.lastServerUrl,
-            debugDemoCode = if (debugLink?.screen == "quickconnect" && debugLink?.auth != "qcstart") "123456" else null,
-            debugStartQuickConnect = debugLink?.screen == "quickconnect" && debugLink?.auth == "qcstart",
-            focusSuspended = pairingRequest != null,
-            onSignedIn = {
-                onSignedIn()
-                val s = app.jellyfin.auth.session
-                android.util.Log.i(
-                    "AURA_AUTH",
-                    "signed in: server=${com.hans.aura.data.AuthStore.host(s?.serverUrl)} " +
-                        "user=${s?.userName}"
-                )
-            }
-        )
+            LoginScreen(
+                app = app,
+                initialServerUrl = app.jellyfin.auth.lastServerUrl,
+                debugDemoCode = if (debugLink?.screen == "quickconnect" && debugLink?.auth != "qcstart") "123456" else null,
+                debugStartQuickConnect = debugLink?.screen == "quickconnect" && debugLink?.auth == "qcstart",
+                focusSuspended = pairingRequest != null,
+                onSignedIn = {
+                    onSignedIn()
+                    val s = app.jellyfin.auth.session
+                    android.util.Log.i(
+                        "AURA_AUTH",
+                        "signed in: server=${com.hans.aura.data.AuthStore.host(s?.serverUrl)} " +
+                            "user=${s?.userName}"
+                    )
+                }
+            )
         }
         // A remote can pair before anyone signs in on the TV.
         CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(loginFocus)) { MirrorPairingHost() }

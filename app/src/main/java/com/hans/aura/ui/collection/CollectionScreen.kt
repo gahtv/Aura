@@ -391,10 +391,7 @@ private fun CollectionContent(
                             val removeFromPlaylist: (() -> Unit)? =
                                 if (removable) {
                                     {
-                                        val source = runtime?.actualTarget()
-                                        if (runtime != null && tracks != null &&
-                                            (source == null || source.scope == focusScope && source.key.value in rowFocus.leaves)
-                                        ) {
+                                        if (runtime != null && tracks != null) {
                                             removalFocus = RemovalFocus(i, tracks, runtime.inputEpoch)
                                         }
                                         viewModel.removeFromPlaylist(

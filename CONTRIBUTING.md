@@ -47,7 +47,7 @@ Personal project, but PRs are welcome. Ground rules:
 
 ### Translations
 
-Translations are managed on [Hosted Weblate](https://hosted.weblate.org/projects/aura/aura/).
+Translations are managed on [Hosted Weblate](https://hosted.weblate.org/projects/aura-music-player/).
 Manual translation PRs are no longer needed: new English strings in
 `app/src/main/res/values/strings.xml` surface automatically in Weblate, and completed
 translations (`app/src/main/res/values-<locale>/strings.xml`) come back as a single maintained PR.

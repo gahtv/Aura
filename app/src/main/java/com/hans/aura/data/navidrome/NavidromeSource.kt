@@ -295,10 +295,10 @@ class NavidromeSource(
 
     override suspend fun recentlyPlayed(limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
         if (limit <= 0) return@withContext emptyList()
-        NavidromeBrowse.forVisibleFolders("MusicAlbum") { folderId ->
+        NavidromeBrowse.interleaveVisibleFolders("MusicAlbum", limit) { folderId ->
             NavidromeClient.requireOk(client.api.getAlbumList2(type = "recent", size = limit, musicFolderId = folderId))
                 .albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
-        }.take(limit)
+        }
     }
 
     override suspend fun atmosAlbums(sortBy: String, desc: Boolean, favoritesOnly: Boolean, startIndex: Int, limit: Int) = ItemsResponse()

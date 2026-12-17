@@ -373,6 +373,40 @@ class NavidromeSourceTest {
     }
 
     @Test
+    fun `multi-folder filtering pages without skipping items and interleaves recentlyPlayed`() = runBlocking {
+        Prefs.knownLibraries = listOf(
+            LibraryRef(id = "1", name = "Main", collectionType = "music"),
+            LibraryRef(id = "2", name = "Classical", collectionType = "music"),
+            LibraryRef(id = "3", name = "Hidden", collectionType = "music")
+        )
+        Prefs.hiddenLibraries = setOf("3")
+
+        // Page 1 (startIndex=0, limit=2) fetches from offset 0 of folders 1 and 2, merges and slices 2 items
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"a1","name":"Alpha"},{"id":"a3","name":"Gamma"}]}}"""))
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"a2","name":"Beta"},{"id":"a4","name":"Delta"}]}}"""))
+        val page1 = source.browse(LibraryFilter.ItemsQuery(includeItemTypes = "MusicAlbum", sortBy = "SortName", startIndex = 0, limit = 2))
+        assertEquals(listOf("Alpha", "Beta"), page1.items.map { it.name })
+        assertEquals(3, page1.totalRecordCount)
+        assertEquals("0", server.takeRequest().requestUrl!!.queryParameter("offset"))
+        assertEquals("0", server.takeRequest().requestUrl!!.queryParameter("offset"))
+
+        // Page 2 (startIndex=2, limit=2) gets Delta and Gamma without skipping any item
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"a1","name":"Alpha"},{"id":"a3","name":"Gamma"}]}}"""))
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"a2","name":"Beta"},{"id":"a4","name":"Delta"}]}}"""))
+        val page2 = source.browse(LibraryFilter.ItemsQuery(includeItemTypes = "MusicAlbum", sortBy = "SortName", startIndex = 2, limit = 2))
+        assertEquals(listOf("Delta", "Gamma"), page2.items.map { it.name })
+        assertEquals(4, page2.totalRecordCount)
+        server.takeRequest()
+        server.takeRequest()
+
+        // recentlyPlayed interleaves across visible folders so folder 1 does not crowd out folder 2
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"r1","name":"F1 Recent 1"},{"id":"r2","name":"F1 Recent 2"}]}}"""))
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"r3","name":"F2 Recent 1"},{"id":"r4","name":"F2 Recent 2"}]}}"""))
+        val recent = source.recentlyPlayed(limit = 2)
+        assertEquals(listOf("F1 Recent 1", "F2 Recent 1"), recent.map { it.name })
+    }
+
+    @Test
     fun `refreshLibraryList and clearCaches work cleanly`() = runBlocking {
         Prefs.hiddenLibraries = setOf("stale-jellyfin-id")
         server.enqueue(okJson("""{"musicFolders":{"musicFolder":[{"id":1,"name":"Main Music"}]}}"""))

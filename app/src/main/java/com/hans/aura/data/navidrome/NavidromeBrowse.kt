@@ -81,12 +81,18 @@ internal class NavidromeBrowse(
                 limit = size
             )
         }
-        val items = forVisibleFolders("MusicAlbum") { folderId ->
+        return pagedVisibleFolders(
+            includeItemTypes = "MusicAlbum",
+            startIndex = offset,
+            limit = size,
+            sortBy = query.sortBy,
+            sortOrder = query.sortOrder
+        ) { folderId, pageSize, pageOffset ->
             NavidromeClient.requireOk(
                 client.api.getAlbumList2(
                     type = type,
-                    size = size,
-                    offset = offset,
+                    size = pageSize,
+                    offset = pageOffset,
                     fromYear = fromYear,
                     toYear = toYear,
                     genre = query.genres?.takeIf { hasGenre },
@@ -94,8 +100,6 @@ internal class NavidromeBrowse(
                 )
             ).albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
         }
-        val total = if (items.size < query.limit) query.startIndex + items.size else query.startIndex + items.size + 1
-        return ItemsResponse(items = items, totalRecordCount = total, startIndex = query.startIndex)
     }
 
     private suspend fun browseAlbumsFromLetter(
@@ -162,21 +166,25 @@ internal class NavidromeBrowse(
             }.take(query.limit.coerceAtLeast(1))
             return ItemsResponse(songs, songs.size)
         }
-        val songs = forVisibleFolders("Audio") { folderId ->
+        return pagedVisibleFolders(
+            includeItemTypes = "Audio",
+            startIndex = query.startIndex,
+            limit = query.limit,
+            sortBy = query.sortBy,
+            sortOrder = query.sortOrder,
+            sortSinglePage = true
+        ) { folderId, pageSize, pageOffset ->
             NavidromeClient.requireOk(
                 client.api.search3(
                     query = "",
                     artistCount = 0,
                     albumCount = 0,
-                    songCount = query.limit.coerceAtLeast(1),
-                    songOffset = query.startIndex.coerceAtLeast(0),
+                    songCount = pageSize,
+                    songOffset = pageOffset,
                     musicFolderId = folderId
                 )
             ).searchResult3?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
         }
-        val sorted = sortItems(songs, query.sortBy, query.sortOrder)
-        val total = if (sorted.size < query.limit) query.startIndex + sorted.size else query.startIndex + sorted.size + 1
-        return ItemsResponse(items = sorted, totalRecordCount = total, startIndex = query.startIndex)
     }
 
     suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int, letter: String? = null): ItemsResponse {
@@ -266,6 +274,75 @@ internal class NavidromeBrowse(
     companion object {
         private const val LETTER_SCAN_PAGE_SIZE = 500
         private const val MAX_LETTER_SCAN_PAGES = 20
+
+        internal suspend fun pagedVisibleFolders(
+            includeItemTypes: String,
+            startIndex: Int,
+            limit: Int,
+            sortBy: String,
+            sortOrder: String,
+            sortSinglePage: Boolean = false,
+            fetch: suspend (musicFolderId: String?, pageSize: Int, pageOffset: Int) -> List<JellyfinItem>
+        ): ItemsResponse {
+            val safeOffset = startIndex.coerceAtLeast(0)
+            val safeLimit = limit.coerceAtLeast(1)
+            val visible = if (LibraryFilter.isActive()) {
+                LibraryFilter.librariesFor(includeItemTypes).map { it.id }
+            } else null
+            if (visible != null && visible.isEmpty()) return ItemsResponse(startIndex = safeOffset)
+            if (visible == null || visible.size == 1) {
+                val raw = fetch(visible?.single(), safeLimit, safeOffset)
+                val items = if (sortSinglePage) sortItems(raw, sortBy, sortOrder) else raw
+                val total = if (items.size < safeLimit) safeOffset + items.size else safeOffset + items.size + 1
+                return ItemsResponse(items = items, totalRecordCount = total, startIndex = safeOffset)
+            }
+            val fetchLimit = (safeOffset + safeLimit + 1).coerceAtMost(LETTER_SCAN_PAGE_SIZE)
+            val seen = LinkedHashSet<String>()
+            var anyFull = false
+            val merged = buildList {
+                for (folderId in visible) {
+                    val batch = fetch(folderId, fetchLimit, 0)
+                    if (batch.size >= fetchLimit) anyFull = true
+                    batch.forEach { if (seen.add(it.id)) add(it) }
+                }
+            }
+            val sorted = sortItems(merged, sortBy, sortOrder)
+            val sliced = slicePage(sorted, safeOffset, safeLimit)
+            val hasMore = anyFull || sorted.size > safeOffset + sliced.items.size
+            val total = if (hasMore) safeOffset + sliced.items.size + 1 else safeOffset + sliced.items.size
+            return sliced.copy(totalRecordCount = total)
+        }
+
+        internal suspend fun interleaveVisibleFolders(
+            includeItemTypes: String,
+            limit: Int,
+            fetch: suspend (musicFolderId: String?) -> List<JellyfinItem>
+        ): List<JellyfinItem> {
+            if (!LibraryFilter.isActive()) return fetch(null).take(limit)
+            val visible = LibraryFilter.librariesFor(includeItemTypes).map { it.id }
+            if (visible.isEmpty()) return emptyList()
+            if (visible.size == 1) return fetch(visible.single()).take(limit)
+            val lists = visible.map { fetch(it) }
+            val seen = LinkedHashSet<String>()
+            val result = ArrayList<JellyfinItem>(limit)
+            var idx = 0
+            while (result.size < limit) {
+                var progressed = false
+                for (list in lists) {
+                    if (idx < list.size) {
+                        progressed = true
+                        val item = list[idx]
+                        if (seen.add(item.id)) {
+                            result.add(item)
+                            if (result.size >= limit) break
+                        }
+                    }
+                }
+                if (!progressed) break
+                idx++
+            }
+            return result
+        }
 
         internal suspend fun forVisibleFolders(
             includeItemTypes: String? = "Audio",

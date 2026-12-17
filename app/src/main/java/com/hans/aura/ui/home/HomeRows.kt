@@ -52,7 +52,7 @@ internal fun homeRowList(
                 message = "Some shelves couldn't load",
                 onRetry = retry,
                 modifier = Modifier.height(200.dp),
-                retryModifier = focus.modifier(focus.slots("partialError").single()),
+                retryModifier = focus.modifier(focus.slots("partialError").single(), opensRail = true),
                 requestFocusOnEntry = false
             )
         }

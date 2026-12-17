@@ -84,7 +84,7 @@ internal class HomeFocusBindings(
     fun shelf(row: String) = shelfStates.getValue(row)
 
     @Composable
-    fun modifier(slot: HomeFocusSlot): Modifier {
+    fun modifier(slot: HomeFocusSlot, opensRail: Boolean = slot.itemId != null): Modifier {
         val modifier = Modifier
             .then(if (entry != null && entry != slot) Modifier.focusProperties { canFocus = false } else Modifier)
             .onFocusChanged { if (it.isFocused) save(slot) }
@@ -93,7 +93,7 @@ internal class HomeFocusBindings(
             val next = graph.edge(slot, direction)
             when {
                 next != null -> Edge.Move(id(scope, next))
-                direction == Dpad.Left && slot.column == 0 && slot.itemId != null -> Edge.OpenRail
+                direction == Dpad.Left && slot.column == 0 && opensRail -> Edge.OpenRail
                 direction == Dpad.Ok || direction == Dpad.Back -> Edge.DelegateToSystem
                 else -> Edge.Stay
             }

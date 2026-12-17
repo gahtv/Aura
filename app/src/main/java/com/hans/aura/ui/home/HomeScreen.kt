@@ -241,7 +241,7 @@ fun HomeScreen(
         val fullError = !state.loading && state.error != null && state.allShelvesEmpty
         val rows = if (awaitingContent || fullError || homeFocusSlots(layoutRows).isEmpty()) {
             val status = HomeRow("status", "status", null, control = true) { _, focus ->
-                val modifier = focus.modifier(focus.slots("status").single())
+                val modifier = focus.modifier(focus.slots("status").single(), opensRail = !state.loading)
                 if (state.loading) {
                     Text("Loading shelves…", modifier = modifier.focusable().padding(AuraSpacing.lg))
                 } else {

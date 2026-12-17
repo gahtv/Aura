@@ -221,6 +221,26 @@ class HomeLayoutFocusTest {
         assertNoExhaustedHandoffs()
     }
 
+    @Test
+    fun leftFromEmptyHomeRetryExplicitlyOpensRail() {
+        val base = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by base {
+            override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) = ItemsResponse()
+            override suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int) = ItemsResponse()
+        })
+        compose.setContent {
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) { AppRoot() }
+            }
+        }
+        compose.runOnIdle { runtime.windowActive(true) }
+        waitForText("No music to show")
+        settleFocus()
+        compose.onNodeWithText("Retry").assertIsFocused()
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_LEFT)
+        rail("Home").assertIsFocused()
+    }
+
     private fun dispatchDpad(key: Int) {
         compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, key)) { false })

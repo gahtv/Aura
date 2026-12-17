@@ -50,6 +50,7 @@ import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.countLabel
 import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSpacing
@@ -157,6 +158,7 @@ fun PlaylistPickerDialog(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("playlist_picker")
             .padding(AuraSpacing.xxl),
         contentAlignment = Alignment.Center
     ) {

@@ -64,6 +64,7 @@ fun ConfirmDialog(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("confirmation")
             .background(AuraColors.DialogScrim),
         contentAlignment = Alignment.Center
     ) {

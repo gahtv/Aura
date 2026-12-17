@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.focusTraceRegion
 
 /**
  * On-TV consent prompt for a device that wants to control Aura.
@@ -71,6 +72,7 @@ fun MirrorPairingOverlay(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("mirror_pairing")
             .background(Color(0xCC000000)),
         contentAlignment = Alignment.Center
     ) {

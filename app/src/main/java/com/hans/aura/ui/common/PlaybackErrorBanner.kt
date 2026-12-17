@@ -78,6 +78,7 @@ fun PlaybackErrorBanner(
 
     Row(
         modifier
+            .focusTraceRegion("playback_error")
             .widthIn(max = AuraSizes.errorBannerMaxWidth)
             .clip(AuraShapes.sheet)
             .background(AuraColors.PillBackgroundRaised)

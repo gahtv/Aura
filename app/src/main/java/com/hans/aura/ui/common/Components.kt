@@ -114,6 +114,7 @@ fun ArtworkCard(
     Column(
         horizontalAlignment = if (circular) Alignment.CenterHorizontally else Alignment.Start,
         modifier = modifier
+            .focusTraceItem("artwork_card", item.id)
             .width(size)
             .zIndex(if (focused) 2f else 0f)
             .then(
@@ -303,6 +304,7 @@ fun TrackRow(
     )
     Row(
         modifier = Modifier
+            .focusTraceRegion("track")
             .fillMaxWidth()
             .height(AuraSizes.trackRowHeight)
             .background(bg)
@@ -315,6 +317,7 @@ fun TrackRow(
         // reason the old hearts could not be focused.
         Row(
             modifier = Modifier
+                .focusTraceItem("track_row", focusId)
                 .weight(1f)
                 .then(
                     if (focusKeeper != null) {

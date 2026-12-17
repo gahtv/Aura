@@ -10,6 +10,8 @@ import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.AppIntents
 import com.hans.aura.ui.AppRoot
 import com.hans.aura.ui.DebugNav
+import com.hans.aura.ui.common.FocusTrace
+import com.hans.aura.ui.common.InstallFocusTrace
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
@@ -30,6 +32,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             AuraTheme {
+                if (BuildConfig.DEBUG) InstallFocusTrace("activity")
                 AppRoot()
             }
         }
@@ -56,6 +59,17 @@ class MainActivity : ComponentActivity() {
      * while a focus group (menu bar, search results) is focused.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        return if (BuildConfig.DEBUG) {
+            FocusTrace.withKey(event) { dispatchAuraKeyEvent(event) }
+        } else dispatchAuraKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (BuildConfig.DEBUG) FocusTrace.window(hasFocus)
+    }
+
+    private fun dispatchAuraKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK &&
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0

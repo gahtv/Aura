@@ -59,6 +59,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.hans.aura.AuraApp
 import com.hans.aura.ui.common.AuraTextField
 import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -373,6 +374,7 @@ fun LoginScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .focusTraceRegion("quick_connect")
                     .background(AuraColors.DialogScrimSoft),
                 contentAlignment = Alignment.Center
             ) {

@@ -62,6 +62,9 @@ import com.hans.aura.R
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.FocusTrace
+import com.hans.aura.ui.common.focusTraceItem
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.common.sharedRailThumbnail
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.nav.NavSpec
@@ -148,7 +151,7 @@ internal fun NavigationRailLayout(
     var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
     LaunchedEffect(nowPlayingFocusTick, showRail) {
         if (showRail && nowPlayingFocusTick != restoredFocusTick) {
-            nowPlayingFocus.requestFocusOnFrame()
+            nowPlayingFocus.requestFocusOnFrame(traceReason = "restore_rail")
             restoredFocusTick = nowPlayingFocusTick
         }
     }
@@ -217,7 +220,11 @@ private fun NavigationRail(
     val labelAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
     BackHandler(enabled = expanded && active) {
-        if (!onReturnToContent()) focusManager.clearFocus()
+        if (!onReturnToContent()) {
+            if (com.hans.aura.BuildConfig.DEBUG) {
+                FocusTrace.because("cleared_failed_rail_return") { focusManager.clearFocus() }
+            } else focusManager.clearFocus()
+        }
     }
     if (progress > 0f) {
         Box(Modifier.fillMaxSize().background(AuraColors.NeutralScrim.copy(alpha = 0.55f * progress)))
@@ -227,7 +234,11 @@ private fun NavigationRail(
             .width(width)
             .fillMaxHeight()
             .background(Surface)
-            .onFocusChanged { expanded = it.hasFocus }
+            .focusTraceRegion("rail")
+            .onFocusChanged {
+                if (com.hans.aura.BuildConfig.DEBUG && expanded != it.hasFocus) FocusTrace.rail(it.hasFocus)
+                expanded = it.hasFocus
+            }
             .focusRequester(railFocus)
             .focusProperties {
                 onEnter = {
@@ -280,6 +291,7 @@ private fun NavigationRail(
                     selected = selected == destination,
                     labelAlpha = labelAlpha,
                     modifier = Modifier
+                        .focusTraceItem(destination.name)
                         .focusProperties { canFocus = active }
                         .then(if (selected == destination) Modifier.focusRequester(selectedFocus) else Modifier),
                     onClick = { onSelect(destination) }
@@ -297,6 +309,7 @@ private fun NavigationRail(
             selected = selected == RailDestination.NowPlaying,
             labelAlpha = labelAlpha,
             modifier = Modifier
+                .focusTraceItem("NowPlaying")
                 .focusProperties { canFocus = active }
                 .focusRequester(nowPlayingFocus)
                 .then(if (selected == RailDestination.NowPlaying) Modifier.focusRequester(selectedFocus) else Modifier),

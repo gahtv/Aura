@@ -21,11 +21,13 @@ internal class NavidromeBrowse(
     private val biosCache = ConcurrentHashMap<String, String>()
     private val similarCache = ConcurrentHashMap<String, List<JellyfinItem>>()
     @Volatile private var artistsCache: List<JellyfinItem>? = null
+    @Volatile private var artistsCacheKey: String? = null
 
     fun clear() {
         biosCache.clear()
         similarCache.clear()
         artistsCache = null
+        artistsCacheKey = null
     }
 
     suspend fun browse(query: LibraryFilter.ItemsQuery): ItemsResponse = when {
@@ -65,17 +67,21 @@ internal class NavidromeBrowse(
         val type = albumListType(query)
         val fromYear = if (type == "byYear") if (desc) 9999 else 0 else null
         val toYear = if (type == "byYear") if (desc) 0 else 9999 else null
-        val resp = NavidromeClient.requireOk(
-            client.api.getAlbumList2(
-                type = type,
-                size = query.limit.coerceAtLeast(1),
-                offset = query.startIndex.coerceAtLeast(0),
-                fromYear = fromYear,
-                toYear = toYear,
-                genre = query.genres?.takeIf { hasGenre }
-            )
-        )
-        var items = resp.albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+        val size = query.limit.coerceAtLeast(1)
+        val offset = query.startIndex.coerceAtLeast(0)
+        var items = forVisibleFolders("MusicAlbum") { folderId ->
+            NavidromeClient.requireOk(
+                client.api.getAlbumList2(
+                    type = type,
+                    size = size,
+                    offset = offset,
+                    fromYear = fromYear,
+                    toYear = toYear,
+                    genre = query.genres?.takeIf { hasGenre },
+                    musicFolderId = folderId
+                )
+            ).albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+        }
         query.nameStartsWithOrGreater?.takeIf { it.isNotBlank() }?.let { letter ->
             items = items.filter { it.name.compareTo(letter, ignoreCase = true) >= 0 }
         }
@@ -92,23 +98,42 @@ internal class NavidromeBrowse(
             return artistTopTracks(artistId, query.limit).let { ItemsResponse(it, it.size) }
         }
         if (!query.genres.isNullOrBlank()) {
-            val resp = NavidromeClient.requireOk(client.api.getRandomSongs(size = query.limit.coerceAtLeast(1), genre = query.genres))
-            return resp.randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }.let { ItemsResponse(it, it.size) }
+            val songs = forVisibleFolders("Audio") { folderId ->
+                NavidromeClient.requireOk(
+                    client.api.getRandomSongs(size = query.limit.coerceAtLeast(1), genre = query.genres, musicFolderId = folderId)
+                ).randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            }.take(query.limit.coerceAtLeast(1))
+            return ItemsResponse(songs, songs.size)
         }
-        val resp = NavidromeClient.requireOk(
-            client.api.search3(query = "", artistCount = 0, albumCount = 0, songCount = query.limit.coerceAtLeast(1), songOffset = query.startIndex.coerceAtLeast(0))
-        )
-        val sorted = sortItems(resp.searchResult3?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }, query.sortBy, query.sortOrder)
+        val songs = forVisibleFolders("Audio") { folderId ->
+            NavidromeClient.requireOk(
+                client.api.search3(
+                    query = "",
+                    artistCount = 0,
+                    albumCount = 0,
+                    songCount = query.limit.coerceAtLeast(1),
+                    songOffset = query.startIndex.coerceAtLeast(0),
+                    musicFolderId = folderId
+                )
+            ).searchResult3?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+        }
+        val sorted = sortItems(songs, query.sortBy, query.sortOrder)
         val total = if (sorted.size < query.limit) query.startIndex + sorted.size else query.startIndex + sorted.size + 1
         return ItemsResponse(items = sorted, totalRecordCount = total, startIndex = query.startIndex)
     }
 
     suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int, letter: String? = null): ItemsResponse {
-        val all = artistsCache ?: NavidromeClient.requireOk(client.api.getArtists())
-            .artists?.index.orEmpty().flatMap { it.artist }
-            .map { remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST) }
-            .also { artistsCache = it }
-        val filtered = if (!letter.isNullOrBlank()) all.filter { it.name.compareTo(letter, ignoreCase = true) >= 0 } else all
+        val key = LibraryFilter.cacheSuffix()
+        val all = if (artistsCacheKey == key) artistsCache else null
+        val resolved = all ?: forVisibleFolders("MusicArtist") { folderId ->
+            NavidromeClient.requireOk(client.api.getArtists(musicFolderId = folderId))
+                .artists?.index.orEmpty().flatMap { it.artist }
+                .map { remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST) }
+        }.also {
+            artistsCache = it
+            artistsCacheKey = key
+        }
+        val filtered = if (!letter.isNullOrBlank()) resolved.filter { it.name.compareTo(letter, ignoreCase = true) >= 0 } else resolved
         return slicePage(sortItems(filtered, sortBy, sortOrder), startIndex, limit)
     }
 
@@ -158,13 +183,21 @@ internal class NavidromeBrowse(
 
     suspend fun search(term: String, limit: Int): ItemsResponse {
         val perBucket = (limit / 3).coerceAtLeast(10)
-        val sr = NavidromeClient.requireOk(
-            client.api.search3(query = term, artistCount = perBucket, albumCount = perBucket, songCount = perBucket)
-        ).searchResult3 ?: return ItemsResponse()
-        val combined = buildList {
-            sr.artist.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST)) }
-            sr.album.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM)) }
-            sr.song.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.SONG)) }
+        val combined = forVisibleFolders("Audio,MusicAlbum,MusicArtist") { folderId ->
+            val sr = NavidromeClient.requireOk(
+                client.api.search3(
+                    query = term,
+                    artistCount = perBucket,
+                    albumCount = perBucket,
+                    songCount = perBucket,
+                    musicFolderId = folderId
+                )
+            ).searchResult3 ?: return@forVisibleFolders emptyList()
+            buildList {
+                sr.artist.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST)) }
+                sr.album.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM)) }
+                sr.song.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.SONG)) }
+            }
         }.take(limit)
         return ItemsResponse(items = combined, totalRecordCount = combined.size)
     }
@@ -174,6 +207,22 @@ internal class NavidromeBrowse(
             .filter { it.value.isNotBlank() }.map { it.toJellyfinItem() }.sortedBy { it.name.lowercase() }
 
     companion object {
+        internal suspend fun forVisibleFolders(
+            includeItemTypes: String? = "Audio",
+            fetch: suspend (musicFolderId: String?) -> List<JellyfinItem>
+        ): List<JellyfinItem> {
+            if (!LibraryFilter.isActive()) return fetch(null)
+            val visible = LibraryFilter.librariesFor(includeItemTypes).map { it.id }
+            if (visible.isEmpty()) return emptyList()
+            if (visible.size == 1) return fetch(visible.single())
+            val seen = LinkedHashSet<String>()
+            return buildList {
+                for (folderId in visible) {
+                    fetch(folderId).forEach { if (seen.add(it.id)) add(it) }
+                }
+            }
+        }
+
         fun albumListType(query: LibraryFilter.ItemsQuery): String = when {
             query.filters?.contains("IsFavorite", ignoreCase = true) == true -> "starred"
             !query.genres.isNullOrBlank() -> "byGenre"

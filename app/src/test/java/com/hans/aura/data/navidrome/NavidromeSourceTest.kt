@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.LibraryFilter
+import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Lrclib
 import com.hans.aura.data.LyricLine
 import com.hans.aura.data.MediaRepository
@@ -77,6 +78,8 @@ class NavidromeSourceTest {
 
     @After
     fun tearDown() {
+        Prefs.hiddenLibraries = emptySet()
+        Prefs.knownLibraries = emptyList()
         server.shutdown()
         MusicSources.reset()
     }
@@ -307,6 +310,37 @@ class NavidromeSourceTest {
         )
         gate.complete(Unit)
         assertEquals(null, server.takeRequest(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun `hidden music folder scopes albums, tracks, artists, search, and liked queries`() = runBlocking {
+        Prefs.knownLibraries = listOf(
+            LibraryRef(id = "1", name = "Main Music", collectionType = "music"),
+            LibraryRef(id = "2", name = "Kids", collectionType = "music")
+        )
+        Prefs.hiddenLibraries = setOf("2")
+
+        server.enqueue(okJson("""{"albumList2":{"album":[{"id":"al-1","name":"Visible Album"}]}}"""))
+        val albums = source.browse(LibraryFilter.ItemsQuery(includeItemTypes = "MusicAlbum", limit = 10))
+        assertEquals(listOf("Visible Album"), albums.items.map { it.name })
+        assertEquals("1", server.takeRequest().requestUrl!!.queryParameter("musicFolderId"))
+
+        server.enqueue(okJson("""{"searchResult3":{"song":[{"id":"tr-1","title":"Visible Song"}]}}"""))
+        source.browse(LibraryFilter.ItemsQuery(includeItemTypes = "Audio", limit = 10))
+        assertEquals("1", server.takeRequest().requestUrl!!.queryParameter("musicFolderId"))
+
+        server.enqueue(okJson("""{"artists":{"index":[{"name":"A","artist":[{"id":"ar-1","name":"Visible Artist"}]}]}}"""))
+        val artists = source.artists("SortName", "Ascending", 10, 0)
+        assertEquals(listOf("Visible Artist"), artists.items.map { it.name })
+        assertEquals("1", server.takeRequest().requestUrl!!.queryParameter("musicFolderId"))
+
+        server.enqueue(okJson("""{"searchResult3":{"song":[{"id":"tr-2","title":"Found"}]}}"""))
+        source.search("Found", 10)
+        assertEquals("1", server.takeRequest().requestUrl!!.queryParameter("musicFolderId"))
+
+        server.enqueue(okJson("""{"starred2":{"song":[{"id":"tr-3","title":"Liked"}]}}"""))
+        source.browseLiked("SortName", "Ascending", 0, 10)
+        assertEquals("1", server.takeRequest().requestUrl!!.queryParameter("musicFolderId"))
     }
 
     @Test

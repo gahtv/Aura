@@ -214,8 +214,10 @@ class NavidromeSource(
 
     override suspend fun browseLiked(sortBy: String, sortOrder: String, startIndex: Int, limit: Int): ItemsResponse =
         withContext(Dispatchers.IO) {
-            val songs = NavidromeClient.requireOk(client.api.getStarred2()).starred2?.song.orEmpty()
-                .map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            val songs = NavidromeBrowse.forVisibleFolders("Audio") { folderId ->
+                NavidromeClient.requireOk(client.api.getStarred2(musicFolderId = folderId)).starred2?.song.orEmpty()
+                    .map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            }
             NavidromeBrowse.slicePage(NavidromeBrowse.sortItems(songs, sortBy, sortOrder), startIndex, limit)
         }
 
@@ -250,8 +252,10 @@ class NavidromeSource(
                 emptyList()
             }
             if (similar.isNotEmpty()) return@withContext similar
-            NavidromeClient.requireOk(client.api.getRandomSongs(size = limit))
-                .randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            NavidromeBrowse.forVisibleFolders("Audio") { folderId ->
+                NavidromeClient.requireOk(client.api.getRandomSongs(size = limit, musicFolderId = folderId))
+                    .randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            }.take(limit)
         }
 
     override suspend fun artistInstantMix(artistId: String, userId: String, limit: Int): List<JellyfinItem> =
@@ -259,8 +263,10 @@ class NavidromeSource(
 
     override suspend fun genreInstantMix(genreName: String, userId: String, limit: Int): List<JellyfinItem> =
         withContext(Dispatchers.IO) {
-            NavidromeClient.requireOk(client.api.getRandomSongs(size = limit, genre = genreName))
-                .randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            NavidromeBrowse.forVisibleFolders("Audio") { folderId ->
+                NavidromeClient.requireOk(client.api.getRandomSongs(size = limit, genre = genreName, musicFolderId = folderId))
+                    .randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            }.take(limit)
         }
 
     // ---- Lyrics, Play History, Atmos & Libraries ---------------------------
@@ -287,8 +293,10 @@ class NavidromeSource(
 
     override suspend fun recentlyPlayed(limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
         if (limit <= 0) return@withContext emptyList()
-        NavidromeClient.requireOk(client.api.getAlbumList2(type = "recent", size = limit))
-            .albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+        NavidromeBrowse.forVisibleFolders("MusicAlbum") { folderId ->
+            NavidromeClient.requireOk(client.api.getAlbumList2(type = "recent", size = limit, musicFolderId = folderId))
+                .albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+        }.take(limit)
     }
 
     override suspend fun atmosAlbums(sortBy: String, desc: Boolean, favoritesOnly: Boolean, startIndex: Int, limit: Int) = ItemsResponse()

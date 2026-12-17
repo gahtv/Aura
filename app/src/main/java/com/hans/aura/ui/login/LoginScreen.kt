@@ -1,37 +1,21 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.hans.aura.ui.login
 
-import android.view.InputDevice
-import android.view.KeyCharacterMap
-import android.view.KeyEvent.FLAG_SOFT_KEYBOARD
-import android.view.ViewTreeObserver
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.KeyboardActionHandler
-import androidx.compose.ui.res.stringResource
-import androidx.tv.material3.Button
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,44 +24,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.tv.material3.Button
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.hans.aura.AuraApp
 import com.hans.aura.R
-import com.hans.aura.ui.common.AuraTextField
-import com.hans.aura.ui.common.UiText
-import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.CoordinatedFocusScope
-import com.hans.aura.ui.common.Dpad
-import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.FocusRecovery
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.common.ScopeKind
-import com.hans.aura.ui.common.TargetKey
-import com.hans.aura.ui.common.coordinatedFocusTarget
-import com.hans.aura.ui.common.focusTraceRegion
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.theme.AuraColors
-import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
@@ -85,15 +50,6 @@ import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** The open Quick Connect panel: the code to read out, and what to poll for. */
-private data class QuickConnectPanel(
-    val code: String,
-    val serverUrl: String,
-    /** Null in the debug/demo panel, which never touches the network. */
-    val secret: String?,
-    val demo: Boolean
-)
 
 @Composable
 fun LoginScreen(
@@ -120,8 +76,6 @@ private fun LoginForm(
     debugStartQuickConnect: Boolean,
     focusSuspended: Boolean
 ) {
-    // Prefilled after "Sign in again" (the server address survives the
-    // sign-out); empty after "Change server" / a fresh install.
     var serverUrl by remember { mutableStateOf(initialServerUrl.orEmpty()) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -168,16 +122,11 @@ private fun LoginForm(
     fun cancelQuickConnect() {
         qcJob?.cancel()
         qcJob = null
-        if (qcPanel != null) android.util.Log.i("AURA_QC", "cancelled by user")
+        if (qcPanel != null) Log.i("AURA_QC", "cancelled by user")
         qcPanel = null
         restoreCodeOpener = true
     }
 
-    /**
-     * Quick Connect: ask the server for a code, show it, and poll until another
-     * Jellyfin client authorises it. This is the only way to sign in on a TV
-     * without typing a password with a D-pad.
-     */
     fun startQuickConnect() {
         if (busy) return
         val server = serverUrl.trim()
@@ -189,79 +138,18 @@ private fun LoginForm(
         error = null
         qcOrigin = runtime?.actualTarget()?.takeIf { it.scope == focusScope }
         qcJob = scope.launch {
-            val api = runCatchingCancellable { app.jellyfin.apiForServer(server) }.getOrElse {
-                busy = false
-                error = UiText.Res(R.string.login_error_invalid_server)
-                restoreCodeOpener = true
-                return@launch
-            }
-            val enabled = runCatchingCancellable { api.quickConnectEnabled() }.getOrElse { e ->
-                busy = false
-                error = UiText.Res(R.string.login_error_unreachable, listOf(e.message))
-                restoreCodeOpener = true
-                android.util.Log.i("AURA_QC", "enabled check failed: ${e.message}")
-                return@launch
-            }
-            if (!enabled) {
-                busy = false
-                error = UiText.Res(R.string.quick_connect_error_disabled)
-                restoreCodeOpener = true
-                android.util.Log.i("AURA_QC", "disabled on $server")
-                return@launch
-            }
-            val res = runCatchingCancellable { api.quickConnectInitiate() }.getOrElse { e ->
-                busy = false
-                error = UiText.Res(R.string.quick_connect_error_start, listOf(e.message))
-                restoreCodeOpener = true
-                android.util.Log.i("AURA_QC", "initiate failed: ${e.message}")
-                return@launch
-            }
-            val code = res.code
-            if (code.isNullOrBlank() || res.secret.isBlank()) {
-                busy = false
-                error = UiText.Res(R.string.quick_connect_error_no_code)
-                restoreCodeOpener = true
-                android.util.Log.i("AURA_QC", "initiate returned no code/secret")
-                return@launch
-            }
-            busy = false
-            qcPanel = QuickConnectPanel(code = code, serverUrl = server, secret = res.secret, demo = false)
-            android.util.Log.i("AURA_QC", "waiting for approval")
-
-            // Poll for up to ~4 minutes; the user has to pick up another device.
-            repeat(120) {
-                delay(2000)
-                // A failed poll is transient and retried next tick; cancellation is rethrown.
-                val state = runCatchingCancellable { api.quickConnectConnect(res.secret) }.getOrNull()
-                if (state?.authenticated == true) {
-                    android.util.Log.i("AURA_QC", "authorised — exchanging the secret for a token")
-                    runCatchingCancellable { app.jellyfin.signInWithQuickConnect(server, res.secret) }
-                        .onSuccess { s ->
-                            android.util.Log.i(
-                                "AURA_QC",
-                                "signed in via quick connect user=${s.userName} host=${com.hans.aura.data.AuthStore.host(s.serverUrl)}"
-                            )
-                            qcPanel = null
-                            onSignedIn()
-                        }
-                        .onFailure { e ->
-                            android.util.Log.i("AURA_QC", "token exchange failed: ${e.message}")
-                            qcPanel = null
-                            error = UiText.Res(R.string.quick_connect_error_finish, listOf(e.message))
-                            restoreCodeOpener = true
-                        }
-                    return@launch
-                }
-            }
-            android.util.Log.i("AURA_QC", "timed out waiting for authorisation")
-            qcPanel = null
-            error = UiText.Res(R.string.quick_connect_error_timeout)
-            restoreCodeOpener = true
+            runQuickConnect(
+                app = app,
+                server = server,
+                onBusyChange = { busy = it },
+                onError = { error = it },
+                onPanelChange = { qcPanel = it },
+                onRestoreOpener = { restoreCodeOpener = true },
+                onSignedIn = onSignedIn
+            )
         }
     }
 
-    // Debug deep link (aura_debug_screen quickconnect): panel with a fake code,
-    // no network, so the layout can be checked headlessly.
     LaunchedEffect(debugDemoCode) {
         if (debugDemoCode != null) {
             qcPanel = QuickConnectPanel(
@@ -270,16 +158,13 @@ private fun LoginForm(
                 secret = null,
                 demo = true
             )
-            android.util.Log.i("AURA_QC", "demo panel code=$debugDemoCode")
+            Log.i("AURA_QC", "demo panel code=$debugDemoCode")
         }
     }
 
-    // Debug deep link: --es aura_debug_screen quickconnect --es aura_debug_auth
-    // qcstart runs the real initiate/poll flow against the prefilled URL, so the
-    // end-to-end path is testable without driving the D-pad through the form.
     LaunchedEffect(debugStartQuickConnect) {
         if (debugStartQuickConnect) {
-            android.util.Log.i("AURA_QC", "debug start for server=${serverUrl.trim()}")
+            Log.i("AURA_QC", "debug start for server=${serverUrl.trim()}")
             delay(400)
             startQuickConnect()
         }
@@ -326,46 +211,18 @@ private fun LoginForm(
             )
             if (savedProfiles.isNotEmpty()) {
                 Spacer(Modifier.height(AuraSpacing.lg))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    savedProfiles.forEach { profile ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = graph.modifier(runtime, focusScope, "profile:${profile.userId}", qcPanel == null) {
-                                lastFocused = it
-                            }
-                                .clip(AuraShapes.control)
-                                .clickable {
-                                    app.jellyfin.auth.save(profile)
-                                    onSignedIn()
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(com.hans.aura.ui.theme.Accent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = profile.userName.take(1).uppercase(),
-                                    color = AuraColors.OnAccent,
-                                    fontSize = AuraTypography.title
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = profile.userName,
-                                color = com.hans.aura.ui.theme.TextPrimary,
-                                fontSize = AuraTypography.caption
-                            )
-                        }
+                SavedProfileRow(
+                    profiles = savedProfiles,
+                    graph = graph,
+                    runtime = runtime,
+                    focusScope = focusScope,
+                    enabled = qcPanel == null,
+                    onFocusKey = { lastFocused = it },
+                    onSelect = { profile ->
+                        app.jellyfin.auth.save(profile)
+                        onSignedIn()
                     }
-                }
+                )
                 Spacer(Modifier.height(AuraSpacing.lg))
             } else {
                 Spacer(Modifier.height(AuraSpacing.xxl))
@@ -428,7 +285,6 @@ private fun LoginForm(
                 Text(stringResource(if (busy) R.string.login_signing_in else R.string.login_sign_in))
             }
             Spacer(Modifier.height(AuraSpacing.sm))
-            // Sign in from a phone/computer: no password typed on the TV remote.
             Button(
                 onClick = { startQuickConnect() },
                 enabled = canUseCode && qcPanel == null,
@@ -440,167 +296,10 @@ private fun LoginForm(
             }
         }
 
-        // Quick Connect panel — screen root, over the form, holding focus.
         qcPanel?.let { panel ->
             CoordinatedFocusScope("quick_connect", ScopeKind.Modal) {
                 QuickConnectOverlay(panel, ::cancelQuickConnect, focusSuspended)
             }
         }
-    }
-}
-
-@Composable
-private fun QuickConnectOverlay(panel: QuickConnectPanel, onCancel: () -> Unit, focusSuspended: Boolean) {
-    BackHandler(onBack = onCancel)
-    val runtime = LocalFocusRuntime.current
-    val scope = LocalFocusScope.current
-    val cancelModifier = if (runtime != null && scope != null) {
-        val cancel = FocusId(scope, QuickConnectRegion, TargetKey(CancelCode))
-        FocusRecovery(runtime, scope, if (focusSuspended) emptyList() else listOf(cancel))
-        Modifier.coordinatedFocusTarget(runtime, cancel, ownsMovement = true) {
-            if (it == Dpad.Ok || it == Dpad.Back) Edge.DelegateToSystem else Edge.Stay
-        }
-    } else {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(focus) { focus.requestFocus() }
-        Modifier.focusRequester(focus)
-    }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .focusTraceRegion("quick_connect")
-                    .background(AuraColors.DialogScrimSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    Modifier
-                        .width(AuraSizes.loginPanelWidth)
-                        .clip(AuraShapes.dialog)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            AuraSizes.hairline,
-                            com.hans.aura.ui.theme.Border,
-                            AuraShapes.dialog
-                        )
-                        // Trap the cursor inside the panel; DOWN must not fall
-                        // back into the login form behind the scrim.
-                        .focusProperties { onExit = { cancelFocusChange() } }
-                        .focusGroup()
-                        .padding(AuraSpacing.xl),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(stringResource(R.string.quick_connect_title), fontSize = AuraTypography.headline, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(AuraSpacing.sm))
-                    Text(
-                        stringResource(R.string.quick_connect_instructions),
-                        fontSize = AuraTypography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(AuraSpacing.lg))
-                    Text(
-                        text = panel.code,
-                        fontSize = AuraTypography.hero,
-                        letterSpacing = 12.sp,
-                        color = com.hans.aura.ui.theme.Accent
-                    )
-                    Spacer(Modifier.height(AuraSpacing.md))
-                    Text(
-                        panel.serverUrl,
-                        fontSize = AuraTypography.label,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(AuraSpacing.xs))
-                    Text(
-                        if (panel.demo) "Demo panel (debug build)" else stringResource(R.string.quick_connect_waiting),
-                        fontSize = AuraTypography.label,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(AuraSpacing.lg))
-                    Button(
-                        onClick = onCancel,
-                        modifier = cancelModifier
-                    ) { Text(stringResource(R.string.action_cancel)) }
-                }
-            }
-}
-
-@Composable
-private fun loginImeVisible(): Boolean {
-    val view = LocalView.current
-    var visible by remember(view) { mutableStateOf(false) }
-    DisposableEffect(view) {
-        val updateVisibility = ViewTreeObserver.OnGlobalLayoutListener {
-            visible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        }
-        updateVisibility.onGlobalLayout()
-        view.viewTreeObserver.addOnGlobalLayoutListener(updateVisibility)
-        onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(updateVisibility) }
-    }
-    return visible
-}
-
-@Composable
-private fun LoginTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    imeAction: ImeAction,
-    keepKeyboardOpen: Boolean,
-    modifier: Modifier = Modifier,
-    secure: Boolean = false,
-    onKeyboardAction: KeyboardActionHandler? = null
-) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    var keyboardActivated by remember { mutableStateOf(false) }
-    LaunchedEffect(keepKeyboardOpen) {
-        if (!keepKeyboardOpen) keyboardActivated = false
-    }
-
-    fun activateKeyboard() {
-        if (keyboardActivated || keepKeyboardOpen) keyboard?.show() else keyboardActivated = true
-    }
-
-    AuraTextField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = placeholder,
-        modifier = modifier
-            .width(AuraSizes.loginFormWidth)
-            .focusRequester(focusRequester)
-            .onFocusChanged { if (!it.isFocused) keyboardActivated = false }
-            .onPreviewKeyEvent { event ->
-                if (!event.isLoginActivationKey()) return@onPreviewKeyEvent false
-                if (event.type == KeyEventType.KeyUp) activateKeyboard()
-                true
-            }
-            .semantics {
-                onClick {
-                    if (!focusRequester.requestFocus()) return@onClick false
-                    activateKeyboard()
-                    true
-                }
-            },
-        secure = secure,
-        keyboardOptions = KeyboardOptions(
-            imeAction = imeAction,
-            showKeyboardOnFocus = keyboardActivated || keepKeyboardOpen
-        ),
-        onKeyboardAction = onKeyboardAction
-    )
-}
-
-private fun KeyEvent.isLoginActivationKey(): Boolean {
-    if (nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD != 0) return false
-    return when (key) {
-        Key.DirectionCenter -> true
-        Key.Enter, Key.NumPadEnter -> {
-            val event = nativeKeyEvent
-            val isAlphabeticKeyboard = event.device?.let {
-                it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
-            } ?: (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD)
-            event.isFromSource(InputDevice.SOURCE_DPAD) || !isAlphabeticKeyboard
-        }
-        else -> false
     }
 }

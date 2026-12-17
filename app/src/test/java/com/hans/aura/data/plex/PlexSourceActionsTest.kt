@@ -208,6 +208,34 @@ class PlexSourceActionsTest {
         }
     }
 
+    @Test
+    fun browseWithPlaylistParentIdLoadsPlaylistItems() = runTest {
+        server.dispatcher = actionsDispatcher()
+        val baseUrl = server.url("").toString().trimEnd('/')
+        client.signIn(baseUrl, "tok-pl-browse")
+
+        // Uncached playlist parentId (e.g. Play Next / Add to Queue shortcut) falls back to /playlists/{id}/items.
+        val uncached = source.browse(
+            com.hans.aura.data.LibraryFilter.ItemsQuery(parentId = "700", includeItemTypes = "Audio"),
+            cachePrefix = null
+        )
+        assertEquals(listOf("300", "301"), uncached.items.map { it.id })
+
+        // Cached playlist parentId (after browsing playlists) goes straight to /playlists/{id}/items.
+        source.browse(
+            com.hans.aura.data.LibraryFilter.ItemsQuery(includeItemTypes = "Playlist"),
+            cachePrefix = null
+        )
+        requests.clear()
+        val cached = source.browse(
+            com.hans.aura.data.LibraryFilter.ItemsQuery(parentId = "700", includeItemTypes = "Audio"),
+            cachePrefix = null
+        )
+        assertEquals(listOf("300", "301"), cached.items.map { it.id })
+        assertTrue(requests.none { it.path?.startsWith("/library/metadata/700/children") == true })
+        assertTrue(requests.any { it.path == "/playlists/700/items" })
+    }
+
     private fun actionsDispatcher(): Dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             requests += request

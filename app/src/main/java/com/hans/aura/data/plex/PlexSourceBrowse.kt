@@ -15,14 +15,7 @@ internal suspend fun PlexSource.browseImpl(
 ): ItemsResponse = withContext(ioDispatcher) {
     val response = when {
         !query.searchTerm.isNullOrBlank() -> searchImpl(query.searchTerm, query.limit)
-        !query.parentId.isNullOrBlank() -> {
-            val container = client.api.metadataChildren(
-                ratingKey = query.parentId,
-                start = query.startIndex.takeIf { it > 0 },
-                size = query.limit
-            ).mediaContainer
-            toItemsResponse(container, query.startIndex)
-        }
+        !query.parentId.isNullOrBlank() -> browseParentChildren(query)
         !query.ids.isNullOrBlank() -> browseByIds(query)
         query.includeItemTypes.equals("Playlist", ignoreCase = true) -> browsePlaylists(
             sortBy = query.sortBy,
@@ -204,6 +197,58 @@ internal suspend fun PlexSource.resolveGenreParam(genreName: String): String {
     genreIdsByName[key]?.let { return it }
     genresImpl()
     return genreIdsByName[key] ?: genreName.trim()
+}
+
+private suspend fun PlexSource.browseParentChildren(query: LibraryFilter.ItemsQuery): ItemsResponse {
+    val parentId = query.parentId.orEmpty()
+    if (metadataCache[parentId]?.type.equals("playlist", ignoreCase = true)) {
+        return browsePlaylistChildren(parentId, query.startIndex, query.limit)
+    }
+    return try {
+        val container = client.api.metadataChildren(
+            ratingKey = parentId,
+            start = query.startIndex.takeIf { it > 0 },
+            size = query.limit
+        ).mediaContainer
+        val mapped = toItemsResponse(container, query.startIndex)
+        if (mapped.items.isNotEmpty()) mapped else {
+            tryPlaylistChildrenFallback(parentId, query.startIndex, query.limit) ?: mapped
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (e: retrofit2.HttpException) {
+        if (e.code() == 404) {
+            tryPlaylistChildrenFallback(parentId, query.startIndex, query.limit) ?: throw e
+        } else {
+            throw e
+        }
+    }
+}
+
+private suspend fun PlexSource.browsePlaylistChildren(
+    playlistId: String,
+    startIndex: Int,
+    limit: Int
+): ItemsResponse {
+    val items = playlistItemsImpl(playlistId)
+    return ItemsResponse(
+        items = items.drop(startIndex).take(limit),
+        totalRecordCount = items.size,
+        startIndex = startIndex
+    )
+}
+
+private suspend fun PlexSource.tryPlaylistChildrenFallback(
+    parentId: String,
+    startIndex: Int,
+    limit: Int
+): ItemsResponse? = try {
+    browsePlaylistChildren(parentId, startIndex, limit).takeIf { it.items.isNotEmpty() }
+} catch (c: CancellationException) {
+    throw c
+} catch (_: Exception) {
+    // Parent was not a playlist; preserve the original metadataChildren result or error.
+    null
 }
 
 private suspend fun PlexSource.browseByIds(query: LibraryFilter.ItemsQuery): ItemsResponse {

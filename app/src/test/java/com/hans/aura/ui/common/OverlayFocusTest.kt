@@ -28,6 +28,7 @@ import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Session
 import com.hans.aura.remote.MirrorPairingOverlay
+import com.hans.aura.ui.login.LoginScreen
 import com.hans.aura.ui.playlist.PlaylistPickerDialog
 import com.hans.aura.ui.player.PlaybackError
 import com.hans.aura.ui.theme.AuraTheme
@@ -119,6 +120,28 @@ class OverlayFocusTest {
         compose.runOnIdle { origin.value = false }
         back()
         node("Fallback").assertIsFocused()
+    }
+
+    @Test
+    fun signedOutMirrorReturnsToTheFocusedLoginField() {
+        val mirror = mutableStateOf(false)
+        install {
+            LoginScreen(
+                ApplicationProvider.getApplicationContext<AuraApp>(),
+                onSignedIn = {},
+                initialServerUrl = "http://fixture.test"
+            )
+            if (mirror.value) MirrorPairingOverlay(
+                "Fixture",
+                onAllow = { mirror.value = false },
+                onDeny = { mirror.value = false }
+            )
+        }
+        node("Username").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.runOnIdle { mirror.value = true }
+        node("Allow").assertIsFocused()
+        back()
+        node("Username").assertIsFocused()
     }
 
     @Test

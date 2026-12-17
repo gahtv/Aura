@@ -464,22 +464,24 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
         // "Sign in again" leaves the server address behind, so the login
         // screen comes back with the URL already filled in; "change server"
         // clears it and this is null.
-        Box(Modifier.focusRequester(loginFocus).focusGroup()) {
-        LoginScreen(
-            app = app,
-            initialServerUrl = app.jellyfin.auth.lastServerUrl,
-            debugDemoCode = if (debugLink?.screen == "quickconnect" && debugLink?.auth != "qcstart") "123456" else null,
-            debugStartQuickConnect = debugLink?.screen == "quickconnect" && debugLink?.auth == "qcstart",
-            onSignedIn = {
-                onSignedIn()
-                val s = app.jellyfin.auth.session
-                android.util.Log.i(
-                    "AURA_AUTH",
-                    "signed in: server=${com.hans.aura.data.AuthStore.host(s?.serverUrl)} " +
-                        "user=${s?.userName}"
+        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+            Box(Modifier.focusRequester(loginFocus).focusGroup()) {
+                LoginScreen(
+                    app = app,
+                    initialServerUrl = app.jellyfin.auth.lastServerUrl,
+                    debugDemoCode = if (debugLink?.screen == "quickconnect" && debugLink?.auth != "qcstart") "123456" else null,
+                    debugStartQuickConnect = debugLink?.screen == "quickconnect" && debugLink?.auth == "qcstart",
+                    onSignedIn = {
+                        onSignedIn()
+                        val s = app.jellyfin.auth.session
+                        android.util.Log.i(
+                            "AURA_AUTH",
+                            "signed in: server=${com.hans.aura.data.AuthStore.host(s?.serverUrl)} " +
+                                "user=${s?.userName}"
+                        )
+                    }
                 )
             }
-        )
         }
         // A remote can pair before anyone signs in on the TV.
         CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(loginFocus)) { MirrorPairingHost() }

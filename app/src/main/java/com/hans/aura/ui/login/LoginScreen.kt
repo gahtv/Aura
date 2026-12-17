@@ -58,6 +58,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hans.aura.AuraApp
 import com.hans.aura.ui.common.AuraTextField
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.theme.AuraColors
@@ -274,6 +281,7 @@ fun LoginScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
+                                .mirrorReturnTarget("profile:${profile.serverUrl}:${profile.userId}")
                                 .clip(AuraShapes.control)
                                 .clickable {
                                     app.jellyfin.auth.save(profile)
@@ -320,7 +328,8 @@ fun LoginScreen(
                     onValueChange = { serverUrl = it },
                     placeholder = "http://server:8096",
                     imeAction = ImeAction.Next,
-                    keepKeyboardOpen = keepKeyboardOpen
+                    keepKeyboardOpen = keepKeyboardOpen,
+                    modifier = Modifier.mirrorReturnTarget("server")
                 )
                 LoginTextField(
                     value = username,
@@ -328,7 +337,7 @@ fun LoginScreen(
                     placeholder = "Username",
                     imeAction = ImeAction.Next,
                     keepKeyboardOpen = keepKeyboardOpen,
-                    modifier = Modifier.focusRequester(usernameFocus)
+                    modifier = Modifier.mirrorReturnTarget("username").focusRequester(usernameFocus)
                 )
                 LoginTextField(
                     value = password,
@@ -337,6 +346,7 @@ fun LoginScreen(
                     secure = true,
                     imeAction = ImeAction.Done,
                     keepKeyboardOpen = keepKeyboardOpen,
+                    modifier = Modifier.mirrorReturnTarget("password"),
                     onKeyboardAction = { submitPassword() }
                 )
             }
@@ -350,7 +360,7 @@ fun LoginScreen(
             Button(
                 onClick = { submitPassword() },
                 enabled = !busy && serverUrl.isNotBlank() && username.isNotBlank(),
-                modifier = Modifier.width(AuraSizes.loginFormWidth)
+                modifier = Modifier.mirrorReturnTarget("sign-in").width(AuraSizes.loginFormWidth)
             ) {
                 Text(if (busy) "Signing in..." else "Sign in")
             }
@@ -359,7 +369,7 @@ fun LoginScreen(
             Button(
                 onClick = { startQuickConnect() },
                 enabled = !busy && serverUrl.isNotBlank(),
-                modifier = Modifier.width(AuraSizes.loginFormWidth)
+                modifier = Modifier.mirrorReturnTarget("quick-connect").width(AuraSizes.loginFormWidth)
             ) {
                 Text("Sign in with a code")
             }
@@ -430,6 +440,15 @@ fun LoginScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Modifier.mirrorReturnTarget(key: String): Modifier {
+    val runtime = LocalFocusRuntime.current ?: return this
+    val scope = LocalFocusScope.current ?: return this
+    return coordinatedFocusTarget(runtime, FocusId(scope, RegionId("login"), TargetKey(key))) {
+        Edge.DelegateToSystem
     }
 }
 

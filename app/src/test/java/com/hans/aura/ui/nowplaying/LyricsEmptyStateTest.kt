@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
+import com.hans.aura.data.LyricCredits
 import com.hans.aura.data.LyricsResult
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
@@ -241,6 +243,22 @@ class LyricsEmptyStateTest {
             next.assertIsFocused()
             compose.mainClock.advanceTimeBy(4_500)
             compose.onNodeWithText("Line 50").assertIsDisplayed()
+        }
+
+    @Test
+    fun downOnLastLyricRevealsCreditsAndKeepsFocus() =
+        withCoordinatedLyrics(
+            List(25) { TimedLyricLine(it * 1000L, "Line $it", credits = LyricCredits(writers = listOf("Test writer"))) }
+        ) { runtime, seek ->
+            seek(24_000)
+            val last = compose.onNodeWithText("Line 24")
+            last.assertIsDisplayed()
+            last.performSemanticsAction(SemanticsActions.RequestFocus)
+            val credits = compose.onNodeWithText("Written by: Test writer")
+            credits.assertIsNotDisplayed()
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
+            credits.assertIsDisplayed()
+            last.assertIsFocused()
         }
 
     @Test

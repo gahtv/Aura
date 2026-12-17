@@ -257,6 +257,9 @@ internal fun LyricsPane(
             }
     ) {
         val loadedLines = lines
+        val credits = loadedLines?.firstOrNull()?.credits?.takeIf {
+            it.writers.isNotEmpty() || it.transcribers.isNotEmpty()
+        }
         val multipleVoices = loadedLines.orEmpty().mapNotNull { it.voice?.id }.distinct().size >= 2
         when {
             item == null -> if (!ambient) {
@@ -344,10 +347,14 @@ internal fun LyricsPane(
                             // trap on a node that is about to decompose.
                             .focusTraceItem("lyric_line")
                             .then(if (coordinated) {
-                                Modifier.coordinatedFocusTarget(checkNotNull(runtime), lineId(i), ownsMovement = true) {
+                                Modifier.coordinatedFocusTarget(
+                                    checkNotNull(runtime), lineId(i), ownsMovement = true,
+                                    runAction = { scope.launch { listState.animateScrollToItem(listIndex(i)) } }
+                                ) {
                                     if (synced && (it == Dpad.Up || it == Dpad.Down)) ++browseInput
                                     when {
                                         it == Dpad.Down && i < loadedLines.lastIndex -> Edge.Move(lineId(i + 1))
+                                        it == Dpad.Down && credits != null -> Edge.Run("show_credits")
                                         it == Dpad.Up && i > 0 -> Edge.Move(lineId(i - 1))
                                         it == Dpad.Up -> if (synced) Edge.Move(timingId(false)) else toHeader()
                                         else -> Edge.Stay
@@ -404,8 +411,7 @@ internal fun LyricsPane(
                     // After the part's last line, so the current-line anchor stays on the text.
                     if (endsSongPart(loadedLines, i)) Spacer(Modifier.height(AuraSpacing.lyricPartGap))
                 }
-                val credits = loadedLines.first().credits
-                if (credits.writers.isNotEmpty() || credits.transcribers.isNotEmpty()) {
+                if (credits != null) {
                     item { LyricCreditsFooter(credits) }
                 }
                 // Enough trailing scroll range for the final line to reach the anchor.

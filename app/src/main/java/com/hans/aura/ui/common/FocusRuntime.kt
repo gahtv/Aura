@@ -72,6 +72,16 @@ internal class FocusRuntime {
 
     fun actualTarget(): FocusId? = model.observation(ActivityWindow)
 
+    fun canEnterRail(): Boolean = model.canEnterRail()
+
+    fun railFocused(id: ScopeId, focused: Boolean) {
+        if (focused) {
+            if (!model.canEnterRail() || model.owner == id) return
+            model.activateRail(id, FocusDecision(model.owner, actualTarget(), Edge.OpenRail))
+            refreshObservation()
+        } else model.releaseRail(id)
+    }
+
     fun returnFromRail(origin: FocusId, fallback: () -> Unit): Boolean =
         startHandoff(model.restoreCandidates(origin), FocusCause.RailReturn, fallback)
 

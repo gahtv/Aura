@@ -94,9 +94,8 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
 
     fun activateDestination(id: ScopeId) {
         check(scopes[id]?.contract?.kind == ScopeKind.Destination)
-        if (destination == id && rail == null) return
+        if (destination == id) return
         destination = id
-        rail = null
         cancel()
     }
 
@@ -105,6 +104,14 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
         if (modals.isNotEmpty() || decision.owner != owner || decision.edge != Edge.OpenRail) return
         rail = id
         cancel()
+    }
+
+    fun canEnterRail(): Boolean = modals.isEmpty() && destination != null
+
+    fun releaseRail(id: ScopeId) {
+        if (rail != id) return
+        rail = null
+        if (pending?.target?.scope == id) cancel()
     }
 
     fun updateState(id: ScopeId, state: ContentState) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,10 +61,18 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.hans.aura.R
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.ScopeId
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.TargetKey
 import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.FocusTrace
 import com.hans.aura.ui.common.focusTraceItem
@@ -154,7 +163,12 @@ internal fun NavigationRailLayout(
     val focusManager = LocalFocusManager.current
     val runtime = LocalFocusRuntime.current
     val explicitRailEntry = runtime?.let { remember(it) { RailEntryPermission() } }
-    androidx.compose.runtime.DisposableEffect(runtime, showRail, explicitRailEntry) {
+    val railScope = remember(runtime) { runtime?.let { ScopeId(it.nextId()) } }
+    DisposableEffect(runtime, railScope) {
+        if (railScope != null) runtime?.registerScope(railScope, ScopeKind.Rail)
+        onDispose { if (railScope != null) runtime?.unregisterScope(railScope) }
+    }
+    DisposableEffect(runtime, showRail, explicitRailEntry, selectedFocus) {
         if (runtime != null && showRail && explicitRailEntry != null) {
             runtime.openRail = { origin -> explicitRailEntry.allow(origin) { selectedFocus.requestFocus() } }
         }
@@ -214,13 +228,20 @@ internal fun NavigationRailLayout(
                     selectedFocus = selectedFocus,
                     railFocus = railFocus,
                     explicitRailEntry = explicitRailEntry,
+                    runtime = runtime,
+                    railScope = railScope,
                     onSelect = onSelect,
                     onReturnToContent = {
                         val origin = explicitRailEntry?.returnTarget
+                        if (railScope != null) runtime?.railFocused(railScope, false)
                         val restoring = origin != null && runtime?.returnFromRail(origin) {
-                            contentFocus.requestFocus()
+                            if (!contentFocus.requestFocus() && railScope != null) {
+                                runtime.railFocused(railScope, true)
+                            }
                         } == true
-                        restoring || contentFocus.requestFocus()
+                        val returned = restoring || contentFocus.requestFocus()
+                        if (!returned && railScope != null) runtime?.railFocused(railScope, true)
+                        returned
                     }
                 )
             }
@@ -262,6 +283,8 @@ private fun NavigationRail(
     selectedFocus: FocusRequester,
     railFocus: FocusRequester,
     explicitRailEntry: RailEntryPermission?,
+    runtime: FocusRuntime?,
+    railScope: ScopeId?,
     onReturnToContent: () -> Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -292,13 +315,14 @@ private fun NavigationRail(
             .background(Surface)
             .focusTraceRegion("rail")
             .onFocusChanged {
+                if (runtime != null && railScope != null) runtime.railFocused(railScope, it.hasFocus)
                 if (com.hans.aura.BuildConfig.DEBUG && expanded != it.hasFocus) FocusTrace.rail(it.hasFocus)
                 expanded = it.hasFocus
             }
             .focusRequester(railFocus)
             .focusProperties {
                 onEnter = {
-                    if (explicitRailEntry?.allowed == false) cancelFocusChange()
+                    if (explicitRailEntry?.allowed == false || runtime?.canEnterRail() == false) cancelFocusChange()
                     else {
                         explicitRailEntry?.recordEntry()
                         if (requestedFocusDirection == FocusDirection.Left) selectedFocus.requestFocus()
@@ -353,6 +377,7 @@ private fun NavigationRail(
                     modifier = Modifier
                         .focusTraceItem(destination.name)
                         .focusProperties { canFocus = active }
+                        .railTarget(runtime, railScope, destination, active)
                         .then(if (selected == destination) Modifier.focusRequester(selectedFocus) else Modifier),
                     onClick = { onSelect(destination) }
                 )
@@ -371,11 +396,33 @@ private fun NavigationRail(
             modifier = Modifier
                 .focusTraceItem("NowPlaying")
                 .focusProperties { canFocus = active }
+                .railTarget(runtime, railScope, RailDestination.NowPlaying, active)
                 .focusRequester(nowPlayingFocus)
                 .then(if (selected == RailDestination.NowPlaying) Modifier.focusRequester(selectedFocus) else Modifier),
             playback = playback,
             onClick = { onSelect(RailDestination.NowPlaying) }
         )
+    }
+}
+
+@Composable
+private fun Modifier.railTarget(
+    runtime: FocusRuntime?,
+    scope: ScopeId?,
+    destination: RailDestination,
+    active: Boolean
+): Modifier {
+    if (runtime == null || scope == null || !active) return this
+    fun id(entry: RailDestination) = FocusId(scope, RegionId("rail"), TargetKey(entry.name))
+    return coordinatedFocusTarget(runtime, id(destination), ownsMovement = true) {
+        val delta = when (it) {
+            Dpad.Up -> -1
+            Dpad.Down -> 1
+            Dpad.Left -> return@coordinatedFocusTarget Edge.Stay
+            else -> return@coordinatedFocusTarget Edge.DelegateToSystem
+        }
+        RailDestination.entries.getOrNull(destination.ordinal + delta)?.let { entry -> Edge.Move(id(entry)) }
+            ?: Edge.Stay
     }
 }
 

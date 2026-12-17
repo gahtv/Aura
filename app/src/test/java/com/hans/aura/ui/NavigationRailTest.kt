@@ -1,5 +1,6 @@
 package com.hans.aura.ui
 
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.EnterExitState
@@ -149,6 +150,16 @@ class NavigationRailTest {
             assertEquals(collapsedWidth, home.width())
 
             content.performKeyInput { pressKey(Key.DirectionLeft) }
+            home.assertIsFocused()
+            compose.runOnIdle {
+                assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) { false })
+                assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN)) { false })
+            }
+            compose.onNodeWithContentDescription("Library").assertIsFocused()
+            compose.runOnIdle {
+                assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)) { false })
+                assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP)) { false })
+            }
             home.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
             content.assertIsFocused()
             assertEquals(collapsedWidth, home.width())

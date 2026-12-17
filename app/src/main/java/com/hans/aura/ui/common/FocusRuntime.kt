@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -33,6 +34,13 @@ internal class FocusRuntime {
         val request: () -> Boolean
     )
 
+    private data class ModalReturn(
+        val owner: ScopeId?,
+        val target: FocusId?,
+        val compatibility: () -> Boolean,
+        val contentFallback: () -> Boolean
+    )
+
     private val model = FocusCoordinator()
     private val targets = mutableMapOf<FocusId, Target>()
     private val materializers = mutableMapOf<Pair<ScopeId, RegionId>, suspend (TargetKey) -> Unit>()
@@ -41,6 +49,9 @@ internal class FocusRuntime {
     private var handoff: Job? = null
     private var requesting: HandoffEffect.Request? = null
     private val claimedKeys = mutableSetOf<Int>()
+    private val modalEntries = mutableMapOf<ScopeId, FocusId>()
+    private val modalReturns = mutableMapOf<ScopeId, ModalReturn>()
+    private val modalOwners = mutableStateOf<List<ScopeId>>(emptyList())
     var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
 
@@ -60,9 +71,62 @@ internal class FocusRuntime {
         model.removeScope(id)
     }
 
+    fun registerModal(
+        id: ScopeId,
+        explicitOrigin: FocusId?,
+        compatibilityReturn: () -> Boolean,
+        contentFallback: () -> Boolean
+    ): () -> Unit {
+        val previous = model.owner
+        val actual = (explicitOrigin ?: actualTarget())?.takeIf { it.scope == previous }
+        modalReturns[id] = ModalReturn(previous, actual, compatibilityReturn, contentFallback)
+        cancelHandoff()
+        registerScope(id, ScopeKind.Modal)
+        modalOwners.value = modalOwners.value + id
+        return dispose@{
+            val restore = modalReturns.remove(id) ?: return@dispose
+            val wasTop = model.owner == id
+            modalEntries.remove(id)
+            unregisterScope(id)
+            modalOwners.value = modalOwners.value - id
+            if (!wasTop) {
+                modalReturns.replaceAll { _, next -> if (next.owner == id) restore else next }
+                return@dispose
+            }
+            restoreModalReturn(model.owner, restore)
+        }
+    }
+
+    private fun restoreModalReturn(current: ScopeId?, restore: ModalReturn) {
+        val sameOwner = current == restore.owner
+        if (!sameOwner && actualTarget()?.scope == current) return
+        val fallback: () -> Unit = {
+            if (model.owner == current && !(sameOwner && restore.compatibility())) {
+                val candidates = (model.recoveryCandidates() + listOfNotNull(modalEntries[current]) +
+                    targets.keys.filter { it.scope == current }).filter(::canRestore).distinct()
+                if (!startHandoff(candidates, FocusCause.ModalRestore) { restore.contentFallback() }) {
+                    restore.contentFallback()
+                }
+            }
+        }
+        val origin = restore.target.takeIf { sameOwner }
+        if (origin == null || !canRestore(origin) ||
+            !startHandoff(model.restoreCandidates(origin), FocusCause.ModalRestore, fallback)
+        ) fallback()
+    }
+
+    fun hasOtherOverlay(scope: ScopeId?): Boolean = modalOwners.value.any { it != scope }
+
+    fun overlayOwnsFocus(scope: ScopeId?): Boolean = modalOwners.value.lastOrNull() == scope
+
+    private fun canRestore(id: FocusId): Boolean =
+        id in targets || (id.scope to id.region) in materializers
+
     fun activateDestination(id: ScopeId) = model.activateDestination(id)
 
     fun enter(target: FocusId) {
+        if (model.isModal(target.scope)) modalEntries[target.scope] = target
+        if (model.owner != target.scope) return
         startHandoff(listOf(target), FocusCause.Enter)
     }
 
@@ -114,7 +178,13 @@ internal class FocusRuntime {
 
     fun windowActive(active: Boolean) {
         model.windowActive(ActivityWindow, active)
-        if (active) refreshObservation()
+        if (active) {
+            refreshObservation()
+            val owner = model.owner
+            if (model.isModal(owner) && actualTarget()?.scope != owner) {
+                modalEntries[owner]?.let(::enter)
+            }
+        }
         else {
             cancelHandoff()
             claimedKeys.clear()
@@ -154,6 +224,10 @@ internal class FocusRuntime {
             KeyEvent.KEYCODE_BACK -> Dpad.Back
             else -> return null
         }
+        val owner = model.owner
+        if (model.isModal(owner) && actualTarget()?.scope != owner) {
+            return FocusDecision(owner, null, Edge.Stay)
+        }
         cancelHandoff()
         val decision = model.decide(FocusInput(ActivityWindow, key, repeat = event.repeatCount))
         if (BuildConfig.DEBUG) {
@@ -164,6 +238,13 @@ internal class FocusRuntime {
     }
 
     private fun route(event: KeyEvent, decision: FocusDecision): Boolean {
+        if (model.isModal(decision.owner) && decision.source == null &&
+            (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER)
+        ) {
+            claimedKeys.add(event.keyCode)
+            return true
+        }
         if (targets[decision.source]?.ownsMovement != true ||
             event.keyCode !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
         ) return false
@@ -211,7 +292,11 @@ internal class FocusRuntime {
                         } catch (_: IllegalStateException) {
                             false
                         }
-                        effect = model.requestResult(generation, step.target, requested, SystemClock.uptimeMillis())
+                        val now = SystemClock.uptimeMillis()
+                        if (requested && actualTarget() == step.target) {
+                            model.observe(step.target, true, now, generation)
+                        }
+                        effect = model.requestResult(generation, step.target, requested, now)
                         if (effect != null) continue
                     }
                     is HandoffEffect.Reveal -> {

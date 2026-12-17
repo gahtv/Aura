@@ -1,8 +1,11 @@
 package com.hans.aura.data.plex
 
+import com.hans.aura.data.AtmosCatalog
+import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.LibraryFilter
+import com.hans.aura.data.hasAtmosStream
 import com.hans.aura.data.toDomainItems
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
@@ -51,7 +54,11 @@ internal suspend fun PlexSource.libraryPageImpl(
 ): MediaPage<MediaItem> = withContext(ioDispatcher) {
     val order = if (desc) "Descending" else "Ascending"
     val result = when {
-        atmos -> ItemsResponse()
+        atmos -> if (kind == "Tracks") {
+            atmosTracksImpl(sortBy, desc, likedOnly, startIndex, limit)
+        } else {
+            atmosAlbumsImpl(sortBy, desc, likedOnly, startIndex, limit)
+        }
         likedOnly -> browseLikedImpl(sortBy, order, startIndex, limit)
         letter != null -> browseImpl(
             LibraryFilter.ItemsQuery(
@@ -352,6 +359,97 @@ internal fun plexSort(sortBy: String, sortOrder: String): String {
     }
 }
 
+internal suspend fun PlexSource.atmosCatalogImpl(): AtmosCatalog.Catalog = withContext(ioDispatcher) {
+    cachedAtmosCatalog?.let {
+        AtmosFilter.adopt(it)
+        return@withContext it
+    }
+    val sections = activeMusicSections()
+    if (sections.isEmpty()) return@withContext AtmosCatalog.Catalog()
+    val albumIds = LinkedHashSet<String>()
+    val trackIds = LinkedHashSet<String>()
+    for (section in sections) {
+        var offset = 0
+        while (offset < ATMOS_SCAN_CAP) {
+            val container = client.api.sectionAll(
+                sectionId = section.id,
+                type = PLEX_TYPE_TRACK,
+                start = offset,
+                size = ATMOS_SCAN_PAGE_SIZE
+            ).mediaContainer
+            val batch = recordAndMap(container.metadata)
+            if (batch.isEmpty()) break
+            for (track in batch) {
+                if (track.hasAtmosStream()) {
+                    trackIds += track.id
+                    track.albumId?.takeIf { it.isNotBlank() }?.let { albumIds += it }
+                }
+            }
+            offset += batch.size
+            val total = container.totalSize ?: offset
+            if (offset >= total || batch.size < ATMOS_SCAN_PAGE_SIZE) break
+        }
+    }
+    val catalog = AtmosCatalog.Catalog(albumIds = albumIds, trackIds = trackIds)
+    cachedAtmosCatalog = catalog
+    AtmosFilter.adopt(catalog)
+    catalog
+}
+
+internal suspend fun PlexSource.atmosAlbumsImpl(
+    sortBy: String,
+    desc: Boolean,
+    favoritesOnly: Boolean,
+    startIndex: Int,
+    limit: Int
+): ItemsResponse = withContext(ioDispatcher) {
+    val ids = atmosCatalogImpl().albumIds
+    if (ids.isEmpty()) return@withContext ItemsResponse()
+    val order = if (desc) "Descending" else "Ascending"
+    val all = browseSections(
+        LibraryFilter.ItemsQuery(
+            includeItemTypes = "MusicAlbum",
+            sortBy = sortBy,
+            sortOrder = order,
+            startIndex = 0,
+            limit = ATMOS_SCAN_CAP
+        )
+    ).items.filter { it.id in ids && (!favoritesOnly || it.userData?.isFavorite == true) }
+    ItemsResponse(
+        items = all.drop(startIndex).take(limit),
+        totalRecordCount = all.size,
+        startIndex = startIndex
+    )
+}
+
+internal suspend fun PlexSource.atmosTracksImpl(
+    sortBy: String,
+    desc: Boolean,
+    favoritesOnly: Boolean,
+    startIndex: Int,
+    limit: Int
+): ItemsResponse = withContext(ioDispatcher) {
+    val ids = atmosCatalogImpl().trackIds
+    if (ids.isEmpty()) return@withContext ItemsResponse()
+    val order = if (desc) "Descending" else "Ascending"
+    val all = browseSections(
+        LibraryFilter.ItemsQuery(
+            includeItemTypes = "Audio",
+            sortBy = sortBy,
+            sortOrder = order,
+            startIndex = 0,
+            limit = ATMOS_SCAN_CAP
+        )
+    ).items.filter { it.id in ids && (!favoritesOnly || it.userData?.isFavorite == true) }
+    ItemsResponse(
+        items = all.drop(startIndex).take(limit),
+        totalRecordCount = all.size,
+        startIndex = startIndex
+    )
+}
+
 private const val LIKED_RATING_MIN = 8
 private const val LETTER_SCAN_LIMIT = 500
+private const val ATMOS_SCAN_PAGE_SIZE = 500
+private const val ATMOS_SCAN_CAP = 20_000
 private val SUPPORTED_HUB_TYPES = setOf("artist", "album", "track", "playlist")

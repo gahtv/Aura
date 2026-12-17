@@ -61,6 +61,9 @@ class PlexSource(
     @Volatile
     private var musicSections: List<LibraryRef> = emptyList()
 
+    @Volatile
+    internal var cachedAtmosCatalog: AtmosCatalog.Catalog? = null
+
     private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     override fun sessionSnapshot(): SourceSessionSnapshot? {
@@ -297,7 +300,7 @@ class PlexSource(
         favoritesOnly: Boolean,
         startIndex: Int,
         limit: Int
-    ): ItemsResponse = ItemsResponse()
+    ): ItemsResponse = atmosAlbumsImpl(sortBy, desc, favoritesOnly, startIndex, limit)
 
     override suspend fun atmosTracks(
         sortBy: String,
@@ -305,11 +308,11 @@ class PlexSource(
         favoritesOnly: Boolean,
         startIndex: Int,
         limit: Int
-    ): ItemsResponse = ItemsResponse()
+    ): ItemsResponse = atmosTracksImpl(sortBy, desc, favoritesOnly, startIndex, limit)
 
-    override suspend fun atmosAlbumIds(): Set<String> = emptySet()
+    override suspend fun atmosAlbumIds(): Set<String> = atmosCatalogImpl().albumIds
 
-    override suspend fun atmosCatalog(): AtmosCatalog.Catalog = AtmosCatalog.Catalog()
+    override suspend fun atmosCatalog(): AtmosCatalog.Catalog = atmosCatalogImpl()
 
     // ---- Libraries & Caches ------------------------------------------------
 
@@ -339,6 +342,7 @@ class PlexSource(
         webLyricsFound.clear()
         genreIdsByName.clear()
         musicSections = emptyList()
+        cachedAtmosCatalog = null
         client.clearSessionState()
         libraryCache.clear()
         pagedLibrary.clear()

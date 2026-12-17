@@ -40,7 +40,11 @@ internal fun SettingsServerAndLibraryHeader(
     Spacer(Modifier.height(24.dp))
 
     androidx.tv.material3.Text(stringResource(R.string.settings_server), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-    androidx.tv.material3.Text(session.serverUrl, fontSize = 14.sp, color = TextSecondary)
+    androidx.tv.material3.Text(
+        "${com.hans.aura.data.ServerBackend.fromId(session.backend).displayName} · ${session.serverUrl}",
+        fontSize = 14.sp,
+        color = TextSecondary
+    )
     Spacer(Modifier.height(6.dp))
     androidx.tv.material3.Text(
         stringResource(R.string.settings_signed_in_as, session.userName),

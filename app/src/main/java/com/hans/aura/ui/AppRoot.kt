@@ -96,7 +96,8 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
     val sessionKey = remember(sessionGeneration, session) {
         SessionKey(
             serverUrl = session?.serverUrl.orEmpty(),
-            userId = session?.userId.orEmpty()
+            userId = session?.userId.orEmpty(),
+            backend = session?.backend.orEmpty()
         )
     }
 
@@ -301,7 +302,8 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
  */
 private data class SessionKey(
     val serverUrl: String,
-    val userId: String
+    val userId: String,
+    val backend: String
 )
 
 private class SessionViewModels : ViewModel() {

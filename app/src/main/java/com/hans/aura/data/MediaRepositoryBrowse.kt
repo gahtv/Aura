@@ -127,6 +127,7 @@ internal suspend fun MediaRepository.rawArtistTopTracks(artistId: String, limit:
 
 internal suspend fun MediaRepository.rawSimilarArtists(artistId: String, limit: Int = 20): List<JellyfinItem> =
     withContext(Dispatchers.IO) {
+        MusicSources.current?.takeIf { it.ownsSessionData }?.let { return@withContext it.similarArtists(artistId, limit) }
         val uid = userId() ?: return@withContext emptyList()
         api().getSimilarArtists(artistId, uid, limit = limit).items
     }
@@ -224,6 +225,7 @@ internal suspend fun MediaRepository.rawSearchFresh(
  * Cached under "genres:<userId>".
  */
 internal suspend fun MediaRepository.rawGenres(): List<JellyfinItem> = withContext(Dispatchers.IO) {
+    MusicSources.current?.takeIf { it.ownsSessionData }?.let { return@withContext it.genres() }
     val uid = userId() ?: return@withContext emptyList()
     index()?.genres()?.let { return@withContext it }
     libraryCache.get("genres:$uid")?.let { return@withContext it }

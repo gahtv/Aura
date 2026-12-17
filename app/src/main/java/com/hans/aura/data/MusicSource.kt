@@ -2,6 +2,7 @@ package com.hans.aura.data
 
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
+import com.hans.aura.model.Playlist
 
 /**
  * The library backend the app browses and streams from.
@@ -26,6 +27,13 @@ interface MusicSource : SourceBrowsePages {
     /** Human-readable backend name; diagnostics only, never UI copy. */
     val displayName: String
 
+    /**
+     * True for standalone non-Jellyfin backends (Navidrome, Plex, …) that own
+     * their own playlists, favorites, mixes, genres, and liked queries rather
+     * than delegating to [MediaRepository]'s Jellyfin HTTP client.
+     */
+    val ownsSessionData: Boolean get() = false
+
     /** Current session snapshot (read live, never cached), or null when signed out / stateless. */
     fun sessionSnapshot(): SourceSessionSnapshot? = null
 
@@ -34,6 +42,35 @@ interface MusicSource : SourceBrowsePages {
 
     suspend fun instantMix(seedId: String, userId: String, limit: Int = 25): List<JellyfinItem> =
         emptyList()
+
+    suspend fun artistInstantMix(artistId: String, userId: String, limit: Int = 25): List<JellyfinItem> =
+        instantMix(artistId, userId, limit)
+
+    suspend fun genreInstantMix(genreName: String, userId: String, limit: Int = 25): List<JellyfinItem> =
+        emptyList()
+
+    /** True when this backend supports marking/unmarking favorites. */
+    val supportsFavorites: Boolean get() = false
+
+    /** Persist a favorite state change; returns the confirmed state or null on failure/unsupported. */
+    suspend fun setFavorite(itemId: String, favorite: Boolean): Boolean? = null
+
+    /** Paged liked/favorited audio tracks. */
+    suspend fun browseLiked(
+        sortBy: String = "SortName",
+        sortOrder: String = "Ascending",
+        startIndex: Int = 0,
+        limit: Int = 60
+    ): ItemsResponse = browse(
+        LibraryFilter.ItemsQuery(
+            includeItemTypes = "Audio",
+            filters = "IsFavorite",
+            sortBy = sortBy,
+            sortOrder = sortOrder,
+            startIndex = startIndex,
+            limit = limit
+        )
+    )
 
     /** Cached result of a web-lyrics fallback lookup for [itemId], or null when not checked. */
     fun cachedWebLyricsFound(itemId: String): Boolean? = null
@@ -56,6 +93,12 @@ interface MusicSource : SourceBrowsePages {
     fun streamUri(itemId: String, container: String? = null, serverUrl: String? = null): String
 
     /**
+     * Request headers to attach when ExoPlayer opens a stream URL for this source.
+     * Resolved live per DataSource creation and never cached.
+     */
+    fun streamHeaders(): Map<String, String> = emptyMap()
+
+    /**
      * Everything needed to open [itemId]: the URI plus the headers that must
      * accompany the request. Suspendable because a backend may need I/O (a
      * short-lived token, a signed URL) before it can answer.
@@ -67,7 +110,10 @@ interface MusicSource : SourceBrowsePages {
         itemId: String,
         container: String? = null,
         serverUrl: String? = null
-    ): PlaybackTarget = PlaybackTarget(url = streamUri(itemId, container, serverUrl))
+    ): PlaybackTarget = PlaybackTarget(
+        url = streamUri(itemId, container, serverUrl),
+        headers = streamHeaders()
+    )
 
     /**
      * Artwork URL for [itemId], or null to let the caller fall back to its own convention.
@@ -215,6 +261,18 @@ interface MusicSource : SourceBrowsePages {
     /** Remove the zero-based occurrence of an item among same-id rows; failures propagate. */
     suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) {
         throw UnsupportedOperationException("Playlist removal is not supported")
+    }
+
+    suspend fun createPlaylist(userId: String, name: String, trackIds: List<String>): Playlist {
+        throw UnsupportedOperationException("Playlist creation is not supported")
+    }
+
+    suspend fun addToPlaylist(playlistId: String, trackIds: List<String>) {
+        throw UnsupportedOperationException("Adding to playlist is not supported")
+    }
+
+    suspend fun movePlaylistItem(playlistId: String, itemId: String, visibleIndex: Int) {
+        throw UnsupportedOperationException("Playlist reordering is not supported")
     }
 
     /** Album artists for the Artists tab and Home shelf. */

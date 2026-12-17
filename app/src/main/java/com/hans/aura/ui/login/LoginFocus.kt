@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import com.hans.aura.data.ServerBackend
 import com.hans.aura.ui.common.Dpad
 import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusId
@@ -16,21 +17,26 @@ import com.hans.aura.ui.common.coordinatedFocusTarget
 internal const val ServerField = "server"
 internal const val UsernameField = "username"
 internal const val PasswordField = "password"
+internal const val TokenField = "token"
 internal const val SignIn = "signIn"
 internal const val SignInWithCode = "code"
 internal const val CancelCode = "cancel"
 internal val LoginRegion = RegionId("login")
 internal val QuickConnectRegion = RegionId("quick_connect")
-private val fields = listOf(ServerField, UsernameField, PasswordField)
+
+internal fun backendFocusKey(backend: ServerBackend): String = "backend:${backend.id}"
 
 internal class LoginFocusGraph(
-    private val profiles: List<String>,
+    backends: List<String>,
+    profiles: List<String>,
+    private val fieldKeys: List<String>,
     canSignIn: Boolean,
     canUseCode: Boolean
 ) {
     private val rows = buildList {
+        if (backends.isNotEmpty()) add(backends)
         if (profiles.isNotEmpty()) add(profiles)
-        addAll(fields.map(::listOf))
+        addAll(fieldKeys.map(::listOf))
         if (canSignIn) add(listOf(SignIn))
         if (canUseCode) add(listOf(SignInWithCode))
     }
@@ -61,13 +67,13 @@ internal class LoginFocusGraph(
         if (!formVisible) return Modifier.focusProperties { canFocus = false }
         if (runtime == null || scope == null || key !in targets) return Modifier
         return Modifier.onFocusChanged { if (it.isFocused) onFocused(key) }
-            .coordinatedFocusTarget(runtime, id(scope, key), ownsMovement = true, textEditor = key in fields) { direction ->
-            when {
-                key in fields && imeVisible -> Edge.DelegateToSystem
-                direction == Dpad.Ok || direction == Dpad.Back -> Edge.DelegateToSystem
-                else -> neighbor(key, direction)?.let { Edge.Move(id(scope, it)) } ?: Edge.Stay
+            .coordinatedFocusTarget(runtime, id(scope, key), ownsMovement = true, textEditor = key in fieldKeys) { direction ->
+                when {
+                    key in fieldKeys && imeVisible -> Edge.DelegateToSystem
+                    direction == Dpad.Ok || direction == Dpad.Back -> Edge.DelegateToSystem
+                    else -> neighbor(key, direction)?.let { Edge.Move(id(scope, it)) } ?: Edge.Stay
+                }
             }
-        }
     }
 
     companion object {

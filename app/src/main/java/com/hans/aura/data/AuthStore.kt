@@ -13,7 +13,8 @@ data class Session(
     val userId: String,
     val userName: String,
     val accessToken: String,
-    val deviceId: String
+    val deviceId: String,
+    val backend: String = ServerBackend.JELLYFIN.id
 )
 
 /**
@@ -73,10 +74,16 @@ class AuthStore(context: Context) {
      */
     val lastServerUrl: String? get() = prefs.getString(KEY_LAST_SERVER, null)
 
+    val lastBackend: ServerBackend
+        get() = ServerBackend.fromId(prefs.getString(KEY_LAST_BACKEND, null))
+
     fun save(session: Session) {
         val normalized = normalizeSession(session)
         this.session = normalized
-        prefs.edit().putString(KEY_LAST_SERVER, normalized.serverUrl).apply()
+        prefs.edit()
+            .putString(KEY_LAST_SERVER, normalized.serverUrl)
+            .putString(KEY_LAST_BACKEND, normalized.backend)
+            .apply()
         upsertSavedSession(normalized)
     }
 
@@ -94,10 +101,13 @@ class AuthStore(context: Context) {
                 .map(::normalizeSession)
         }
 
-    fun profilesForServer(serverUrl: String): List<Session> {
+    fun profilesForServer(serverUrl: String, backend: ServerBackend? = null): List<Session> {
         val norm = normalizeServerUrl(serverUrl)
         if (norm.isBlank()) return emptyList()
-        return savedSessions.filter { normalizeServerUrl(it.serverUrl) == norm }
+        return savedSessions.filter {
+            normalizeServerUrl(it.serverUrl) == norm &&
+                (backend == null || ServerBackend.fromId(it.backend) == backend)
+        }
     }
 
     fun switchProfile(serverUrl: String, userId: String): Session? {
@@ -106,18 +116,23 @@ class AuthStore(context: Context) {
         return target
     }
 
-    fun removeProfile(serverUrl: String, userId: String) {
+    fun removeProfile(serverUrl: String, userId: String, backend: ServerBackend? = null) {
         val norm = normalizeServerUrl(serverUrl)
         val remaining = savedSessions.filterNot {
-            normalizeServerUrl(it.serverUrl) == norm && it.userId == userId
+            normalizeServerUrl(it.serverUrl) == norm &&
+                it.userId == userId &&
+                (backend == null || ServerBackend.fromId(it.backend) == backend)
         }
         prefs.edit().putString(KEY_SAVED_SESSIONS, json.encodeToString(sessionsSerializer, remaining)).apply()
     }
 
     private fun upsertSavedSession(session: Session) {
         val norm = normalizeServerUrl(session.serverUrl)
+        val backend = ServerBackend.fromId(session.backend)
         val updated = savedSessions.filterNot {
-            normalizeServerUrl(it.serverUrl) == norm && it.userId == session.userId
+            normalizeServerUrl(it.serverUrl) == norm &&
+                it.userId == session.userId &&
+                ServerBackend.fromId(it.backend) == backend
         } + session
         prefs.edit().putString(KEY_SAVED_SESSIONS, json.encodeToString(sessionsSerializer, updated)).apply()
     }
@@ -152,6 +167,7 @@ class AuthStore(context: Context) {
         prefs.edit()
             .remove(KEY_SESSION)
             .remove(KEY_LAST_SERVER)
+            .remove(KEY_LAST_BACKEND)
             .remove(KEY_SAVED_SESSIONS)
             .apply()
     }
@@ -166,6 +182,7 @@ class AuthStore(context: Context) {
     companion object {
         private const val KEY_SESSION = "session"
         private const val KEY_LAST_SERVER = "last_server_url"
+        private const val KEY_LAST_BACKEND = "last_backend"
         private const val KEY_SAVED_SESSIONS = "saved_sessions"
 
         fun newDeviceId(context: Context): String {

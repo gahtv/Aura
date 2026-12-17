@@ -263,8 +263,8 @@ class PlaybackService : MediaSessionService() {
 }
 
 /**
- * DataSource factory that resolves the Jellyfin Authorization header EVERY time
- * a data source is created.
+ * DataSource factory that resolves per-backend request headers EVERY time
+ * a data source is created (never cached across sign-in or backend switches).
  */
 internal class AuthDataSourceFactory(
     private val snapshotProvider: () -> SourceSessionSnapshot? = { MusicSources.current?.sessionSnapshot() }
@@ -273,11 +273,12 @@ internal class AuthDataSourceFactory(
     // media3 marks the header-setter as unstable; the surface is unchanged in 1.6.
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun createDataSource(): DataSource {
-        val snapshot = snapshotProvider()
         val factory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-        if (snapshot != null) {
-            factory.setDefaultRequestProperties(
+        val source = MusicSources.current
+        val headers = when {
+            source != null -> source.streamHeaders()
+            else -> snapshotProvider()?.let { snapshot ->
                 mapOf(
                     "Authorization" to AuthStore.authHeader(
                         snapshot,
@@ -285,7 +286,10 @@ internal class AuthDataSourceFactory(
                         BuildConfig.VERSION_NAME
                     )
                 )
-            )
+            }.orEmpty()
+        }
+        if (headers.isNotEmpty()) {
+            factory.setDefaultRequestProperties(headers)
         }
         return factory.createDataSource()
     }

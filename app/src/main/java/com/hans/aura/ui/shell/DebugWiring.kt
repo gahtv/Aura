@@ -96,7 +96,9 @@ internal fun DebugWiring(
                         kotlinx.coroutines.delay(500)
                         val action = spec.actions.getOrNull(link.menuAction)
                         android.util.Log.d("AURA_MENU", "select[" + link.menuAction + "]=" + (action?.label ?: "OUT OF RANGE"))
-                        action?.onSelect?.invoke()
+                        val loadPicker = action?.loadPicker
+                        if (loadPicker == null) action?.onSelect?.invoke()
+                        else loadPicker()?.let { ContextMenuHost.openPicker(it) }
                         kotlinx.coroutines.delay(2000)
                         android.util.Log.d(
                             "AURA_QUEUE",

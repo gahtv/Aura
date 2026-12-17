@@ -96,17 +96,10 @@ fun SettingsScreen(
     // Session-ending actions are confirmed: a failed login on a TV has no
     // recovery path without adb, so a single mistaken OK must not be enough.
     var confirm by remember { mutableStateOf<String?>(null) }
-    var dismissedConfirm by remember { mutableStateOf<String?>(null) }
     val runtime = LocalFocusRuntime.current
     val focusScope = LocalFocusScope.current
     fun dismissConfirm() {
-        dismissedConfirm = confirm
         confirm = null
-    }
-    LaunchedEffect(dismissedConfirm) {
-        val opener = dismissedConfirm ?: return@LaunchedEffect
-        if (focusScope != null) runtime?.restoreFromModal(settingsId(focusScope, opener))
-        dismissedConfirm = null
     }
 
     // ---- Libraries shown in Aura -------------------------------------------
@@ -453,6 +446,7 @@ fun SettingsScreen(
             }
         }
 
+        val confirmationOrigin = focusScope?.let { scope -> confirm?.let { settingsId(scope, it) } }
         when (confirm) {
             "again" -> ConfirmDialog(
                 title = "Sign in again?",
@@ -464,7 +458,8 @@ fun SettingsScreen(
                     confirm = null
                     onSignInAgain()
                 },
-                onDismiss = ::dismissConfirm
+                onDismiss = ::dismissConfirm,
+                origin = confirmationOrigin
             )
 
             "add" -> ConfirmDialog(
@@ -477,7 +472,8 @@ fun SettingsScreen(
                     confirm = null
                     onSignInAgain()
                 },
-                onDismiss = ::dismissConfirm
+                onDismiss = ::dismissConfirm,
+                origin = confirmationOrigin
             )
 
             "server" -> ConfirmDialog(
@@ -490,7 +486,8 @@ fun SettingsScreen(
                     confirm = null
                     onChangeServer()
                 },
-                onDismiss = ::dismissConfirm
+                onDismiss = ::dismissConfirm,
+                origin = confirmationOrigin
             )
 
             "signout" -> ConfirmDialog(
@@ -503,7 +500,8 @@ fun SettingsScreen(
                     confirm = null
                     onSignOut()
                 },
-                onDismiss = ::dismissConfirm
+                onDismiss = ::dismissConfirm,
+                origin = confirmationOrigin
             )
         }
     }

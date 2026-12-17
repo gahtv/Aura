@@ -40,6 +40,14 @@ internal class FocusRuntime(
         val request: () -> Boolean
     )
 
+    private data class ModalReturn(
+        val owner: ScopeId?,
+        val target: FocusId?,
+        val authored: (() -> Unit)?,
+        val compatibility: () -> Boolean,
+        val contentFallback: () -> Boolean
+    )
+
     private val model = FocusCoordinator()
     private val targets = mutableMapOf<FocusId, Target>()
     private val materializers = mutableMapOf<Pair<ScopeId, RegionId>, suspend (TargetKey) -> Unit>()
@@ -52,7 +60,11 @@ internal class FocusRuntime(
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var handoff: Job? = null
     private var requesting: HandoffEffect.Request? = null
+    private var explicitHandoffEpoch = 0L
     private val claimedKeys = mutableSetOf<Int>()
+    private val modalEntries = mutableMapOf<ScopeId, FocusId>()
+    private val modalReturns = mutableMapOf<ScopeId, ModalReturn>()
+    private val modalOwners = mutableStateOf<List<ScopeId>>(emptyList())
     var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
     var inputEpoch: Long = 0
@@ -114,8 +126,74 @@ internal class FocusRuntime(
             if (startHandoff(candidates, FocusCause.Recovery)) initialOwner = null
         }
     }
+    fun registerModal(
+        id: ScopeId,
+        explicitOrigin: FocusId?,
+        authoredReturn: (() -> Unit)?,
+        restoreAfterFrame: Boolean,
+        compatibilityReturn: () -> Boolean,
+        contentFallback: () -> Boolean
+    ): () -> Unit {
+        val previous = model.owner
+        val actual = (explicitOrigin ?: actualTarget())?.takeIf { it.scope == previous }
+        modalReturns[id] = ModalReturn(previous, actual, authoredReturn, compatibilityReturn, contentFallback)
+        cancelHandoff()
+        registerScope(id, ScopeKind.Modal)
+        modalOwners.value = modalOwners.value + id
+        return dispose@{
+            val restore = modalReturns.remove(id) ?: return@dispose
+            val wasTop = model.owner == id
+            modalEntries.remove(id)
+            unregisterScope(id)
+            modalOwners.value = modalOwners.value - id
+            if (!wasTop) {
+                modalReturns.replaceAll { _, next -> if (next.owner == id) restore else next }
+                return@dispose
+            }
+            val current = model.owner
+            val epoch = explicitHandoffEpoch
+            if (restoreAfterFrame) coroutineScope.launch {
+                awaitFrame()
+                if (model.owner == current && explicitHandoffEpoch == epoch) restoreModalReturn(current, restore)
+            } else {
+                restoreModalReturn(current, restore)
+            }
+        }
+    }
+
+    private fun restoreModalReturn(current: ScopeId?, restore: ModalReturn) {
+        val sameOwner = current == restore.owner
+        if (sameOwner && restore.authored != null) {
+            restore.authored.invoke()
+            return
+        }
+        if (!sameOwner && actualTarget()?.scope == current) return
+        val fallback: () -> Unit = {
+            if (model.owner == current && !(sameOwner && restore.compatibility())) {
+                val authored = destinationReturns[current]?.invoke(null) ?: recovery[current]?.invoke().orEmpty()
+                val candidates = (authored + model.recoveryCandidates() + listOfNotNull(modalEntries[current]) +
+                    targets.keys.filter { it.scope == current }).filter(::canRestore).distinct()
+                if (!startHandoff(candidates, FocusCause.ModalRestore) { restore.contentFallback() }) {
+                    restore.contentFallback()
+                }
+            }
+        }
+        val origin = restore.target.takeIf { sameOwner }
+        val candidates = origin?.let(::restoreCandidates).orEmpty().filter(::canRestore)
+        if (!startHandoff(candidates, FocusCause.ModalRestore, fallback)
+        ) fallback()
+    }
+
+    fun hasOtherOverlay(scope: ScopeId?): Boolean = modalOwners.value.any { it != scope }
+
+    fun overlayOwnsFocus(scope: ScopeId?): Boolean = modalOwners.value.lastOrNull() == scope
+
+    private fun canRestore(id: FocusId): Boolean =
+        id in targets || (id.scope to id.region) in materializers
 
     fun enter(target: FocusId) {
+        if (model.isModal(target.scope)) modalEntries[target.scope] = target
+        if (model.owner != target.scope && !(target.scope == destination && !model.isModal(model.owner))) return
         startHandoff(listOf(target), FocusCause.Enter)
     }
 
@@ -211,6 +289,10 @@ internal class FocusRuntime(
         if (active) {
             refreshObservation()
             scheduleRecovery()
+            val owner = model.owner
+            if (model.isModal(owner) && actualTarget()?.scope != owner) {
+                modalEntries[owner]?.let(::enter)
+            }
         }
         else {
             cancelHandoff()
@@ -252,6 +334,10 @@ internal class FocusRuntime(
             else -> return null
         }
         inputEpoch++
+        val owner = model.owner
+        if (model.isModal(owner) && actualTarget()?.scope != owner) {
+            return FocusDecision(owner, null, Edge.Stay)
+        }
         cancelHandoff()
         val decision = model.decide(FocusInput(ActivityWindow, key, repeat = event.repeatCount))
         if (BuildConfig.DEBUG) {
@@ -262,6 +348,13 @@ internal class FocusRuntime(
     }
 
     private fun route(event: KeyEvent, decision: FocusDecision): Boolean {
+        if (model.isModal(decision.owner) && decision.source == null &&
+            (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER)
+        ) {
+            claimedKeys.add(event.keyCode)
+            return true
+        }
         if (event.keyCode !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) return false
         if (decision.source == null && decision.edge == Edge.Unmapped && decision.owner in recovery &&
             recovery[decision.owner]?.invoke()?.isNotEmpty() == true
@@ -292,6 +385,7 @@ internal class FocusRuntime(
         if (candidates.isEmpty()) return false
         cancelHandoff()
         val start = model.begin(candidates, cause, uptimeMillis()) ?: return false
+        if (cause != FocusCause.Recovery) explicitHandoffEpoch++
         handoff = coroutineScope.launch { execute(start, onExhausted) }
         return true
     }

@@ -36,4 +36,16 @@ python3 scripts/focus/focus-tv.py shot rewrite/album-right
 
 The default evidence folders are `~/focus-traces` and `~/focus-shots`; use `--output /path` before the subcommand to change their parent. `trace` sends Android key events, accepts `hold-ok` and e.g. `wait0.5`, and clears logcat on the chosen device so the output contains just the case's `AuraFocus` events.
 
+For multi-row and page-boundary checks, add 66 short albums from distinct artists to the disposable library, then rescan:
+
+```sh
+python3 scripts/focus/seed-focus-fixture.py --matrix-grids
+```
+
+For a scripted six-key replay, start on the first target and pass a JSON plan (see `replay-matrix.py --help` for the schema). Each case can set up its target using remote keys and assert a trace pattern for the outcome. The runner records missing cells and returns nonzero for mismatches.
+
+```sh
+python3 scripts/focus/replay-matrix.py plan.json --output "$HOME/focus-matrix"
+```
+
 For Mirror Link cases, forward the emulator's Mirror port with `adb forward tcp:8099 tcp:8099`, and from another terminal run `curl -sS -X POST 'http://127.0.0.1:8099/pair/request?name=Focus%20fixture' -o /dev/null`. Decide Allow/Deny on the emulator; do not log the response token. Stop only the disposable server if testing a backend outage; restart it afterward.

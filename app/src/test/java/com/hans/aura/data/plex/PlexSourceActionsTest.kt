@@ -185,6 +185,29 @@ class PlexSourceActionsTest {
         assertEquals(ServerBackend.PLEX.id, created.id)
     }
 
+    @Test
+    fun lyricsRejectsCrossHostStreamUrlAndDoesNotLeakToken() = runTest {
+        assertNull(safeRelativePlexPath("https://evil.example/lyrics.lrc"))
+        assertNull(safeRelativePlexPath("//evil.example/lyrics.lrc"))
+        assertEquals("/library/streams/888", safeRelativePlexPath("/library/streams/888"))
+
+        val evilServer = MockWebServer()
+        evilServer.start()
+        try {
+            evilServer.enqueue(MockResponse().setResponseCode(200).setBody("[00:01.00]Leaked"))
+            server.dispatcher = actionsDispatcher()
+            val baseUrl = server.url("").toString().trimEnd('/')
+            client.signIn(baseUrl, "secret-token-never-leak")
+
+            // Direct cross-host call through PlexApi must not receive X-Plex-Token.
+            client.api.fetchStreamText(evilServer.url("/lyrics.lrc").toString())
+            val evilReq = evilServer.takeRequest()
+            assertNull(evilReq.getHeader("X-Plex-Token"))
+        } finally {
+            evilServer.shutdown()
+        }
+    }
+
     private fun actionsDispatcher(): Dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             requests += request

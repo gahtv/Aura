@@ -149,7 +149,7 @@ internal suspend fun PlexSource.lyricsImpl(itemId: String): String? = withContex
         null
     } ?: return@withContext null
     val stream = meta.sidecarLyricsStream() ?: return@withContext null
-    val streamPath = stream.key?.takeIf { it.isNotBlank() }
+    val streamPath = safeRelativePlexPath(stream.key)
         ?: stream.id?.let { "/library/streams/$it" }
         ?: return@withContext null
     val text = try {
@@ -163,6 +163,12 @@ internal suspend fun PlexSource.lyricsImpl(itemId: String): String? = withContex
     }
     if (text != null) sidecarLyricsCache[itemId] = text
     text
+}
+
+internal fun safeRelativePlexPath(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    if (!trimmed.startsWith("/") || trimmed.startsWith("//") || "://" in trimmed) return null
+    return trimmed
 }
 
 internal suspend fun PlexSource.lyricsTimedImpl(

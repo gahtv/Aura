@@ -9,6 +9,7 @@ import com.hans.aura.data.Session
 import com.hans.aura.data.jellyfinJson
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.time.Duration
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -34,8 +35,15 @@ class PlexClient(
             .header(HEADER_PLATFORM, PLEX_PLATFORM)
             .header(HEADER_VERSION, APP_VERSION)
         if (original.header(HEADER_TOKEN) == null) {
-            auth.session?.accessToken?.takeIf { it.isNotBlank() }?.let { token ->
-                builder.header(HEADER_TOKEN, token)
+            val session = auth.session
+            val sessionHttpUrl = session?.serverUrl?.toHttpUrlOrNull()
+            val sameOrigin = sessionHttpUrl != null &&
+                original.url.host.equals(sessionHttpUrl.host, ignoreCase = true) &&
+                original.url.port == sessionHttpUrl.port
+            if (sameOrigin) {
+                session?.accessToken?.takeIf { it.isNotBlank() }?.let { token ->
+                    builder.header(HEADER_TOKEN, token)
+                }
             }
         }
         chain.proceed(builder.build())

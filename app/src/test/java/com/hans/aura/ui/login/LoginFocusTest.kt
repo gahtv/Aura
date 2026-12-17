@@ -104,11 +104,13 @@ class LoginFocusTest {
         move(KeyEvent.KEYCODE_DPAD_RIGHT)
         focus("Navidrome").performKeyInput { pressKey(Key.DirectionCenter) }
         frames()
-        compose.onNodeWithText("Navidrome support is coming soon").assertExists()
+        compose.onNodeWithText("Navidrome support is coming soon").assertDoesNotExist()
+        compose.onNodeWithText("Username").assertExists()
         compose.onNodeWithText("Sign in with a code").assertDoesNotExist()
         move(KeyEvent.KEYCODE_DPAD_RIGHT)
         focus("Plex").performKeyInput { pressKey(Key.DirectionCenter) }
         frames()
+        compose.onNodeWithText("Plex support is coming soon").assertDoesNotExist()
         compose.onNodeWithText("Plex token").assertExists()
         compose.onNodeWithText("Username").assertDoesNotExist()
         move(KeyEvent.KEYCODE_DPAD_DOWN)

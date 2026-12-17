@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -16,8 +18,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -192,9 +196,14 @@ class LyricsEmptyStateTest {
         MusicSources.install(object : MusicSource by originalSource {
             override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) = lines
         })
-        val runtime = FocusRuntime()
+        lateinit var frameClock: MonotonicFrameClock
+        val runtime = FocusRuntime(
+            uptimeMillis = { compose.mainClock.currentTime },
+            awaitHandoffFrame = { frameClock.withFrameNanos {} }
+        )
         try {
             compose.setContent {
+                frameClock = checkNotNull(rememberCoroutineScope().coroutineContext[MonotonicFrameClock])
                 AuraTheme {
                     CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                         CoordinatedFocusScope(Unit, ScopeKind.Destination) {
@@ -241,6 +250,28 @@ class LyricsEmptyStateTest {
             next.assertIsFocused()
             compose.mainClock.advanceTimeBy(4_500)
             compose.onNodeWithText("Line 50").assertIsDisplayed().assertIsFocused()
+        }
+
+    @Test
+    fun resumingFollowDuringABreakAnchorsCountdownAndFocusesPrecedingLyric() =
+        withCoordinatedLyrics(List(45) {
+            val start = it * 1000L + if (it > 20) 20_000L else 0L
+            TimedLyricLine(start, "Line $it", endMs = start + 800)
+        }) { runtime, seek ->
+            seek(8_000)
+            val active = compose.onNodeWithText("Line 8").assertIsDisplayed()
+            val slot = active.getUnclippedBoundsInRoot().top.value
+            active.performSemanticsAction(SemanticsActions.RequestFocus)
+            active.assertIsFocused()
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_UP)
+            val browsed = compose.onNodeWithText("Line 7")
+            browsed.assertIsFocused()
+            seek(30_000)
+            browsed.assertIsFocused()
+            compose.mainClock.advanceTimeBy(4_500)
+            compose.onNodeWithText("Line 20").assertIsDisplayed().assertIsFocused()
+            val countdown = compose.onNodeWithTag("lyric_break").assertIsDisplayed()
+            assertEquals(slot, countdown.getUnclippedBoundsInRoot().top.value, 1f)
         }
 
     @Test

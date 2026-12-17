@@ -37,6 +37,7 @@ import com.hans.aura.ui.common.focusTraceItem
 import com.hans.aura.ui.common.focusTraceRegion
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -141,6 +142,7 @@ internal fun LyricsPane(
     val cursor by rememberLyricCursor(lines, breaks, effectivePosition)
     val (currentLineIndex, activeBreak, overlappingLines, pendingLine) = cursor
     val rows = remember(lines, breaks) { lyricRows(lines.orEmpty().size, breaks) }
+    val activeBreakRow = activeBreak?.let { rows.indexOf(LyricRow.Break(it)) }
     // The list starts moving before the line is due, so it is in place when it lights up.
     // Paused, nothing is coming: a seek to a line must leave that line at the anchor.
     val playing = rememberUpdatedState(player.isPlaying.collectAsState().value)
@@ -148,7 +150,7 @@ internal fun LyricsPane(
         { LyricsTiming.scrollPosition(effectivePosition(), playing.value) }
     }
     val scrollCursor by rememberLyricCursor(lines, breaks, scrollPosition)
-    val followRow = followRow(rows, scrollCursor)
+    val followRow = activeBreakRow ?: followRow(rows, scrollCursor)
     // Anchor about three standard line heights from the top; wrapped lyrics
     // and adlibs can take up more of the space above the current line.
     val anchorOffsetPx = with(LocalDensity.current) { (3 * AuraSizes.lyricLinePitch.value).dp.roundToPx() }
@@ -185,7 +187,9 @@ internal fun LyricsPane(
         FocusMaterializer(checkNotNull(runtime), checkNotNull(focusScope), region) { key ->
             val line = key.value.takeIf { it.substringBeforeLast(':') == trackId }
                 ?.substringAfterLast(':')?.toIntOrNull() ?: return@FocusMaterializer
-            val index = listIndex(line)
+            val index = if (browseInput == 0 && line == activeBreak?.afterLine && activeBreakRow != null) {
+                activeBreakRow + 1
+            } else listIndex(line)
             if (index > 0) listState.scrollToItem(index = index, scrollOffset = -anchorOffsetPx)
         }
     }
@@ -212,7 +216,7 @@ internal fun LyricsPane(
         if (!synced || lyrics.followPaused || browsing || enterOnCurrentLine) return@LaunchedEffect
         val focused = runtime?.actualTarget()
         if (coordinated && focused != null && focused.scope == focusScope && focused.region == region) {
-            val activeLine = currentLineIndex.coerceAtLeast(0)
+            val activeLine = (activeBreak?.afterLine ?: currentLineIndex).coerceAtLeast(0)
             val target = lineId(activeLine)
             if (focused != target) {
                 val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == listIndex(activeLine) }
@@ -325,7 +329,9 @@ internal fun LyricsPane(
                                 TextAlign.End -> Alignment.End
                                 else -> Alignment.CenterHorizontally
                             },
-                            modifier = if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier
+                            modifier = Modifier.testTag("lyric_break").then(
+                                if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier
+                            )
                         )
                         return@items
                     }

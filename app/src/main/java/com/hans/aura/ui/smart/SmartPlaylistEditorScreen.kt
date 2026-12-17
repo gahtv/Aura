@@ -212,10 +212,10 @@ internal fun SmartPlaylistEditorScreen(
                         SmartField.PLAYED_AT_LEAST, SmartField.PLAYED_AT_MOST -> Stepper(
                             pluralStringResource(R.plurals.smart_times, rule.from, rule.from), first, focus.target("$id/$MORE")
                         ) { viewModel.change(draft.key, SmartPlaylistEditorViewModel.step(rule, it)) }
-                        SmartField.FAVORITE, SmartField.NEVER_PLAYED -> Unit
+                        SmartField.FAVORITE, SmartField.ATMOS, SmartField.NEVER_PLAYED -> Unit
                     }
                     // A rule without a value has only this button to hold its focus id.
-                    val bare = rule.field == SmartField.FAVORITE || rule.field == SmartField.NEVER_PLAYED
+                    val bare = rule.field == SmartField.FAVORITE || rule.field == SmartField.ATMOS || rule.field == SmartField.NEVER_PLAYED
                     EditorButton(stringResource(R.string.smart_remove), if (bare) first else focus.target("$id/$REMOVE")) {
                         removeRule(draft)
                     }
@@ -335,7 +335,7 @@ private fun ruleKeys(draft: DraftRule): List<String> {
         SmartField.YEARS -> listOf(id, "$id/$FROM_MORE", "$id/$TO_LESS", "$id/$TO_MORE", "$id/$REMOVE")
         SmartField.NOT_PLAYED_FOR, SmartField.ADDED_WITHIN,
         SmartField.PLAYED_AT_LEAST, SmartField.PLAYED_AT_MOST -> listOf(id, "$id/$MORE", "$id/$REMOVE")
-        SmartField.FAVORITE, SmartField.NEVER_PLAYED -> listOf(id)
+        SmartField.FAVORITE, SmartField.ATMOS, SmartField.NEVER_PLAYED -> listOf(id)
     }
 }
 
@@ -345,6 +345,7 @@ private val SmartField.label: Int
         SmartField.ARTIST -> R.string.smart_field_artist
         SmartField.YEARS -> R.string.smart_field_years
         SmartField.FAVORITE -> R.string.smart_field_favorite
+        SmartField.ATMOS -> R.string.smart_field_atmos
         SmartField.NEVER_PLAYED -> R.string.smart_field_never_played
         SmartField.NOT_PLAYED_FOR -> R.string.smart_field_not_played_for
         SmartField.PLAYED_AT_LEAST -> R.string.smart_field_played_at_least

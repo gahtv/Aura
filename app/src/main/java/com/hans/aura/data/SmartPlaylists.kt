@@ -15,7 +15,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
 enum class SmartField {
-    GENRE, ARTIST, YEARS, FAVORITE, NEVER_PLAYED, NOT_PLAYED_FOR, PLAYED_AT_LEAST, PLAYED_AT_MOST, ADDED_WITHIN
+    GENRE, ARTIST, YEARS, FAVORITE, ATMOS, NEVER_PLAYED, NOT_PLAYED_FOR, PLAYED_AT_LEAST, PLAYED_AT_MOST, ADDED_WITHIN
 }
 
 /** [text] is a genre or artist name; [from] is a first year, a number of days or a count; [to] a last year. */
@@ -151,6 +151,7 @@ internal fun SmartRules.toSql(nowMs: Long): Pair<String, List<Any>> {
                 .also { args.add(LibraryIndex.cleanValue(rule.text)) }
             SmartField.YEARS -> "year BETWEEN ? AND ?".also { args.addAll(listOf(rule.from, rule.to)) }
             SmartField.FAVORITE -> "favorite = 1"
+            SmartField.ATMOS -> "atmos = 1"
             SmartField.NEVER_PLAYED -> "playCount = 0"
             SmartField.NOT_PLAYED_FOR -> "(lastPlayedMs IS NULL OR lastPlayedMs < ?)".also { args.add(daysAgo(rule.from)) }
             SmartField.PLAYED_AT_LEAST -> "playCount >= ?".also { args.add(rule.from) }

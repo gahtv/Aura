@@ -59,10 +59,10 @@ class SmartPlaylistsTest {
 
     private suspend fun library() {
         server.track("old", "Old", artist = "Björk", genres = listOf("Pop", "Trip-Hop"), year = 1995, playCount = 9,
-            lastPlayed = daysAgo(200), favorite = true, added = daysAgo(400))
+            lastPlayed = daysAgo(200), favorite = true, added = daysAgo(400), atmos = true)
         server.track("mid", "Mid", artist = "Air", genres = listOf("Pop"), year = 2004, playCount = 3,
             lastPlayed = daysAgo(10), added = daysAgo(100))
-        server.track("new", "New", artist = "Air", genres = listOf("Rock"), year = 2025, added = daysAgo(2))
+        server.track("new", "New", artist = "Air", genres = listOf("Rock"), year = 2025, added = daysAgo(2), atmos = true)
         server.track("bare", "Bare", artist = "Nobody", year = null, playCount = 1, lastPlayed = daysAgo(1),
             favorite = true, added = daysAgo(50))
         sync()
@@ -82,6 +82,7 @@ class SmartPlaylistsTest {
         assertEquals(listOf("old"), ids(rule(SmartField.ARTIST, text = "Bjork")))
         assertEquals("both ends count, no year never matches", listOf("mid", "old"), ids(rule(SmartField.YEARS, 1995, 2004)))
         assertEquals(listOf("bare", "old"), ids(rule(SmartField.FAVORITE)))
+        assertEquals(listOf("new", "old"), ids(rule(SmartField.ATMOS)))
         assertEquals(listOf("new"), ids(rule(SmartField.NEVER_PLAYED)))
         assertEquals("never played is longest ago", listOf("new", "old"), ids(rule(SmartField.NOT_PLAYED_FOR, 90)))
         assertEquals(listOf("mid", "old"), ids(rule(SmartField.PLAYED_AT_LEAST, 3)))
@@ -97,6 +98,22 @@ class SmartPlaylistsTest {
         assertEquals(emptyList<String>(), ids(*rules))
         assertEquals(listOf("bare", "mid", "new", "old"), ids(*rules, all = false))
         assertEquals(listOf("mid"), ids(rule(SmartField.ARTIST, text = "Air"), rule(SmartField.GENRE, text = "Pop")))
+    }
+
+    @Test
+    fun `atmos rule emits sql and combines with other rules`() = runBlocking {
+        assertEquals("(atmos = 1)" to emptyList<Any>(), SmartRules(listOf(rule(SmartField.ATMOS))).toSql(now))
+        assertEquals(
+            "(atmos = 1) AND (favorite = 1)" to emptyList<Any>(),
+            SmartRules(listOf(rule(SmartField.ATMOS), rule(SmartField.FAVORITE))).toSql(now)
+        )
+        library()
+        assertEquals(listOf("new", "old"), ids(rule(SmartField.ATMOS)))
+        assertEquals(2, index.smartMatches(SmartRules(listOf(rule(SmartField.ATMOS)))))
+        assertEquals(listOf("old"), ids(rule(SmartField.ATMOS), rule(SmartField.FAVORITE)))
+        assertEquals(listOf("new"), ids(rule(SmartField.ATMOS), rule(SmartField.NEVER_PLAYED)))
+        assertEquals(listOf("new"), ids(rule(SmartField.ATMOS), rule(SmartField.ADDED_WITHIN, 30)))
+        assertEquals(listOf("bare", "new", "old"), ids(rule(SmartField.ATMOS), rule(SmartField.FAVORITE), all = false))
     }
 
     @Test

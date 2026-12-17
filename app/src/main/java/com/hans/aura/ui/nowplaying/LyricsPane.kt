@@ -159,7 +159,7 @@ internal fun LyricsPane(
     val coordinated = runtime != null && focusScope != null && !lines.isNullOrEmpty()
     val region = RegionId("lyrics")
     val timingRegion = RegionId("lyric_timing")
-    var browsing by remember(trackId) { mutableStateOf(false) }
+    var browseInput by remember(trackId) { mutableStateOf(0) }
     var focusedLine by remember(trackId) { mutableStateOf<Int?>(null) }
     fun lineId(index: Int) = FocusId(checkNotNull(focusScope), region, TargetKey("$trackId:$index"))
     fun timingId(increase: Boolean) =
@@ -174,10 +174,10 @@ internal fun LyricsPane(
         )
     }
 
-    LaunchedEffect(focusedLine, browsing) {
-        if (browsing && focusedLine == null) {
+    LaunchedEffect(trackId, browseInput) {
+        if (browseInput != 0) {
             delay(4000)
-            browsing = false
+            browseInput = 0
         }
     }
 
@@ -196,7 +196,6 @@ internal fun LyricsPane(
         if (coordinated && runtime.actualTarget() == headerReturn) {
             val position = playback.value
             val line = currentLineIndex.coerceIn(0, loaded.lastIndex)
-            browsing = true
             listState.scrollToItem(listIndex(line), -anchorOffsetPx)
             if (runtime.actualTarget() == headerReturn) {
                 if (BuildConfig.DEBUG) android.util.Log.d(
@@ -208,6 +207,7 @@ internal fun LyricsPane(
         onEntryDispatched()
     }
 
+    val browsing = browseInput != 0
     LaunchedEffect(lines, followRow, lyrics.followPaused, browsing, enterOnCurrentLine) {
         if (!synced || lyrics.followPaused || browsing || enterOnCurrentLine) return@LaunchedEffect
         // Before the first synced line's timestamp (currentLineIndex == -1)
@@ -345,6 +345,7 @@ internal fun LyricsPane(
                             .focusTraceItem("lyric_line")
                             .then(if (coordinated) {
                                 Modifier.coordinatedFocusTarget(checkNotNull(runtime), lineId(i), ownsMovement = true) {
+                                    if (synced && (it == Dpad.Up || it == Dpad.Down)) ++browseInput
                                     when {
                                         it == Dpad.Down && i < loadedLines.lastIndex -> Edge.Move(lineId(i + 1))
                                         it == Dpad.Up && i > 0 -> Edge.Move(lineId(i - 1))
@@ -353,7 +354,6 @@ internal fun LyricsPane(
                                     }
                                 }.onFocusChanged {
                                     if (it.isFocused) {
-                                        browsing = true
                                         focusedLine = i
                                         onUserInteraction()
                                     } else if (focusedLine == i) focusedLine = null
@@ -428,7 +428,10 @@ internal fun LyricsPane(
                             when (it) {
                                 Dpad.Left -> if (increase) Edge.Move(timingId(false)) else Edge.Stay
                                 Dpad.Right -> if (increase) Edge.Stay else Edge.Move(timingId(true))
-                                Dpad.Down -> browseEntry()
+                                Dpad.Down -> {
+                                    ++browseInput
+                                    browseEntry()
+                                }
                                 Dpad.Up -> toHeader()
                                 else -> Edge.Stay
                             }

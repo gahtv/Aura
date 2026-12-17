@@ -26,6 +26,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -53,6 +57,7 @@ class ProviderLyricsFocusTest {
                 ProviderLyricsDialog(source, com.hans.aura.model.Track("track", "Test track"), {}, {})
             }
         }
+        activateDialogWindow()
         fun result(index: Int) = compose.onNodeWithText("Match $index · Synced")
 
         compose.onNode(hasScrollAction()).performScrollToIndex(4)
@@ -105,7 +110,16 @@ class ProviderLyricsFocusTest {
                 ProviderLyricsDialog(source, com.hans.aura.model.Track("track", "Test track"), {}, {})
             }
         }
+        activateDialogWindow()
         compose.waitForIdle()
         return searches
+    }
+
+    private fun activateDialogWindow() {
+        compose.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val root = ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl")
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+        }
     }
 }

@@ -214,7 +214,7 @@ class LyricsEmptyStateTest {
     }
 
     @Test
-    fun clearingTrackWhileInLyricsRestoresHiddenControlsAndShowsEmptyState() {
+    fun loadingAndClearingTrackInLyricsKeepExitControlsAvailable() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
@@ -236,12 +236,12 @@ class LyricsEmptyStateTest {
             compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
             compose.mainClock.advanceTimeByFrame()
 
-            // With an active track, top controls auto-hide after 6s.
+            // The lyrics header is a navigation target even after an idle cycle.
             compose.mainClock.advanceTimeBy(7_000, ignoreFrameDuration = true)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Track").assertDoesNotExist()
+            compose.onNodeWithText("Track").assertIsDisplayed()
 
-            // When playback clears, controls must return and no spinner should remain.
+            // When playback clears, controls remain and no spinner should remain.
             compose.runOnIdle { currentFlow.value = null }
             compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
             compose.mainClock.advanceTimeByFrame()

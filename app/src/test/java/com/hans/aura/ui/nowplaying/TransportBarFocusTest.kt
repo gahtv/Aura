@@ -2,8 +2,7 @@ package com.hans.aura.ui.nowplaying
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.remember
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,9 +20,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
-import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,10 +88,30 @@ class TransportBarFocusTest {
         dismissQueueAndAssertFocus("Repeat off")
     }
 
-    private fun showNowPlaying() {
+    @Test
+    fun pausedPlayerDoesNotFallThroughHeaderOrTransportEdges() {
+        showNowPlaying(withTrack = true)
+        val queue = compose.onNodeWithText("Queue")
+        queue.performSemanticsAction(SemanticsActions.RequestFocus)
+        queue.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithText("Add to playlist").assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionLeft) }
+        queue.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        press("Playback position", Key.DirectionDown)
+        press("Play", Key.DirectionLeft)
+        press("Back 10 seconds", Key.DirectionLeft)
+        press("Previous", Key.DirectionLeft)
+        compose.onNodeWithContentDescription("Previous").assertIsFocused()
+    }
+
+    private fun showNowPlaying(withTrack: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         val player = newPlayer(app)
+        if (withTrack) {
+            ReflectionHelpers.getField<MutableStateFlow<com.hans.aura.model.Track?>>(player, "_currentItem").value =
+                Fixtures.domainTrack("Current track")
+        }
         ReflectionHelpers.getField<MutableStateFlow<List<com.hans.aura.model.Track>>>(player, "_queue").value =
             listOf(Fixtures.domainTrack("Current track"), Fixtures.domainTrack("Queued track"))
         ReflectionHelpers.getField<MutableStateFlow<List<IndexedValue<com.hans.aura.model.Track>>>>(player, "_upcoming").value =
@@ -124,16 +143,20 @@ class TransportBarFocusTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             AuraTheme {
-                TransportBar(
-                    player = player,
-                    position = 0,
-                    duration = 0,
-                    isPlaying = true,
-                    playPauseFocus = remember { FocusRequester() },
-                    onOpenPeek = { onOpen(); true },
-                    onToggleFavorite = {},
-                    onRadio = {}
-                )
+                PlayerFocusWindow(ScopeKind.Destination) { dispatch ->
+                    val focus = playerFocus("player")
+                    val graph = NowPlayingFocus(focus, true, false, false, false, false, true, null, null)
+                    Box(dispatch) {
+                        LiveTransportBar(
+                            player = player,
+                            isPlaying = true,
+                            focusModifier = { key -> focus.leaf(key, action = { onOpen() }) { graph.edge(key, it) } },
+                            onToggleFavorite = {},
+                            onRadio = {},
+                            onToggleDimMode = {}
+                        )
+                    }
+                }
             }
         }
         compose.onNodeWithContentDescription("Pause").performSemanticsAction(SemanticsActions.RequestFocus)

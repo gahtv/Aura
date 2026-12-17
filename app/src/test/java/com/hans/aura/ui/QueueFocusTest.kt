@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -97,6 +98,25 @@ class QueueFocusTest {
     }
 
     @Test
+    fun toolbarAndEachRowActionHaveExplicitEdges() {
+        showNowPlaying(listOf(Fixtures.domainTrack("First track"), Fixtures.domainTrack("Second track")))
+        openQueue()
+
+        val first = compose.onNodeWithText("First track")
+        val second = compose.onNodeWithText("Second track")
+        first.assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Repeat off").assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        first.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        second.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onAllNodesWithText("•••")[1].assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onAllNodesWithText("•••")[1].assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionLeft) }
+        second.assertIsFocused()
+    }
+
+    @Test
     fun removingFirstVisibleDuplicateDoesNotJumpToLaterCopy() {
         val repeated = Fixtures.domainTrack("Song A")
         val intervening = (1..15).map { Fixtures.domainTrack("Intervening $it") }
@@ -162,7 +182,7 @@ class QueueFocusTest {
                                     onFindLyrics = null,
                                     onToggleLyrics = {}
                                 )
-                                Screen.Queue -> QueueScreen(player, nav.actions::onBack, nav.pendingFocus)
+                                Screen.Queue -> QueueScreen(player, nav.actions::onBack)
                                 else -> error("Unexpected destination: ${nav.top}")
                             }
                         }

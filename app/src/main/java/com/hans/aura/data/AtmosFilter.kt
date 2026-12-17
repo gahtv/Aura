@@ -38,7 +38,7 @@ object AtmosFilter {
 
     private var catalog: AtmosCatalog.Catalog = AtmosCatalog.Catalog()
 
-    /** Call once from AuraApp.onCreate, after Prefs.init. */
+    /** Called once from AppContainer, after Prefs.init. */
     fun load() {
         on = Prefs.atmosOnly
     }
@@ -62,9 +62,6 @@ object AtmosFilter {
         catalog = AtmosCatalog.Catalog()
     }
 
-    fun albumIds(): Set<String> = catalog.albumIds
-    fun trackIds(): Set<String> = catalog.trackIds
-
     /** True when [item] should be shown under the current preference. */
     fun keep(item: MediaItem): Boolean {
         if (!on) return true
@@ -76,10 +73,4 @@ object AtmosFilter {
             is Artist, is Playlist, is Genre -> true
         }
     }
-
-    fun albums(list: List<JellyfinItem>): List<JellyfinItem> =
-        if (!on) list else list.filter { it.id in catalog.albumIds }
-
-    fun tracks(list: List<JellyfinItem>): List<JellyfinItem> =
-        if (!on) list else list.filter { it.id in catalog.trackIds }
 }

@@ -286,8 +286,8 @@ private fun ContextMenuContent(spec: ContextMenuSpec, invoker: FocusRequester?, 
 /**
  * AppRoot-level hosts: the long-press menu itself and the playlist picker it
  * can open ("Add to playlist" reuses the existing picker dialog). Rendered as
- * the last child of the root Box so they draw over everything, incl. the
- * now-playing pill in the top bar. Closing either hands focus back to the
+ * the last child of the root Box so they draw over everything, including the
+ * navigation rail. Closing either hands focus back to the
  * node that long-pressed the menu open, so cleared focus never falls through
  * to the nav rail — and a screen pushed from a menu action (e.g. "View
  * artist") sees the same entry state as a normal push from a focused card.

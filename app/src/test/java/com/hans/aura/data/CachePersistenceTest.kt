@@ -9,6 +9,8 @@ import androidx.media3.common.Player
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.hans.aura.model.Album
+import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackReporter
 import java.lang.reflect.Proxy
 import java.time.Duration
@@ -338,8 +340,15 @@ class CachePersistenceTest {
             assertEquals(1, server.requestCount)
             coldStart()
             assertEquals(scanned, atmosCatalog.catalog(api, "u"))
-            assertEquals(scanned.albumIds, AtmosFilter.albumIds())
-            assertEquals(scanned.trackIds, AtmosFilter.trackIds())
+            AtmosFilter.setEnabled(true)
+            try {
+                assertTrue(AtmosFilter.keep(Album(id = "a", name = "A")))
+                assertTrue(AtmosFilter.keep(Track(id = "t", name = "T", durationMs = 1L)))
+                assertFalse(AtmosFilter.keep(Album(id = "other", name = "Other")))
+                assertFalse(AtmosFilter.keep(Track(id = "other", name = "Other", durationMs = 1L)))
+            } finally {
+                AtmosFilter.setEnabled(false)
+            }
             assertEquals(1, server.requestCount)
             atmosCatalog.clear()
             coldStart()

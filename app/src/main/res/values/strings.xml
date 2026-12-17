@@ -504,6 +504,7 @@
     <string name="smart_field_artist">Artist</string>
     <string name="smart_field_years">Years</string>
     <string name="smart_field_favorite">Is a favourite</string>
+    <string name="smart_field_atmos">Is Dolby Atmos</string>
     <string name="smart_field_never_played">Never played</string>
     <string name="smart_field_not_played_for">Not played for</string>
     <string name="smart_field_played_at_least">Played at least</string>

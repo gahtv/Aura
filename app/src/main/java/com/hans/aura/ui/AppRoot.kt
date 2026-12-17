@@ -76,8 +76,7 @@ import com.hans.aura.ui.theme.Canvas
 
 /**
  * App shell: auth gate, then the navigation rail + a single destination host over the
- * back stack in [com.hans.aura.ui.nav.NavState]. All navigation intents arrive
- * through [com.hans.aura.ui.nav.NavActions]; destination mapping lives in
+ * back stack in [com.hans.aura.ui.nav.NavState]; destination mapping lives in
  * [DestinationHost], session side-effects in [AppSessionEffects], and remote/debug
  * wiring in ui/shell.
  */

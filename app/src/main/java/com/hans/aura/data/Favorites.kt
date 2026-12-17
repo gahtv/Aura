@@ -21,9 +21,8 @@ import kotlinx.coroutines.CancellationException
  *
  * [overrides] is Compose state, so every TrackRow/ArtworkCard that reads
  * [isFavorite] re-renders its heart on the toggle frame. It is IN-PROCESS ONLY
- * (no persistence): data/Prefs.kt is owned by another branch, and favourites
- * survive restarts anyway because they live on the server and come back in
- * every item's UserData.
+ * (no persistence): favourites survive restarts because they live on the server
+ * and come back in every item's UserData.
  */
 class Favorites(
     private val libraryCache: LibraryCache = LibraryCache(),

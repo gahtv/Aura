@@ -31,24 +31,6 @@ internal data class StackEntry(
     val openedFromRail: Boolean = false
 ) : NavKey
 
-/**
- * The navigation surface screens get. Implemented over a back stack today
- * ([NavState]); screens only ever call these, so the stack can change shape
- * without touching screen signatures again.
- */
-internal interface NavActions {
-    fun onBack()
-    fun onSwitchLibraryCategory(target: Screen)
-    fun onOpenSearch()
-    fun onOpenNowPlaying()
-    fun onOpenQueue()
-    fun onOpenGenre(name: String)
-    fun onOpenCollection(item: CollectionItem)
-    fun onOpenArtist(item: MediaArtist)
-    /** A blank [id] starts a new smart playlist. */
-    fun onEditSmartPlaylist(id: String)
-}
-
 /** Back stack for the whole app. */
 @Stable
 internal class NavState(
@@ -179,31 +161,28 @@ internal class NavState(
         replaceStack(Screen.Home)
     }
 
-    val actions: NavActions = object : NavActions {
-        override fun onBack() = back()
-        override fun onSwitchLibraryCategory(target: Screen) = switchLibraryCategory(target)
-        override fun onOpenSearch() = openSearch()
-        override fun onOpenNowPlaying() = openNowPlaying()
-        override fun onOpenQueue() = push(Screen.Queue)
-        override fun onOpenGenre(name: String) = push(Screen.Genre(name))
-        override fun onOpenCollection(item: CollectionItem) {
-            PerfTrace.beginScreenLoad(
-                when (item) {
-                    is Album -> "album"
-                    is Playlist -> "playlist"
-                    else -> "genre"
-                }
-            )
-            push(Screen.Collection(item))
-        }
+    fun openQueue() = push(Screen.Queue)
 
-        override fun onOpenArtist(item: MediaArtist) {
-            PerfTrace.beginScreenLoad("artist")
-            push(Screen.Artist(item))
-        }
+    fun openGenre(name: String) = push(Screen.Genre(name))
 
-        override fun onEditSmartPlaylist(id: String) = push(Screen.SmartPlaylistEditor(id))
+    fun openCollection(item: CollectionItem) {
+        PerfTrace.beginScreenLoad(
+            when (item) {
+                is Album -> "album"
+                is Playlist -> "playlist"
+                else -> "genre"
+            }
+        )
+        push(Screen.Collection(item))
     }
+
+    fun openArtist(item: MediaArtist) {
+        PerfTrace.beginScreenLoad("artist")
+        push(Screen.Artist(item))
+    }
+
+    /** A blank [id] starts a new smart playlist. */
+    fun editSmartPlaylist(id: String) = push(Screen.SmartPlaylistEditor(id))
 }
 
 /**

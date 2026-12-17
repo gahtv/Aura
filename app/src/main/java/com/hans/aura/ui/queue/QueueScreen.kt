@@ -67,7 +67,7 @@ import com.hans.aura.ui.theme.TextSecondary
  * Reordering is MENU-DRIVEN on purpose — a TV has no pointer, so a drag gesture
  * cannot exist. Hold OK (~500ms) on a row for Move up / Move down / Move to top
  * / Remove. The menu itself is the shared ContextMenuOverlay hosted by AppRoot
- * (focus trapping, OK grace window, OverlayVisibility all live there).
+ * (focus trapping and the OK grace window live there).
  */
 @Composable
 fun QueueScreen(player: PlayerConnection, onBack: () -> Unit) {

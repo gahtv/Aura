@@ -334,14 +334,14 @@ class QueueFocusTest {
                                 visible = true,
                                 lyricsMode = false,
                                 item = tracks.firstOrNull(),
-                                onBack = nav.actions::onBack,
-                                onOpenQueue = nav.actions::onOpenQueue,
+                                onBack = nav::back,
+                                onOpenQueue = nav::openQueue,
                                 onFindLyrics = null,
                                 onToggleLyrics = {}
                             )
                             Screen.Queue -> {
-                                BackHandler(onBack = nav.actions::onBack)
-                                QueueScreen(player, nav.actions::onBack)
+                                BackHandler(onBack = nav::back)
+                                QueueScreen(player, nav::back)
                             }
                             else -> error("Unexpected destination: ${nav.top}")
                         }

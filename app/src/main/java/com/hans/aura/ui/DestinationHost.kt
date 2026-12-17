@@ -82,16 +82,15 @@ internal fun DestinationHost(
     homeFocusSuspended: Boolean,
     onOpenSettingsFromHome: () -> Unit
 ) {
-    val actions = nav.actions
     val scope = rememberCoroutineScope()
     when (top) {
         Screen.Home -> HomeScreen(
             app = app,
             player = player,
-            onOpenSearch = actions::onOpenSearch,
+            onOpenSearch = nav::openSearch,
             onOpenSettings = onOpenSettingsFromHome,
-            onOpenCollection = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist,
+            onOpenCollection = nav::openCollection,
+            onOpenArtist = nav::openArtist,
             onPlayTrack = { _, queue, idx -> player.playQueue(queue, idx, resume = true) },
             refreshKey = refreshKey,
             focusSuspended = homeFocusSuspended
@@ -100,11 +99,11 @@ internal fun DestinationHost(
         Screen.Artists, Screen.Albums, Screen.Tracks, Screen.Playlists, Screen.Liked -> LibraryScreen(
             app = app, kind = requireNotNull(NavSpec.libraryKind(top)), player = player,
             refreshKey = refreshKey,
-            onOpenCollection = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist,
-            onSwitchCategory = actions::onSwitchLibraryCategory,
+            onOpenCollection = nav::openCollection,
+            onOpenArtist = nav::openArtist,
+            onSwitchCategory = nav::switchLibraryCategory,
             likedOnly = top == Screen.Liked,
-            onEditSmartPlaylist = actions::onEditSmartPlaylist
+            onEditSmartPlaylist = nav::editSmartPlaylist
         )
 
         Screen.Settings -> SettingsScreen(
@@ -126,9 +125,9 @@ internal fun DestinationHost(
         Screen.Search -> SearchScreen(
             app = app,
             player = player,
-            onBack = actions::onBack,
-            onOpenCollection = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist,
+            onBack = nav::back,
+            onOpenCollection = nav::openCollection,
+            onOpenArtist = nav::openArtist,
             // A catalog import just landed in the library: same key Settings uses.
             onLibraryChanged = onRefreshKey
         )
@@ -136,51 +135,51 @@ internal fun DestinationHost(
         Screen.NowPlaying -> NowPlayingScreen(
             app = app,
             player = player,
-            onBack = actions::onBack,
-            onOpenQueue = actions::onOpenQueue,
-            onOpenAlbum = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist,
+            onBack = nav::back,
+            onOpenQueue = nav::openQueue,
+            onOpenAlbum = nav::openCollection,
+            onOpenArtist = nav::openArtist,
             fromRail = nowPlayingFromRail
         )
 
-        Screen.Queue -> QueueScreen(player = player, onBack = actions::onBack)
+        Screen.Queue -> QueueScreen(player = player, onBack = nav::back)
 
         Screen.Genres -> GenresScreen(
             app = app,
-            onBack = actions::onBack,
-            onOpenGenre = actions::onOpenGenre
+            onBack = nav::back,
+            onOpenGenre = nav::openGenre
         )
 
         is Screen.Genre -> GenreScreen(
             app = app,
             player = player,
             genreName = top.name,
-            onBack = actions::onBack,
-            onOpenCollection = actions::onOpenCollection
+            onBack = nav::back,
+            onOpenCollection = nav::openCollection
         )
 
         is Screen.Collection -> CollectionScreen(
             app = app,
             collection = top.item,
             player = player,
-            onBack = actions::onBack,
-            onOpenArtist = actions::onOpenArtist,
-            onEditSmartPlaylist = actions::onEditSmartPlaylist
+            onBack = nav::back,
+            onOpenArtist = nav::openArtist,
+            onEditSmartPlaylist = nav::editSmartPlaylist
         )
 
         is Screen.SmartPlaylistEditor -> SmartPlaylistEditorScreen(
             app = app,
             playlistId = top.id,
-            onBack = actions::onBack
+            onBack = nav::back
         )
 
         is Screen.Artist -> ArtistScreen(
             app = app,
             artist = top.item,
             player = player,
-            onBack = actions::onBack,
-            onOpenCollection = actions::onOpenCollection,
-            onOpenArtist = actions::onOpenArtist
+            onBack = nav::back,
+            onOpenCollection = nav::openCollection,
+            onOpenArtist = nav::openArtist
         )
     }
 }

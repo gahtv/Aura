@@ -139,21 +139,25 @@ class SessionMutations {
  * Manual dependency container — the single place the app's long-lived stores are
  * built, in a deterministic order.
  *
- * Deliberately not Hilt/Koin: Aura has exactly one graph, so a 40-line
+ * Deliberately not Hilt/Koin: Aura has exactly one graph, so a single
  * constructor is easier to follow (and to keep under R8) than an annotation
  * processor. The order matters and is asserted by the store contracts:
  *
- *  1. [Prefs]        — file-backed prefs; every other store reads it.
- *  2. [SessionScope] — session-scoped caches (`LibraryCache`, `PagedLibrary`,
- *                      `AtmosCatalog`, `Favorites`, `ArtworkSeedCache`, `Lrclib`);
- *                      keys are suffixed by the library selection Prefs owns, so
- *                      Prefs must be initialised first.
- *  3. [AtmosFilter]  — mirrors Prefs.atmosOnly as Compose state ("after Prefs");
- *                      [HomeLayouts] mirrors the Home layout the same way.
- *  4. [MirrorServer] — device name + stored pairing token (needs the app ctx).
+ *  1. [Prefs]          — file-backed prefs; every other store reads it.
+ *  2. [SessionScope]   — session-scoped caches (`LibraryCache`, `PagedLibrary`,
+ *                        `AtmosCatalog`, `Favorites`, `ArtworkSeedCache`, `Lrclib`,
+ *                        `LibraryViewPrefs`); keys are suffixed by the library
+ *                        selection Prefs owns, so Prefs must be initialised first.
+ *  3. [AtmosFilter]    — mirrors Prefs.atmosOnly as Compose state ("after Prefs");
+ *                        [HomeLayouts] mirrors the Home layout the same way.
+ *  4. [MirrorServer]   — device name + stored pairing token (needs the app ctx).
  *  5. [JellyfinClient] — session store + Retrofit; needs prefs to be readable.
- *  6. [MediaRepository] — main-safe facade over the browse layer, over (5).
- *  7. [MusicSource]  — the library backend this build targets, created by [BackendFactory].
+ *  6. [LibraryIndex]   — local Room-backed library index, plus [SmartPlaylists]
+ *                        (wired into `MirrorServer.smartPlaylists`).
+ *  7. [MediaRepository] — main-safe facade over the browse layer, over (5)–(6).
+ *  8. [MusicSource]    — the library backend this build targets, created by
+ *                        [BackendFactory] and installed in [MusicSources].
+ *  9. [TrackWaveforms] — decoded track shapes for the waveform seek bar, over (8).
  */
 class AppContainer(context: Context) {
 

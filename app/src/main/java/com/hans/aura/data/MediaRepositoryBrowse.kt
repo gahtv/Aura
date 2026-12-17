@@ -245,6 +245,7 @@ internal suspend fun MediaRepository.rawGenres(): List<JellyfinItem> = withConte
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
+            if (pages == 0) throw e
             // Best-effort genre-artwork scan: stop paging and return the genres already collected.
             AuraLog.w(AuraTag.GENRES, "genre scan page start=$start failed: ${e.message}")
             break

@@ -175,6 +175,10 @@ class QueueFocusTest {
                     compose.runOnIdle {
                         session.setQueue(tracks, index = 1)
                     }
+                    compose.waitUntil(timeoutMillis = 3_000) {
+                        player.queue.value == tracks && player.queueIndex.value == 1 &&
+                            player.playOrder.value.map { it.track } == tracks
+                    }
                     openQueue()
                     focusRow(row, tracks[row].name)
                     awaitFocused(tracks[row].name)

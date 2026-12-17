@@ -81,7 +81,8 @@ internal class PlayerFocusSession(
     }
 
     fun setQueue(tracks: List<Track>, index: Int = 0) {
-        engine.setMediaItems(tracks.map {
+        val target = playback.controller.value ?: engine
+        target.setMediaItems(tracks.map {
             MediaItem.Builder().setMediaId(it.id).setUri("https://example.test/audio.mp3").build()
         }, index, 0)
     }

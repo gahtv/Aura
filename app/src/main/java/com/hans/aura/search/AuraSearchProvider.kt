@@ -10,8 +10,7 @@ import android.net.Uri
 import android.provider.BaseColumns
 import com.hans.aura.AuraApp
 import com.hans.aura.R
-import com.hans.aura.data.AuthStore
-import com.hans.aura.data.MusicSources
+import com.hans.aura.artwork.ArtworkProxyProvider
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
@@ -89,12 +88,9 @@ class AuraSearchProvider : ContentProvider() {
                     else -> ""
                 }
                 val artwork = item.artwork
-                val sourceServesArtwork = MusicSources.current?.servesArtwork == true
-                val imageUrl = if (artwork != null &&
-                    (sourceServesArtwork || (artwork.tag != null && serverUrl.isNotBlank()))
-                ) {
-                    AuthStore.imageUrl(serverUrl, artwork.itemId, artwork.tag, maxWidth = 300)
-                } else null
+                val imageUrl = artwork?.let {
+                    ArtworkProxyProvider.launcherArtworkUrl(serverUrl, it.itemId, it.tag, maxWidth = 300)
+                }
                 cursor.addRow(
                     arrayOf<Any?>(
                         index.toLong(),

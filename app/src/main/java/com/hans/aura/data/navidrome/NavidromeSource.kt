@@ -49,6 +49,7 @@ class NavidromeSource(
     override val displayName: String = ServerBackend.NAVIDROME.displayName
     override val ownsSessionData: Boolean = true
     override val servesArtwork: Boolean = true
+    override val proxyLauncherArtwork: Boolean = true
     override val supportsFavorites: Boolean = true
     override val supportsInstantMix: Boolean = true
     override val reportsPlayState: Boolean = false

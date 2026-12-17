@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -54,6 +55,15 @@
             android:authorities="com.hans.aura.search"
             android:exported="true"
             android:readPermission="android.permission.GLOBAL_SEARCH" />
+
+        <!-- Read-only artwork proxy for Android TV launcher search and home channel posters;
+             exported so TvProvider and the system launcher can stream cover art without receiving backend credentials. -->
+        <provider
+            android:name=".artwork.ArtworkProxyProvider"
+            android:authorities="com.hans.aura.artwork"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            tools:ignore="ExportedContentProvider" />
 
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

@@ -8,7 +8,7 @@ import android.media.tv.TvContract
 import android.net.Uri
 import android.util.Log
 import com.hans.aura.R
-import com.hans.aura.data.AuthStore
+import com.hans.aura.artwork.ArtworkProxyProvider
 import com.hans.aura.model.Album
 import com.hans.aura.data.Prefs
 import java.util.concurrent.atomic.AtomicInteger
@@ -133,8 +133,8 @@ object HomeChannelPublisher {
         val author = item.albumArtist ?: item.artistNames
         if (author.isNotBlank()) put("short_description", author)
         val artwork = item.artwork
-        if (artwork?.tag != null) {
-            AuthStore.imageUrl(serverUrl, artwork.itemId, artwork.tag, maxWidth = 480)?.let {
+        if (artwork != null) {
+            ArtworkProxyProvider.launcherArtworkUrl(serverUrl, artwork.itemId, artwork.tag, maxWidth = 480)?.let {
                 put("poster_art_uri", it)
             }
         }

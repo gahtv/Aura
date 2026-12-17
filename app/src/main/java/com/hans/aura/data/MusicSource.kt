@@ -127,6 +127,12 @@ interface MusicSource : SourceBrowsePages {
     val servesArtwork: Boolean get() = false
 
     /**
+     * True when [artworkUrl] embeds account credentials (e.g. Subsonic query-parameter auth)
+     * and must be proxied locally before sharing with Android TV launcher surfaces.
+     */
+    val proxyLauncherArtwork: Boolean get() = false
+
+    /**
      * True when this backend tracks the *device* as a server-side play session:
      * it accepts the `/Sessions/Playing*` reports and exposes the `/socket`
      * remote-control channel.

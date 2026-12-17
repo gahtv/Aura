@@ -11,7 +11,9 @@ docker run -d --name aura-focus-jellyfin -p 127.0.0.1:8096:8096 \
     -v "$HOME/focus-fixture/Music:/music:ro" jellyfin/jellyfin:10.11.6
 ```
 
-Open `http://127.0.0.1:8096` on the host. Complete the startup wizard with a new local-only account. Add a Music library pointed at `/music` and scan it. There should be 41 tracks across four albums and three artists; **Long D-pad Record** has 26 tracks. Create two playlists in the web UI: **Focus Queue Mix** with at least seven tracks, and **Focus Long Playlist** with the long album's 26 tracks. For biography tests, use Edit metadata in Jellyfin to give **Long D-pad Record** and **Amber Ensemble** long, multiline overviews. Artwork and synced lyrics are seeded by the generator. Don't enable port mapping on the router.
+Open `http://127.0.0.1:8096` on the host. Complete the startup wizard with a new local-only account. Add a Music library pointed at `/music` and scan it. There should be 42 tracks across five albums and four artists; **Long D-pad Record** has 26 tracks. Create two playlists in the web UI: **Focus Queue Mix** with at least seven tracks, and **Focus Long Playlist** with the long album's 26 tracks. For biography tests, use Edit metadata in Jellyfin to give **Long D-pad Record** and **Amber Ensemble** long, multiline overviews. Artwork and synced lyrics are seeded by the generator. Don't enable port mapping on the router.
+
+For the instrumental Lyrics state, enable **Look up lyrics online** and play **Flying** on **Magical Mystery Tour**. The file is a synthetic tone with no local lyrics. Its 136-second length and tags match LRCLIB recording 235031, which marks the track instrumental. This case requires LRCLIB network access.
 
 Start the Android TV AVD, build and install:
 

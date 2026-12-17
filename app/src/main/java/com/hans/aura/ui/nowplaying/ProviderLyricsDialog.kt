@@ -23,9 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hans.aura.BuildConfig
+import com.hans.aura.ui.common.BackNavigableDialog
 import com.hans.aura.ui.common.Dpad
 import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusMaterializer
@@ -82,7 +82,7 @@ internal fun ProviderLyricsDialog(
             saveError = null
         }
     }
-    Dialog(
+    BackNavigableDialog(
         onDismissRequest = { if (!saving) back() },
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)
     ) {

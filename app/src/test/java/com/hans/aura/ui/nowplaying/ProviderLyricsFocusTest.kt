@@ -1,6 +1,10 @@
 package com.hans.aura.ui.nowplaying
 
 import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
@@ -29,6 +33,7 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.ProviderLyricsResult
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,6 +83,42 @@ class ProviderLyricsFocusTest {
 
         val restored = result(5).assertIsFocused()
         assertEquals(initialTop, restored.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun hardwareEscapeReturnsFromPreviewAndDismissesTheDialog() {
+        val client = JellyfinClient(compose.activity.applicationContext)
+        val jellyfin = JellyfinSource(client, MediaRepository(client, { client.auth.session }))
+        val source = object : MusicSource by jellyfin {
+            override suspend fun searchProviderLyrics(itemId: String, searchWeb: Boolean) =
+                ProviderLyricsResult.Success(listOf(ProviderLyricMatch("1", "Match", true, listOf("Lyric"))))
+        }
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            AuraTheme {
+                if (visible.value) ProviderLyricsDialog(
+                    source, com.hans.aura.model.Track("track", "Test track"),
+                    { visible.value = false }, {}
+                )
+            }
+        }
+        activateDialogWindow()
+        val result = compose.onNodeWithText("Match · Synced")
+        result.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("Back").assertIsFocused()
+
+        dispatchDialogEscape(KeyEvent.ACTION_DOWN)
+        result.assertIsFocused()
+        compose.onNodeWithText("Preview lyrics").assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue("Returning to results must keep the dialog window open", ShadowDialog.getLatestDialog().isShowing)
+        }
+        dispatchDialogEscape(KeyEvent.ACTION_DOWN, repeat = 1)
+        dispatchDialogEscape(KeyEvent.ACTION_UP)
+        result.assertIsFocused()
+
+        dispatchDialogEscape(KeyEvent.ACTION_DOWN)
+        compose.onNodeWithText("Find lyrics").assertDoesNotExist()
     }
 
     @Test
@@ -231,6 +272,19 @@ class ProviderLyricsFocusTest {
         activateDialogWindow()
         compose.waitForIdle()
         return searches
+    }
+
+    private fun dispatchDialogEscape(action: Int, repeat: Int = 0) {
+        compose.runOnIdle {
+            val callback = checkNotNull(ShadowDialog.getLatestDialog().window).callback
+            val downTime = SystemClock.uptimeMillis()
+            callback.dispatchKeyEvent(
+                KeyEvent(
+                    downTime, downTime, action, KeyEvent.KEYCODE_ESCAPE, repeat, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+                )
+            )
+        }
     }
 
     private fun activateDialogWindow() {

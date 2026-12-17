@@ -288,7 +288,10 @@ fun TrackRow(
     // Focus identity for the keeper, BACK-restore and menu return. Defaults to
     // the track id; lists that can repeat a track pass a per-entry id.
     focusId: String = track.id,
-    contentModifier: Modifier = Modifier
+    contentModifier: Modifier = Modifier,
+    overflowModifier: Modifier = Modifier,
+    removeModifier: Modifier = Modifier,
+    menuInvoker: FocusRequester? = null
 ) {
     val colors = MaterialTheme.colorScheme
     // Either focus slot highlights the row as a whole.
@@ -325,7 +328,7 @@ fun TrackRow(
                         Modifier.focusRequester(focusKeeper.requesterFor(focusId))
                     } else Modifier
                 )
-                .contextMenuKeys(onLongPress, focusKeeper?.requesterFor(focusId), openOnMenuKey = true)
+                .contextMenuKeys(onLongPress, menuInvoker ?: focusKeeper?.requesterFor(focusId), openOnMenuKey = true)
                 .onFocusChanged {
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused?.invoke(focusId)
@@ -406,10 +409,10 @@ fun TrackRow(
                 )
             }
             if (onLongPress != null) {
-                TrackRowOverflowButton(onClick = onLongPress)
+                TrackRowOverflowButton(onClick = onLongPress, modifier = overflowModifier)
             }
             if (onRemove != null) {
-                TrackRowRemoveButton(onClick = onRemove)
+                TrackRowRemoveButton(onClick = onRemove, modifier = removeModifier)
             }
         }
     }
@@ -420,13 +423,13 @@ fun TrackRow(
  * as the row's long-press. A real focus target in the app's cursor language.
  */
 @Composable
-private fun TrackRowOverflowButton(onClick: () -> Unit) {
+private fun TrackRowOverflowButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     // Registered as the menu invoker so closing the menu returns focus here.
     val self = remember { FocusRequester() }
     Box(
-        Modifier
+        modifier
             .focusRequester(self)
             .clip(AuraShapes.badge)
             .background(if (focused) colors.secondaryContainer else AuraColors.FocusedFillSubtle)
@@ -453,11 +456,11 @@ private fun TrackRowOverflowButton(onClick: () -> Unit) {
 
 /** Trailing remove pill for playlist/queue rows, matching the overflow pill. */
 @Composable
-private fun TrackRowRemoveButton(onClick: () -> Unit) {
+private fun TrackRowRemoveButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier
+        modifier
             .clip(AuraShapes.badge)
             .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .border(

@@ -3,6 +3,7 @@ package com.hans.aura.ui
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -34,6 +35,8 @@ import com.hans.aura.data.NameId
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,6 +78,7 @@ class BackFocusRestoreTest {
 
     @After
     fun tearDown() {
+        compose.runOnIdle { runtime?.close() }
         MusicSources.reset()
         app.jellyfin.auth.clear()
         app.container.session.libraryCache.clear()
@@ -92,6 +96,7 @@ class BackFocusRestoreTest {
     }
 
     private val app = ApplicationProvider.getApplicationContext<AuraApp>()
+    private var runtime: FocusRuntime? = null
 
     private fun installFakeSource(artistAlbumsGate: CompletableDeferred<Unit>? = null): FakeCounts {
         val counts = FakeCounts()
@@ -162,8 +167,14 @@ class BackFocusRestoreTest {
         app.container.session.libraryCache.clear()
     }
 
-    private fun renderApp() {
-        compose.setContent { AuraTheme { AppRoot() } }
+    private fun renderApp(coordinated: Boolean = false) {
+        if (coordinated) runtime = FocusRuntime()
+        compose.setContent {
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) { AppRoot() }
+            }
+        }
+        compose.runOnIdle { runtime?.windowActive(true) }
         waitForText("Album a01")
     }
 
@@ -192,7 +203,7 @@ class BackFocusRestoreTest {
         app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val artistAlbumsGate = CompletableDeferred<Unit>()
         installFakeSource(artistAlbumsGate)
-        renderApp()
+        renderApp(coordinated = true)
 
         railTo("Library", "Title")
         compose.onNodeWithText("Artists").performClick()
@@ -217,7 +228,7 @@ class BackFocusRestoreTest {
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
-        renderApp()
+        renderApp(coordinated = true)
 
         railTo("Search", "Artists, albums, tracks, playlists")
         compose.onNodeWithText("Artists, albums, tracks, playlists").assertIsFocused()
@@ -298,7 +309,7 @@ class BackFocusRestoreTest {
         setUpTestEnv()
         app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val counts = installFakeSource()
-        renderApp()
+        renderApp(coordinated = true)
 
         // Library tab (Albums grid): exactly one album-list load.
         railTo("Library", "Title")

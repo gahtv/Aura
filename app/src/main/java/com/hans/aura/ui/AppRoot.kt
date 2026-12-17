@@ -347,7 +347,7 @@ fun AppRoot() {
                                     ) {
                                         DestinationFocusGate(
                                             active,
-                                            restoreFocus = screen != Screen.Home,
+                                            restoreFocus = screen != Screen.Home && screen !is Screen.Collection && screen !is Screen.Artist,
                                             focusRequester = if (active) destFocus else null
                                         ) {
                                             DestinationHost(
@@ -584,8 +584,6 @@ private fun DestinationHost(
             collection = top.item,
             player = player,
             onBack = actions::onBack,
-            focusTick = focusTick,
-            initialFocus = pendingFocus,
             onOpenArtist = actions::onOpenArtist
         )
 
@@ -594,8 +592,6 @@ private fun DestinationHost(
             artist = top.item,
             player = player,
             onBack = actions::onBack,
-            focusTick = focusTick,
-            initialFocus = pendingFocus,
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist
         )

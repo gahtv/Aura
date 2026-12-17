@@ -2,6 +2,7 @@ package com.hans.aura.ui
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeLayouts
@@ -62,6 +65,7 @@ class HomeLayoutFocusTest {
     )
 
     private val app = ApplicationProvider.getApplicationContext<AuraApp>()
+    private val focusRuntime = FocusRuntime()
     private val session = Session("http://localhost", "home-layout-user", "Test", "token", "device")
     private val homeList get() = compose.onAllNodes(hasScrollToIndexAction()).onFirst()
 
@@ -100,6 +104,7 @@ class HomeLayoutFocusTest {
 
     @After
     fun tearDown() {
+        compose.runOnIdle { focusRuntime.close() }
         ContextMenuHost.close()
         HomePins.ids(session).forEach { HomePins.toggle(session, it) }
         HomeLayouts.reset()
@@ -108,8 +113,13 @@ class HomeLayoutFocusTest {
         app.jellyfin.auth.clear()
     }
 
-    private fun renderHome(waitFor: String = "Album 1") {
-        compose.setContent { AuraTheme { AppRoot() } }
+    private fun renderHome(waitFor: String = "Album 1", coordinated: Boolean = false) {
+        compose.setContent {
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides focusRuntime.takeIf { coordinated }) { AppRoot() }
+            }
+        }
+        if (coordinated) compose.runOnIdle { focusRuntime.windowActive(true) }
         waitForText(waitFor)
         compose.waitForIdle()
     }
@@ -187,7 +197,7 @@ class HomeLayoutFocusTest {
 
     @Test
     fun backRestoresTheCardAfterItsRowMoved() {
-        renderHome()
+        renderHome(coordinated = true)
         focusArtist().performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Radio")
         compose.runOnIdle { HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1)) }
@@ -198,7 +208,7 @@ class HomeLayoutFocusTest {
 
     @Test
     fun backFocusesTheTopRowWhenTheCardsRowWasHidden() {
-        renderHome()
+        renderHome(coordinated = true)
         focusArtist().performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Radio")
         compose.runOnIdle { HomeLayouts.update(HomeLayout().toggled(HomeSection.ARTISTS)) }

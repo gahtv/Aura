@@ -38,7 +38,8 @@ import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.shell.RailDestination
 import com.hans.aura.ui.theme.AuraTheme
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.MusicSource
@@ -248,21 +249,36 @@ class ContextMenuFocusReturnTest {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         installPlaylist(listOf("A", "B", "A"))
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
-        var focusTick by mutableIntStateOf(0)
+        var pushed by mutableStateOf(false)
+        val runtime = FocusRuntime()
         compose.setContent {
             AuraTheme {
-                Box {
-                    CollectionScreen(
-                        app = app,
-                        collection = Playlist(id = "p", name = "Mix"),
-                        player = player,
-                        onBack = {},
-                        focusTick = focusTick
-                    )
-                    ContextMenuHosts(app)
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                    Box {
+                        CoordinatedFocusScope("playlist", ScopeKind.Destination, active = !pushed) {
+                            CompositionLocalProvider(LocalDestinationActive provides !pushed) {
+                                CollectionScreen(
+                                    app = app,
+                                    collection = Playlist(id = "p", name = "Mix"),
+                                    player = player,
+                                    onBack = {}
+                                )
+                            }
+                        }
+                        if (pushed) {
+                            androidx.activity.compose.BackHandler { pushed = false }
+                            CoordinatedFocusScope("pushed", ScopeKind.Destination) {
+                                androidx.tv.material3.Button(onClick = {}) {
+                                    androidx.tv.material3.Text("Pushed")
+                                }
+                            }
+                        }
+                        ContextMenuHosts(app)
+                    }
                 }
             }
         }
+        compose.runOnIdle { runtime.windowActive(true) }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Song A").fetchSemanticsNodes().size == 2 }
 
         // First "Song A" entry; the third row repeats its track id.
@@ -279,13 +295,15 @@ class ContextMenuFocusReturnTest {
         compose.onAllNodesWithText("Song A")[1].assertIsNotFocused()
 
         // ...and so does BACK-restore after focus has left the list.
-        compose.onNodeWithText("Play").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.runOnIdle { pushed = true }
+        compose.onNodeWithText("Pushed").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onAllNodesWithText("Song A")[0].assertIsNotFocused()
-        compose.runOnIdle { focusTick++ }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(100)
         compose.onAllNodesWithText("Song A")[0].assertIsFocused()
         compose.onAllNodesWithText("Song A")[1].assertIsNotFocused()
+        compose.runOnIdle { runtime.close() }
     }
 
     @Test

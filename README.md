@@ -13,6 +13,7 @@ screen is designed for a D-pad, a sofa and a 10-foot view.
 ![Compose TV](https://img.shields.io/badge/Compose%20TV-Material%203%20Expressive-4285f4)
 ![Version](https://img.shields.io/badge/version-0.8.0--alpha.1-orange)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+[![Crowdin](https://badges.crowdin.net/aura-music-player/localized.svg)](https://crowdin.com/project/aura-music-player)
 
 ![Aura Home on Android TV](docs/images/home.jpg)
 
@@ -107,7 +108,8 @@ default.
 - **Remote control** — Aura is a Jellyfin "Play On" target for any Jellyfin client, and
   serves a paired LAN link for **[Aura Remote](https://github.com/gahtv/aura-remote)**,
   a browser remote with queue, lyrics and on-screen mirroring.
-- **English and Italian** — the interface follows the TV's language.
+- **English and Italian** — the interface follows the TV's language. Help translate Aura into
+  more languages on [Crowdin](https://crowdin.com/project/aura-music-player).
 - **Fast starts** — library lists and the Atmos catalogue persist in a Room cache
   (24-hour lifetime, refreshable from Settings), and release builds ship a baseline
   profile. The optional **Fast library index** (Settings > Library) keeps the whole library
@@ -222,6 +224,12 @@ lyrics parsing, playback clock and queue rules, focus behaviour and theming.
 | [Remote control](docs/REMOTE-CONTROL.md) | Jellyfin remote target and the LAN mirror-link protocol |
 | [Roadmap](docs/ROADMAP.md) | What's shipped, what's next, what's out of scope |
 | [Release notes](docs/release-notes-main.md) | Notes for the current source version and earlier releases |
+
+## Translations
+
+Translations for Aura (and [Aura Remote](https://github.com/gahtv/aura-remote)) are managed on
+[Crowdin](https://crowdin.com/project/aura-music-player). To add a new language or improve an
+existing translation, head to Crowdin — no pull request needed.
 
 ## AI usage
 

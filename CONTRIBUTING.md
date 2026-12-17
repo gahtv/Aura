@@ -48,10 +48,11 @@ Personal project, but PRs are welcome. Ground rules:
 
 ### Translations
 
-Translations are managed on [Crowdin](https://crowdin.com/project/aura-music-player).
-Manual translation PRs are no longer needed: new English strings in
-`app/src/main/res/values/strings.xml` surface automatically in Crowdin, and completed
-translations (`app/src/main/res/values-<locale>/strings.xml`) come back as a single maintained PR.
+To add a new language or improve existing translations, head to
+[Crowdin](https://crowdin.com/project/aura-music-player) — manual translation PRs are no longer
+needed. New English strings in `app/src/main/res/values/strings.xml` surface automatically in
+Crowdin, and completed translations (`app/src/main/res/values-<locale>/strings.xml`) come back as
+a single maintained PR.
 
 Code PRs only need to add or update English strings in `app/src/main/res/values/strings.xml`.
 Missing translations fall back to English at runtime.

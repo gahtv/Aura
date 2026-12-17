@@ -261,30 +261,30 @@ private fun LoginForm(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = AuraSizes.loginHorizontalInset, vertical = AuraSpacing.lg),
+                .padding(horizontal = AuraSizes.loginHorizontalInset, vertical = AuraSpacing.sm),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "Aura",
-                style = MaterialTheme.typography.displayLarge,
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 52.sp),
                 letterSpacing = 8.sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(Modifier.height(AuraSpacing.xs))
+            Spacer(Modifier.height(AuraSpacing.xxs))
             Text(
                 text = stringResource(R.string.login_tagline),
-                fontSize = AuraTypography.body,
+                fontSize = AuraTypography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(AuraSpacing.lg))
+            Spacer(Modifier.height(AuraSpacing.md))
 
             Column(
                 modifier = Modifier
                     .clip(AuraShapes.dialog)
                     .background(Surface)
                     .border(AuraSizes.hairline, Border, AuraShapes.dialog)
-                    .padding(horizontal = AuraSpacing.xl, vertical = AuraSpacing.lg),
+                    .padding(horizontal = AuraSpacing.xl, vertical = AuraSpacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 BackendSelectorRow(
@@ -304,7 +304,7 @@ private fun LoginForm(
                 )
 
                 if (savedProfiles.isNotEmpty()) {
-                    Spacer(Modifier.height(AuraSpacing.md))
+                    Spacer(Modifier.height(AuraSpacing.sm))
                     SavedProfileRow(
                         profiles = savedProfiles,
                         graph = graph,
@@ -319,14 +319,14 @@ private fun LoginForm(
                     )
                 }
 
-                Spacer(Modifier.height(AuraSpacing.md))
+                Spacer(Modifier.height(AuraSpacing.sm))
 
                 Column(
                     modifier = Modifier.onFocusChanged {
                         fieldsFocused = it.hasFocus
                         if (!it.hasFocus) keepKeyboardOpen = false
                     }.focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
+                    verticalArrangement = Arrangement.spacedBy(AuraSpacing.xs)
                 ) {
                     LoginTextField(
                         value = serverUrl,
@@ -383,7 +383,7 @@ private fun LoginForm(
                     }
                 }
 
-                Spacer(Modifier.height(AuraSpacing.md))
+                Spacer(Modifier.height(AuraSpacing.sm))
 
                 if (!backendSupported) {
                     Text(

@@ -17,6 +17,7 @@ import com.hans.aura.di.SessionScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -37,6 +38,7 @@ class NavidromeSourceTest {
     private lateinit var server: MockWebServer
     private lateinit var auth: AuthStore
     private lateinit var client: NavidromeClient
+    private lateinit var media: MediaRepository
     private lateinit var source: NavidromeSource
 
     @Before
@@ -62,7 +64,7 @@ class NavidromeSourceTest {
         }
         client = NavidromeClient(auth, deviceId = "dev-1")
         val jellyfin = JellyfinClient(context)
-        val media = MediaRepository(jellyfin, { auth.session }, PlaylistWrites(), null, SessionScope())
+        media = MediaRepository(jellyfin, { auth.session }, PlaylistWrites(), null, SessionScope())
         source = NavidromeSource(
             client = client,
             media = media,
@@ -273,6 +275,38 @@ class NavidromeSourceTest {
         val recentUrl = server.takeRequest().requestUrl!!
         assertEquals("/rest/getAlbumList2.view", recentUrl.encodedPath)
         assertEquals("recent", recentUrl.queryParameter("type"))
+    }
+
+    @Test
+    fun `recordPlay drops queued scrobble after profile switch`() = runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gatedDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+                    gate.await()
+                    block.run()
+                }
+            }
+        }
+        val gatedSource = NavidromeSource(
+            client = client,
+            media = media,
+            scrobbleScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + gatedDispatcher)
+        )
+        gatedSource.recordPlay("tr-old-profile")
+        gatedSource.clearCaches()
+        auth.save(
+            Session(
+                serverUrl = server.url("/").toString().trimEnd('/'),
+                userId = "bob",
+                userName = "bob",
+                accessToken = NavidromeClient.encodeCredentials("othertoken", "othersalt"),
+                deviceId = "dev-test",
+                backend = ServerBackend.NAVIDROME.id
+            )
+        )
+        gate.complete(Unit)
+        assertEquals(null, server.takeRequest(300, TimeUnit.MILLISECONDS))
     }
 
     @Test

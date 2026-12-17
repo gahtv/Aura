@@ -27,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -270,7 +271,9 @@ class NavidromeSource(
 
     override fun recordPlay(itemId: String) {
         if (itemId.isBlank()) return
+        val originSession = client.auth.session ?: return
         scrobbleScope.launch {
+            if (client.auth.session != originSession) return@launch
             try {
                 NavidromeClient.requireOk(client.api.scrobble(id = itemId, submission = true))
             } catch (c: CancellationException) {
@@ -308,6 +311,7 @@ class NavidromeSource(
     }
 
     override fun clearCaches() {
+        scrobbleScope.coroutineContext.cancelChildren()
         itemsCache.clear()
         kindCache.clear()
         browseHelper.clear()

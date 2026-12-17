@@ -1,7 +1,9 @@
 package com.hans.aura.ui.nowplaying
 
 import android.content.ComponentName
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -24,12 +26,19 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.ProviderLyricMatch
 import com.hans.aura.data.ProviderLyricsResult
 import com.hans.aura.data.Session
+import com.hans.aura.data.TimedLyricLine
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +104,66 @@ class LyricsEmptyStateTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithText("Lyrics").assertIsDisplayed()
         } finally {
+            player.teardown()
+        }
+    }
+
+    @Test
+    fun dpadBrowsesLyricsWithoutNudgingTiming() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Starlight Drift")
+        ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        val originalSource = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by originalSource {
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) =
+                listOf(TimedLyricLine(1000, "First lyric"), TimedLyricLine(2000, "Second lyric"))
+        })
+        val runtime = FocusRuntime()
+        val offset = Prefs.lyricsOffsetMs(item.id)
+        Prefs.setLyricsOffsetMs(item.id, 0L)
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                            LyricsPane(app, player)
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            val timing = compose.onNodeWithText("Timing −0.5 s")
+            timing.performSemanticsAction(SemanticsActions.RequestFocus)
+            timing.assertIsFocused()
+
+            fun move(key: Int) {
+                compose.runOnIdle {
+                    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        assertTrue(runtime.dispatch(KeyEvent(action, key)) { false })
+                    }
+                }
+            }
+
+            val first = compose.onNodeWithText("First lyric")
+            val second = compose.onNodeWithText("Second lyric")
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            first.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            second.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_RIGHT)
+            second.assertIsFocused()
+            assertEquals(0L, Prefs.lyricsOffsetMs(item.id))
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            first.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            timing.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            assertEquals(-500L, Prefs.lyricsOffsetMs(item.id))
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            Prefs.setLyricsOffsetMs(item.id, offset)
+            MusicSources.install(originalSource)
             player.teardown()
         }
     }

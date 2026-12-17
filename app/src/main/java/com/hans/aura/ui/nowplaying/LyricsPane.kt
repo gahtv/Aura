@@ -1,11 +1,14 @@
 package com.hans.aura.ui.nowplaying
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,11 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -41,12 +47,23 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.lyricBreaks
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.AuraLoadingIndicator
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusMaterializer
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.player.rememberPlaybackPosition
+import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal fun lyricVoiceStyle(
@@ -65,14 +82,8 @@ internal fun lyricVoiceStyle(
 /**
  * Line-synced lyrics, top-anchored: the current line sits near the top with
  * the three previous lines above it, and auto-follows playback. The album
- * art/title chip is drawn by the parent OVER this pane. Manual D-pad scrolling
- * pauses the auto-follow; it resumes after 4s of inactivity, on a seek, or on
- * a track change. Any key press is surfaced to the parent so it can re-show
- * the hidden transport controls.
- *
- * D-pad LEFT/RIGHT nudge the per-track lyric offset by ±0.5 s while the pane
- * holds focus (persisted in Prefs under `lyrics_offset_<trackId>`), with a
- * short-lived "offset +0.5s" chip as feedback.
+ * art/title chip is drawn by the parent OVER this pane. Browse focus pauses
+ * auto-follow. OK seeks to a synced line; the timing buttons adjust the offset.
  *
  * When the server has no lyrics the pane shows the track's metadata plus a
  * real message instead of blank space; with Settings > "Look up lyrics online"
@@ -137,9 +148,36 @@ fun LyricsPane(
     val anchorOffsetPx = with(LocalDensity.current) { (3 * AuraSizes.lyricLinePitch.value).dp.roundToPx() }
     // Plain-text lyrics have no clock to follow or offset to nudge: they read as a static page.
     val synced = lines?.firstOrNull()?.isSynced == true
+    val runtime = if (!ambient) LocalFocusRuntime.current else null
+    val focusScope = if (runtime != null) LocalFocusScope.current else null
+    val coordinated = runtime != null && focusScope != null && !lines.isNullOrEmpty()
+    val region = RegionId("lyrics")
+    val timingRegion = RegionId("lyric_timing")
+    var browsing by remember(trackId) { mutableStateOf(false) }
+    var focusedLine by remember(trackId) { mutableStateOf<Int?>(null) }
+    fun lineId(index: Int) = FocusId(checkNotNull(focusScope), region, TargetKey("$trackId:$index"))
+    fun paneId() = FocusId(checkNotNull(focusScope), region, TargetKey("pane"))
+    fun timingId(increase: Boolean) =
+        FocusId(checkNotNull(focusScope), timingRegion, TargetKey(if (increase) "increase" else "decrease"))
+    fun browseEntry() = Edge.Move(lineId(currentLineIndex.coerceIn(0, lines.orEmpty().lastIndex.coerceAtLeast(0))))
 
-    LaunchedEffect(lines, followRow, lyrics.followPaused) {
-        if (!synced || lyrics.followPaused) return@LaunchedEffect
+    LaunchedEffect(focusedLine, browsing) {
+        if (browsing && focusedLine == null) {
+            delay(4000)
+            browsing = false
+        }
+    }
+
+    if (coordinated) {
+        FocusMaterializer(checkNotNull(runtime), checkNotNull(focusScope), region) { key ->
+            val line = key.value.substringAfterLast(':').toIntOrNull()
+            val row = rows.indexOfFirst { it is LyricRow.Line && it.index == line }
+            if (row >= 0) listState.scrollToItem(index = row + 1, scrollOffset = -anchorOffsetPx)
+        }
+    }
+
+    LaunchedEffect(lines, followRow, lyrics.followPaused, browsing) {
+        if (!synced || lyrics.followPaused || browsing) return@LaunchedEffect
         // Before the first synced line's timestamp (currentLineIndex == -1)
         // anchor the FIRST line, or the intro dots, instead.
         listState.animateScrollToItem(
@@ -158,10 +196,8 @@ fun LyricsPane(
             .focusTraceRegion(if (ambient) "ambient_lyrics" else "lyrics")
             .onPreviewKeyEvent { event ->
                 onUserInteraction()
-                // DOWN/UP scroll (and pause auto-follow) and LEFT/RIGHT nudge
-                // the offset, no matter which child inside the pane holds
-                // focus. KeyDown only — the matching KeyUp must not step twice.
-                if (event.type == KeyEventType.KeyDown) {
+                // Standalone hosts without a coordinator keep the legacy controls.
+                if (!coordinated && event.type == KeyEventType.KeyDown) {
                     when (event.key) {
                         Key.DirectionDown -> {
                             lyrics.pauseFollow(scope)
@@ -212,6 +248,16 @@ fun LyricsPane(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (coordinated && synced) Modifier.padding(top = AuraSizes.minTarget + AuraSpacing.sm) else Modifier)
+                    .then(if (coordinated) {
+                        Modifier.coordinatedFocusTarget(checkNotNull(runtime), paneId(), ownsMovement = true) {
+                            when (it) {
+                                Dpad.Down -> browseEntry()
+                                Dpad.Right -> if (synced) Edge.Move(timingId(false)) else Edge.Stay
+                                else -> Edge.Unmapped
+                            }
+                        }
+                    } else Modifier)
                     // Ambient is a view-only display: any key wakes the HUD at
                     // the screen root before it can reach this pane, and a
                     // non-focusable list keeps a fade-out window from trapping
@@ -274,11 +320,30 @@ fun LyricsPane(
                             // focus/click target there, or a wake fade leaves a
                             // trap on a node that is about to decompose.
                             .focusTraceItem("lyric_line")
-                            .clickable(enabled = line.isSynced && !ambient) {
-                                player.seekTo(line.startMs)
-                                lyrics.followPaused = false
-                                onUserInteraction()
-                            }
+                            .then(if (coordinated) {
+                                Modifier.coordinatedFocusTarget(checkNotNull(runtime), lineId(i), ownsMovement = true) {
+                                    when {
+                                        it == Dpad.Down && i < loadedLines.lastIndex -> Edge.Move(lineId(i + 1))
+                                        it == Dpad.Up && i > 0 -> Edge.Move(lineId(i - 1))
+                                        it == Dpad.Up -> Edge.Move(if (synced) timingId(false) else paneId())
+                                        it == Dpad.Down || it == Dpad.Left || it == Dpad.Right -> Edge.Stay
+                                        else -> Edge.Unmapped
+                                    }
+                                }.onFocusChanged {
+                                    if (it.isFocused) {
+                                        browsing = true
+                                        focusedLine = i
+                                        onUserInteraction()
+                                    } else if (focusedLine == i) focusedLine = null
+                                }
+                            } else Modifier)
+                            .then(if (focusedLine == i) Modifier.border(AuraSizes.focusBorder, AuraColors.CursorRing)
+                                else Modifier)
+                            .then(if (line.isSynced) Modifier.clickable(enabled = !ambient) {
+                                    player.seekTo(line.startMs)
+                                    lyrics.followPaused = false
+                                    onUserInteraction()
+                                } else Modifier.focusable(enabled = coordinated))
                             .padding(vertical = AuraSpacing.lyricLineVertical)
                             .then(if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier)
                     ) {
@@ -319,6 +384,30 @@ fun LyricsPane(
                 }
                 // Enough trailing scroll range for the final line to reach the anchor.
                 item { Spacer(Modifier.height(AuraSizes.lyricsTailSpace)) }
+            }
+        }
+
+        if (coordinated && synced) {
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(horizontal = AuraSpacing.npHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
+            ) {
+                listOf(false, true).forEach { increase ->
+                    NpControlButton(
+                        label = if (increase) "Timing +0.5 s" else "Timing −0.5 s",
+                        onClick = { lyrics.nudge(trackId, if (increase) 500L else -500L) },
+                        modifier = Modifier.coordinatedFocusTarget(
+                            checkNotNull(runtime), timingId(increase), ownsMovement = true
+                        ) {
+                            when (it) {
+                                Dpad.Left -> if (increase) Edge.Move(timingId(false)) else Edge.Stay
+                                Dpad.Right -> if (increase) Edge.Stay else Edge.Move(timingId(true))
+                                Dpad.Down -> browseEntry()
+                                else -> Edge.Unmapped
+                            }
+                        }
+                    )
+                }
             }
         }
 

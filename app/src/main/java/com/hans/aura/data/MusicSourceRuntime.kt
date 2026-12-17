@@ -15,6 +15,21 @@ data class PlaybackTarget(
     val headers: Map<String, String> = emptyMap()
 )
 
+enum class MotionArtworkType {
+    /** Looping video stream decoded by Media3/ExoPlayer. */
+    Video,
+
+    /** Looping animated image (e.g. GIF) decoded by Coil. */
+    AnimatedImage
+}
+
+/** A motion artwork loop: its URL, how to decode it, and any request headers. */
+data class MotionArtworkTarget(
+    val url: String,
+    val type: MotionArtworkType = MotionArtworkType.Video,
+    val headers: Map<String, String> = emptyMap()
+)
+
 /**
  * Process-wide handle on the source the container built.
  *

@@ -155,6 +155,7 @@ dependencies {
 
     // Images
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
 
     // Palette extraction for dynamic per-album theming
     implementation(libs.material.color.utilities)

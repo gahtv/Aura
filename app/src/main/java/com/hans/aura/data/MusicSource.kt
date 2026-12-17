@@ -184,6 +184,19 @@ interface MusicSource : SourceBrowsePages {
      */
     fun motionArtworkUrl(itemId: String): String? = null
 
+    /**
+     * Resolves the motion artwork target for [itemId], or null when this item
+     * has no motion artwork.
+     *
+     * Defaults to wrapping [motionArtworkUrl] as [MotionArtworkType.Video] so
+     * video-backed sources that only override [servesMotionArtwork] and
+     * [motionArtworkUrl] keep working unchanged. Backends that need I/O to
+     * check whether an item has motion artwork (such as Jellyfin probing for an
+     * animated GIF primary image) override this instead.
+     */
+    suspend fun motionArtworkTarget(itemId: String): MotionArtworkTarget? =
+        motionArtworkUrl(itemId)?.let { MotionArtworkTarget(url = it, type = MotionArtworkType.Video) }
+
     // ---- Browse (mirrors MediaRepository, main-safe there) ------------------
 
     /** Last cached copy of [prefix] (null when absent or expired). */

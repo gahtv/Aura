@@ -96,6 +96,11 @@ interface JellyfinApi {
         @Query("userId") userId: String
     ): JellyfinItem
 
+    @retrofit2.http.HEAD("Items/{itemId}/Images/Primary")
+    suspend fun headPrimaryImage(
+        @retrofit2.http.Path("itemId") itemId: String
+    ): retrofit2.Response<Void>
+
     /** The user's libraries (Settings > Libraries shown in Aura, and the list the
      *  per-library query strategy filters). */
     @GET("UserViews")

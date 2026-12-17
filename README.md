@@ -165,16 +165,19 @@ directly.
 
 ### Sign in
 
-Choose **Jellyfin**, **Navidrome**, or **Plex** at the top of the sign-in card:
+Choose **Jellyfin**, **Navidrome**, or **Plex** at the top of the sign-in card (prefer
+`https://` whenever your server supports TLS; use plain `http://` only on a trusted home
+LAN so credentials and tokens are not sent in cleartext):
 
-- **Jellyfin** — enter your server address (for example `http://192.168.1.20:8096`) and
-  sign in with a username and password, or choose **Sign in with a code** to approve the
-  TV from another Jellyfin client via Quick Connect.
-- **Navidrome** — enter your server address (for example `http://192.168.1.20:4533`) and
-  your username and password. Aura derives a salted MD5 Subsonic token and never stores
-  your plaintext password.
-- **Plex** — enter your server address (for example `http://192.168.1.20:32400`) and your
-  Plex token (`X-Plex-Token`).
+- **Jellyfin** — enter your server address (for example `https://jellyfin.example.com` or
+  `http://192.168.1.20:8096` on a trusted LAN) and sign in with a username and password, or
+  choose **Sign in with a code** to approve the TV from another Jellyfin client via Quick
+  Connect.
+- **Navidrome** — enter your server address (for example `https://music.example.com` or
+  `http://192.168.1.20:4533` on a trusted LAN) and your username and password. Aura derives
+  a salted MD5 Subsonic token and never stores your plaintext password.
+- **Plex** — enter your server address (for example `https://plex.example.com` or
+  `http://192.168.1.20:32400` on a trusted LAN) and your Plex token (`X-Plex-Token`).
 
 ### Is Atmos actually reaching my receiver?
 

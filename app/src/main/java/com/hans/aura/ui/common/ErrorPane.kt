@@ -72,7 +72,7 @@ fun ErrorPane(
             )
         }
         Spacer(Modifier.height(20.dp))
-        ErrorRetryButton(onRetry, focus.target("retry", delegate = setOf(Dpad.Up, Dpad.Left)))
+        ErrorRetryButton(onRetry, focus.target("retry", delegate = setOf(Dpad.Up)))
     }
 }
 

@@ -280,7 +280,7 @@ fun ContextMenuHosts(app: AuraApp) {
         }
     }
     if (spec != null || tracks != null) {
-        OverlayFocusScope(Unit, invoker) {
+        OverlayFocusScope(Unit, invoker, restoreAfterFrame = true) {
             if (tracks != null) {
                 com.hans.aura.ui.playlist.PlaylistPickerContent(app, tracks) {
                     if (runtime == null) compatibilityReturn = invoker

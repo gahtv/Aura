@@ -29,6 +29,7 @@ internal fun OverlayFocusScope(
     instance: Any,
     invoker: FocusRequester? = null,
     origin: FocusId? = null,
+    restoreAfterFrame: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val runtime = LocalFocusRuntime.current
@@ -45,6 +46,7 @@ internal fun OverlayFocusScope(
         val dispose = runtime.registerModal(
             id,
             explicitOrigin = origin,
+            restoreAfterFrame = restoreAfterFrame,
             compatibilityReturn = {
                 initialInvoker?.tryRequestFocus() == true || savedGroup?.restoreFocusedChild() == true
             },

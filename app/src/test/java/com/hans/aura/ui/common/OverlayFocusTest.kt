@@ -145,6 +145,19 @@ class OverlayFocusTest {
     }
 
     @Test
+    fun errorPaneRetryHoldsUnauthoredEdgesAndActivates() {
+        var retries = 0
+        install { ErrorPane("Couldn't load from server", onRetry = { retries++ }) }
+        node("Retry").performSemanticsAction(SemanticsActions.RequestFocus)
+        for (key in listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN)) {
+            move(key)
+            node("Retry").assertIsFocused()
+        }
+        pressOk("Retry")
+        assertEquals(1, retries)
+    }
+
+    @Test
     fun pickerLoadingErrorEmptyAndEditorKeepAReachableLeaf() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val base = requireNotNull(MusicSources.current)

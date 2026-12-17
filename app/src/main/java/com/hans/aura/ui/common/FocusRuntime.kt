@@ -74,6 +74,7 @@ internal class FocusRuntime {
     fun registerModal(
         id: ScopeId,
         explicitOrigin: FocusId?,
+        restoreAfterFrame: Boolean,
         compatibilityReturn: () -> Boolean,
         contentFallback: () -> Boolean
     ): () -> Unit {
@@ -93,7 +94,13 @@ internal class FocusRuntime {
                 modalReturns.replaceAll { _, next -> if (next.owner == id) restore else next }
                 return@dispose
             }
-            restoreModalReturn(model.owner, restore)
+            val current = model.owner
+            if (restoreAfterFrame) coroutineScope.launch {
+                awaitFrame()
+                if (model.owner == current) restoreModalReturn(current, restore)
+            } else {
+                restoreModalReturn(current, restore)
+            }
         }
     }
 

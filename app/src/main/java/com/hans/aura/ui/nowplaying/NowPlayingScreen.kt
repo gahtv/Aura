@@ -277,8 +277,9 @@ private fun NowPlayingContent(
     }
 
     val visualizerStyle = remember { Prefs.visualizerStyle }
+    val waveformMode = visualizerStyle == VisualizerStyle.WAVEFORM
     val waveform = rememberTrackWaveform(
-        app.container.waveforms, currentItem, enabled = visualizerStyle == VisualizerStyle.WAVEFORM
+        app.container.waveforms, currentItem, enabled = waveformMode
     )
     val lyricsFraction by animateFloatAsState(
         targetValue = if (showLyrics || (ambientHidden && ambientHasLyrics == true)) 1f else 0f,
@@ -382,6 +383,7 @@ private fun NowPlayingContent(
                             hudAlpha = hudAlpha,
                             dimMode = dimMode,
                             waveform = waveform,
+                            waveformMode = waveformMode,
                             artworkVisibility = artworkVisibility,
                             focusModifier = focusModifier,
                             onToggleDimMode = { dimMode = !dimMode },

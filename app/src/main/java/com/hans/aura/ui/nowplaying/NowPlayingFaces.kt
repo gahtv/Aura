@@ -123,6 +123,7 @@ internal fun NowPlayingTrackFace(
     hudAlpha: Float,
     dimMode: Boolean,
     waveform: TrackWaveform?,
+    waveformMode: Boolean,
     artworkVisibility: AnimatedVisibilityScope,
     focusModifier: @Composable (String) -> Modifier,
     onToggleDimMode: () -> Unit,
@@ -134,7 +135,7 @@ internal fun NowPlayingTrackFace(
         Modifier
             .fillMaxSize()
             .padding(horizontal = AuraSpacing.npHorizontal)
-            .padding(bottom = AuraSpacing.xl)
+            .padding(bottom = if (waveformMode) AuraSpacing.sm else AuraSpacing.xl)
     ) {
         // Ambient with the lyrics CONFIRMED absent: slide the whole
         // cover block (art plus the info under it) to the horizontal
@@ -225,7 +226,10 @@ internal fun NowPlayingTrackFace(
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(start = AuraSpacing.xxl, top = AuraSpacing.npTitleTop)
+                    .padding(
+                        start = AuraSpacing.xxl,
+                        top = if (waveformMode) 0.dp else AuraSpacing.npTitleTop
+                    )
                     .graphicsLayer { alpha = hudAlpha }
             ) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -251,7 +255,7 @@ internal fun NowPlayingTrackFace(
                         focusModifier("artist")
                     ) { onOpenArtist(ar) }
                 }
-                Spacer(Modifier.height(AuraSpacing.xl))
+                Spacer(Modifier.height(if (waveformMode) AuraSpacing.xs else AuraSpacing.xl))
                 LiveTransportBar(
                     player = player,
                     isPlaying = isPlaying,
@@ -281,7 +285,8 @@ internal fun NowPlayingTrackFace(
                         onToggleDimMode()
                         Prefs.nowPlayingDimMode = !dimMode
                     },
-                    waveform = waveform
+                    waveform = waveform,
+                    waveformMode = waveformMode
                 )
             }
         }

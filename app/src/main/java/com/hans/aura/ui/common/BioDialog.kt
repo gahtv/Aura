@@ -72,13 +72,14 @@ internal class BioFocus(private val runtime: FocusRuntime?, owner: ScopeId?) {
     }
 
     @Composable
-    fun PreviewModifier(): Modifier =
-        if (runtime != null && origin != null) {
+    fun PreviewModifier(modifier: Modifier? = null): Modifier =
+        if (modifier != null && runtime != null) modifier
+        else if (runtime != null && origin != null) {
             Modifier.coordinatedFocusTarget(runtime, origin) { Edge.Unmapped }
         } else Modifier.focusRequester(requester)
 
     @Composable
-    fun Dialog(title: String, subtitle: String?, text: String?) {
+    fun Dialog(title: String, subtitle: String?, text: String?, opener: FocusId? = origin) {
         if (open && text != null) {
             BioDialog(title, subtitle, text) {
                 open = false
@@ -87,7 +88,7 @@ internal class BioFocus(private val runtime: FocusRuntime?, owner: ScopeId?) {
         }
         LaunchedEffect(restorePending) {
             if (restorePending) {
-                if (runtime != null && origin != null) runtime.restoreFromModal(origin)
+                if (runtime != null && opener != null) runtime.restoreFromModal(opener)
                 else requester.requestFocusOnFrame()
                 restorePending = false
             }

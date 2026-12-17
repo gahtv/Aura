@@ -7,9 +7,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -28,7 +30,10 @@ import kotlinx.coroutines.launch
 internal val LocalFocusRuntime = staticCompositionLocalOf<FocusRuntime?> { null }
 internal val LocalFocusScope = staticCompositionLocalOf<ScopeId?> { null }
 
-internal class FocusRuntime {
+internal class FocusRuntime(
+    private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
+    private val awaitHandoffFrame: suspend () -> Unit = { awaitFrame() }
+) {
     private data class Target(
         val resolve: (Dpad) -> Edge,
         val ownsMovement: Boolean,
@@ -50,9 +55,9 @@ internal class FocusRuntime {
     private val claimedKeys = mutableSetOf<Int>()
     var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
-    private val window = mutableStateOf(false)
-    val isWindowActive: Boolean get() = window.value
-    var inputEpoch = 0L
+    var inputEpoch: Long = 0
+        private set
+    var isWindowActive by mutableStateOf(false)
         private set
 
     fun nextId(): Long = ++ids
@@ -189,19 +194,19 @@ internal class FocusRuntime {
     fun placed(id: FocusId, eligible: Boolean) {
         model.setEligible(id, eligible)
         if (eligible && id in observed) {
-            model.observe(id, true, SystemClock.uptimeMillis(), requesting?.takeIf { it.target == id }?.generation)
+            model.observe(id, true, uptimeMillis(), requesting?.takeIf { it.target == id }?.generation)
         }
     }
 
     fun focused(id: FocusId, focused: Boolean) {
         if (focused) observed.add(id) else observed.remove(id)
         val generation = requesting?.takeIf { it.target == id }?.generation
-        model.observe(id, focused, SystemClock.uptimeMillis(), generation)
+        model.observe(id, focused, uptimeMillis(), generation)
         if (!focused && model.owner == id.scope) scheduleRecovery()
     }
 
     fun windowActive(active: Boolean) {
-        window.value = active
+        isWindowActive = active
         model.windowActive(ActivityWindow, active)
         if (active) {
             refreshObservation()
@@ -224,7 +229,7 @@ internal class FocusRuntime {
     }
 
     private fun refreshObservation() {
-        for (target in observed) model.observe(target, true, SystemClock.uptimeMillis())
+        for (target in observed) model.observe(target, true, uptimeMillis())
     }
 
     fun dispatch(event: KeyEvent, legacy: () -> Boolean): Boolean {
@@ -286,7 +291,7 @@ internal class FocusRuntime {
     ): Boolean {
         if (candidates.isEmpty()) return false
         cancelHandoff()
-        val start = model.begin(candidates, cause, SystemClock.uptimeMillis()) ?: return false
+        val start = model.begin(candidates, cause, uptimeMillis()) ?: return false
         handoff = coroutineScope.launch { execute(start, onExhausted) }
         return true
     }
@@ -306,14 +311,17 @@ internal class FocusRuntime {
                         revealing?.cancel()
                         requesting = step
                         val requested = try {
-                            targets[step.target]?.request?.invoke() ?: false
+                            if (actualTarget() == step.target) {
+                                model.observe(step.target, true, uptimeMillis(), generation)
+                                true
+                            } else targets[step.target]?.request?.invoke() ?: false
                         } catch (_: IllegalStateException) {
                             false
                         }
                         if (requested && step.target in observed) {
-                            model.observe(step.target, true, SystemClock.uptimeMillis(), generation)
+                            model.observe(step.target, true, uptimeMillis(), generation)
                         }
-                        effect = model.requestResult(generation, step.target, requested, SystemClock.uptimeMillis())
+                        effect = model.requestResult(generation, step.target, requested, uptimeMillis())
                         if (effect != null) continue
                     }
                     is HandoffEffect.Reveal -> {
@@ -333,8 +341,8 @@ internal class FocusRuntime {
                     }
                     null -> Unit
                 }
-                awaitFrame()
-                effect = model.advance(generation, SystemClock.uptimeMillis())
+                awaitHandoffFrame()
+                effect = model.advance(generation, uptimeMillis())
             }
         } finally {
             revealing?.cancel()

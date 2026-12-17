@@ -67,7 +67,8 @@ data class ContextAction(
 data class ContextMenuSpec(
     val title: String,
     val subtitle: String? = null,
-    val actions: List<ContextAction>
+    val actions: List<ContextAction>,
+    val restoreFocus: (() -> Unit)? = null
 )
 
 /** Global host: any screen can open the menu; AppRoot renders it on top. */
@@ -82,14 +83,16 @@ object ContextMenuHost {
     // The menu's invoker, carried over when an action replaces the menu with
     // the playlist picker: closing the picker hands focus back to it too.
     var pickerInvoker: FocusRequester? = null
+    internal var pickerRestoreFocus: (() -> Unit)? = null
 
     fun open(spec: ContextMenuSpec) {
         android.util.Log.d("AURA_MENU", "host.open \"${spec.title}\" actions=${spec.actions.map { it.label }}")
         current = spec
     }
-    fun openPicker(tracks: List<Track>, invoker: FocusRequester? = null) {
+    fun openPicker(tracks: List<Track>, invoker: FocusRequester? = null, restoreFocus: (() -> Unit)? = null) {
         android.util.Log.d("AURA_MENU", "picker open for ${tracks.size} track(s): ${tracks.map { it.name }}")
         pickerInvoker = invoker
+        pickerRestoreFocus = restoreFocus
         pickerTracks = tracks
     }
     fun close() {
@@ -106,6 +109,7 @@ object ContextMenuHost {
         pickerTracks = null
         lastInvoker = null
         pickerInvoker = null
+        pickerRestoreFocus = null
     }
 }
 
@@ -254,6 +258,15 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
 @Composable
 fun ContextMenuHosts(app: AuraApp) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val windowActive = LocalFocusRuntime.current?.isWindowActive != false
+    var restoreAfterDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(restoreAfterDismiss, ContextMenuHost.current, ContextMenuHost.pickerTracks, windowActive) {
+        val restore = restoreAfterDismiss ?: return@LaunchedEffect
+        if (windowActive && ContextMenuHost.current == null && ContextMenuHost.pickerTracks == null) {
+            restoreAfterDismiss = null
+            restore()
+        }
+    }
     fun restoreInvoker(invoker: FocusRequester?) {
         if (invoker == null) return
         // Claim the invoker BEFORE the overlay leaves composition. A direct
@@ -267,7 +280,8 @@ fun ContextMenuHosts(app: AuraApp) {
         ContextMenuOverlay(spec) {
             val invoker = ContextMenuHost.lastInvoker
             ContextMenuHost.lastInvoker = null
-            restoreInvoker(invoker)
+            if (spec.restoreFocus != null) restoreAfterDismiss = spec.restoreFocus
+            else restoreInvoker(invoker)
             ContextMenuHost.current = null
         }
     }
@@ -278,7 +292,10 @@ fun ContextMenuHosts(app: AuraApp) {
             onDismiss = {
                 val invoker = ContextMenuHost.pickerInvoker
                 ContextMenuHost.pickerInvoker = null
-                restoreInvoker(invoker)
+                val restore = ContextMenuHost.pickerRestoreFocus
+                ContextMenuHost.pickerRestoreFocus = null
+                if (restore != null) restoreAfterDismiss = restore
+                else restoreInvoker(invoker)
                 ContextMenuHost.pickerTracks = null
             }
         )

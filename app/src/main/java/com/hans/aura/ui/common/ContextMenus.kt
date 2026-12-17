@@ -91,7 +91,8 @@ object ContextMenus {
         onOpenArtist: ((Artist) -> Unit)?,
         onOpenCollection: ((CollectionItem) -> Unit)?,
         onRemoveFromPlaylist: (() -> Unit)? = null,
-        playlistMove: PlaylistMove? = null
+        playlistMove: PlaylistMove? = null,
+        restoreFocus: (() -> Unit)? = null
     ): ContextMenuSpec {
         // Captured while the menu is built: dismissing the menu clears it
         // before an action runs.
@@ -101,7 +102,7 @@ object ContextMenus {
                 // The picker replaces the menu: close it first or it keeps
                 // stealing key focus from the picker.
                 ContextMenuHost.current = null
-                ContextMenuHost.openPicker(listOf(track), invoker)
+                ContextMenuHost.openPicker(listOf(track), invoker, restoreFocus)
             },
             ContextAction("Play next", R.drawable.ic_queue_play_next) { player.playNext(listOf(track)) },
             ContextAction("Add to queue", R.drawable.ic_queue_music) { player.addToQueue(listOf(track)) },
@@ -158,7 +159,8 @@ object ContextMenus {
         return ContextMenuSpec(
             title = track.name,
             subtitle = track.artistNames.ifBlank { null },
-            actions = actions
+            actions = actions,
+            restoreFocus = restoreFocus
         )
     }
 

@@ -93,16 +93,8 @@ object ContextMenus {
         onRemoveFromPlaylist: (() -> Unit)? = null,
         playlistMove: PlaylistMove? = null
     ): ContextMenuSpec {
-        // Captured while the menu is built: dismissing the menu clears it
-        // before an action runs.
-        val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
-            ContextAction("Add to playlist", R.drawable.ic_playlist_add) {
-                // The picker replaces the menu: close it first or it keeps
-                // stealing key focus from the picker.
-                ContextMenuHost.current = null
-                ContextMenuHost.openPicker(listOf(track), invoker)
-            },
+            ContextAction("Add to playlist", R.drawable.ic_playlist_add, loadPicker = { listOf(track) }),
             ContextAction("Play next", R.drawable.ic_queue_play_next) { player.playNext(listOf(track)) },
             ContextAction("Add to queue", R.drawable.ic_queue_music) { player.addToQueue(listOf(track)) },
             // InstantMix from this track: GET /Items/{trackId}/InstantMix,
@@ -171,7 +163,6 @@ object ContextMenus {
         // Runs just before an unpin, while the pinned card still exists.
         onUnpin: (() -> Unit)? = null
     ): ContextMenuSpec {
-        val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
             ContextAction("Play next", R.drawable.ic_queue_play_next) {
                 scope.launch { albumTracks(album)?.let { player.playNext(it) } }
@@ -179,17 +170,7 @@ object ContextMenus {
             ContextAction("Add to queue", R.drawable.ic_queue_music) {
                 scope.launch { albumTracks(album)?.let { player.addToQueue(it) } }
             },
-            ContextAction("Add to playlist", R.drawable.ic_playlist_add) {
-                scope.launch {
-                    ContextMenuHost.current = null
-                    val tracks = albumTracks(album)
-                    if (tracks == null) {
-                        Log.w(TAG, "add album ${album.id} to playlist skipped: no tracks")
-                    } else {
-                        ContextMenuHost.openPicker(tracks, invoker)
-                    }
-                }
-            }
+            ContextAction("Add to playlist", R.drawable.ic_playlist_add, loadPicker = { albumTracks(album) })
         )
         val artistId = (album as? Album)?.artists?.firstOrNull()?.id
         viewArtistAction(scope, artistId, onOpenArtist)?.let(actions::add)

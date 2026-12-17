@@ -1,9 +1,7 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.hans.aura.ui.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,14 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -43,23 +36,18 @@ import com.hans.aura.ui.theme.TextSecondary
  * does nothing).
  */
 @Composable
-fun ConfirmDialog(
+internal fun ConfirmDialog(
     title: String,
     message: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    cancelLabel: String = "Cancel"
-) {
-    // BACK dismisses the dialog instead of popping the screen underneath.
+    cancelLabel: String = "Cancel",
+    origin: FocusId? = null
+) = OverlayFocusScope(Unit, origin = origin) {
     androidx.activity.compose.BackHandler { onDismiss() }
-
-    val cancelFocus = remember { FocusRequester() }
-    // A dialog with no focused element is dead on arrival: the cursor request
-    // can run before the requester attaches, so retry on subsequent frames.
-    LaunchedEffect(Unit) {
-        cancelFocus.requestFocusOnFrame()
-    }
+    val focus = rememberOverlayFocus("confirm")
+    focus.Entry("cancel")
 
     Box(
         Modifier
@@ -74,53 +62,28 @@ fun ConfirmDialog(
                 .clip(AuraShapes.dialog)
                 .background(Surface)
                 .border(AuraSizes.hairline, Border, AuraShapes.dialog)
-                // Trap the cursor: without this DOWN escapes to the content
-                // behind the scrim and the user ends up in the settings list.
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup()
+                .overlayInputTrap()
                 .padding(AuraSpacing.xl)
         ) {
             androidx.tv.material3.Text(title, fontSize = AuraTypography.title, color = TextPrimary)
             Spacer(Modifier.height(AuraSpacing.sm))
             androidx.tv.material3.Text(message, fontSize = AuraTypography.bodySmall, color = TextSecondary)
             Spacer(Modifier.height(AuraSpacing.lg))
-            CoordinatedFocusScope(cancelFocus, ScopeKind.Modal) {
-                val runtime = LocalFocusRuntime.current
-                val scope = LocalFocusScope.current
-                val cancel = scope?.let { FocusId(it, RegionId("confirm"), TargetKey("cancel")) }
-                val confirm = scope?.let { FocusId(it, RegionId("confirm"), TargetKey("confirm")) }
-                val cancelModifier = if (runtime != null && cancel != null && confirm != null) {
-                    Modifier.coordinatedFocusTarget(runtime, cancel, ownsMovement = true) {
-                        when (it) {
-                            Dpad.Right -> Edge.Move(confirm)
-                            Dpad.Ok, Dpad.Back -> Edge.Run("dismiss")
-                            else -> Edge.Stay
-                        }
-                    }
-                } else Modifier
-                val confirmModifier = if (runtime != null && cancel != null && confirm != null) {
-                    Modifier.coordinatedFocusTarget(runtime, confirm, ownsMovement = true) {
-                        when (it) {
-                            Dpad.Left -> Edge.Move(cancel)
-                            Dpad.Ok -> Edge.Run("confirm")
-                            Dpad.Back -> Edge.Run("dismiss")
-                            else -> Edge.Stay
-                        }
-                    }
-                } else Modifier
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)
+            ) {
+                androidx.tv.material3.Button(
+                    onClick = onDismiss,
+                    modifier = focus.target("cancel", right = "confirm")
                 ) {
-                    androidx.tv.material3.Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.focusRequester(cancelFocus).then(cancelModifier)
-                    ) {
-                        androidx.tv.material3.Text(cancelLabel)
-                    }
-                    androidx.tv.material3.Button(onClick = onConfirm, modifier = confirmModifier) {
-                        androidx.tv.material3.Text(confirmLabel)
-                    }
+                    androidx.tv.material3.Text(cancelLabel)
+                }
+                androidx.tv.material3.Button(
+                    onClick = onConfirm,
+                    modifier = focus.target("confirm", left = "cancel")
+                ) {
+                    androidx.tv.material3.Text(confirmLabel)
                 }
             }
         }

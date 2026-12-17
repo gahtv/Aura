@@ -47,6 +47,7 @@ import com.hans.aura.tvchannel.refreshHomeChannel
 import com.hans.aura.ui.collection.ArtistScreen
 import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHosts
+import com.hans.aura.ui.common.LocalOverlayReturnGroups
 import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.common.NavRequests
@@ -255,6 +256,7 @@ fun AppRoot() {
     val railFocus = remember { FocusRequester() }
     val destFocus = remember { FocusRequester() }
 
+    CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(destFocus, railContentFocus, contentFocus)) {
     FocusHandoffHost(
         Modifier
             .fillMaxSize()
@@ -411,6 +413,7 @@ fun AppRoot() {
         MirrorPairingHost()
     }
     }
+    }
 }
 
 /**
@@ -456,10 +459,12 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
     // Quick Connect panel with a fake code (no network) so the layout can
     // be checked without a second Jellyfin client.
     val debugLink by DebugNav.request.collectAsState()
+    val loginFocus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().focusTraceRegion("login")) {
         // "Sign in again" leaves the server address behind, so the login
         // screen comes back with the URL already filled in; "change server"
         // clears it and this is null.
+        Box(Modifier.focusRequester(loginFocus).focusGroup()) {
         LoginScreen(
             app = app,
             initialServerUrl = app.jellyfin.auth.lastServerUrl,
@@ -475,8 +480,9 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
                 )
             }
         )
+        }
         // A remote can pair before anyone signs in on the TV.
-        MirrorPairingHost()
+        CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(loginFocus)) { MirrorPairingHost() }
     }
 }
 

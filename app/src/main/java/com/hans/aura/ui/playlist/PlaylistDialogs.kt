@@ -255,7 +255,10 @@ fun PlaylistPickerDialog(
                             color = AuraColors.ErrorText,
                             fontSize = AuraTypography.bodySmall
                         )
-                        androidx.tv.material3.Button(onClick = { loadTrigger++ }) {
+                        androidx.tv.material3.Button(onClick = {
+                            firstFocus.requestFocus()
+                            loadTrigger++
+                        }) {
                             androidx.tv.material3.Text("Retry")
                         }
                     }

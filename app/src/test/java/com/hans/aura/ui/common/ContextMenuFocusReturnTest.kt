@@ -49,6 +49,7 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.collection.entryOccurrences
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -368,6 +369,37 @@ class ContextMenuFocusReturnTest {
     }
 
     private val keeper = FocusKeeper()
+
+    @Test
+    fun pickerRetryKeepsFocusDuringLoadingAndAfterRecovery() {
+        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        val base = requireNotNull(MusicSources.current)
+        val retryResult = CompletableDeferred<ItemsResponse>()
+        var requests = 0
+        MusicSources.install(object : MusicSource by base {
+            override val id = "picker-retry-focus-test"
+
+            override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
+                if (requests++ == 0) error("Offline")
+                return retryResult.await()
+            }
+        })
+        compose.setContent {
+            AuraTheme { ContextMenuHosts(app) }
+        }
+        compose.runOnIdle { ContextMenuHost.openPicker(listOf(Fixtures.domainTrack("Song"))) }
+        val newPlaylist = compose.onNodeWithText("New playlist…")
+        newPlaylist.assertIsFocused()
+        newPlaylist.performKeyInput { pressKey(Key.DirectionDown) }
+        val retry = compose.onNodeWithText("Retry")
+        retry.assertIsFocused()
+        retry.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("Loading playlists…").assertExists()
+        newPlaylist.assertIsFocused()
+        retryResult.complete(ItemsResponse())
+        compose.onNodeWithText("No playlists yet — create one above").assertExists()
+        newPlaylist.assertIsFocused()
+    }
 
     /** Playlist order A, B, A rendered under the real AppRoot overlay host. */
     private fun setUpPlaylistAba() {

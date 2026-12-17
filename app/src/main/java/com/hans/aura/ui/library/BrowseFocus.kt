@@ -47,6 +47,25 @@ internal class BrowseGraph(
     fun contentIndex(key: String) = leafIndices[key] ?: -1
     fun isRailEdge(key: String) = rail && !key.startsWith("letter:") && positions[key]?.second == 0
 
+    fun verticalRow(key: String, direction: Dpad): List<String>? {
+        val (row, _) = positions[key] ?: return null
+        return when (direction) {
+            Dpad.Up -> rows.getOrNull(row - 1)
+            Dpad.Down -> rows.getOrNull(row + 1)
+            else -> null
+        }
+    }
+
+    fun usesGeometricVertical(fromKey: String, targetRow: List<String>): Boolean {
+        val fromRow = positions[fromKey]?.first ?: return false
+        val targetRowIndex = targetRow.firstOrNull()?.let { positions[it]?.first } ?: return false
+        val fromIsContent = fromRow >= headers.size
+        val targetIsContent = targetRowIndex >= headers.size
+        val involvesLetters = fromKey.startsWith("letter:") ||
+            targetRow.firstOrNull()?.startsWith("letter:") == true
+        return involvesLetters || (fromIsContent != targetIsContent)
+    }
+
     fun neighbor(key: String, direction: Dpad): String? {
         val (row, col) = positions.getValue(key)
         fun vertical(index: Int): String? =
@@ -93,6 +112,14 @@ internal class BrowseFocus(
             when {
                 direction == Dpad.Ok || direction == Dpad.Back -> Edge.DelegateToSystem
                 direction == Dpad.Left && graph.isRailEdge(key) -> Edge.OpenRail
+                direction == Dpad.Up || direction == Dpad.Down -> {
+                    val targetRow = graph.verticalRow(key, direction)
+                    val geometric = targetRow
+                        ?.takeIf { graph.usesGeometricVertical(key, it) }
+                        ?.let { row -> runtime.nearestHorizontally(id, row.mapNotNull(::id)) }
+                    val target = geometric ?: graph.neighbor(key, direction)?.let { requireNotNull(id(it)) }
+                    target?.let { Edge.Move(it) } ?: Edge.Stay
+                }
                 else -> graph.neighbor(key, direction)?.let { Edge.Move(requireNotNull(id(it))) } ?: Edge.Stay
             }
         }

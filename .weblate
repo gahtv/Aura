@@ -1,0 +1,10 @@
+# Weblate CLI (wlc) configuration for Aura (Android TV).
+# Hosted Weblate component settings:
+#   File format:              Android String Resource (aresource)
+#   File mask:                app/src/main/res/values-*/strings.xml
+#   Monolingual base file:    app/src/main/res/values/strings.xml
+#   Source language:          en
+#   VCS:                      GitHub pull request
+[weblate]
+url = https://hosted.weblate.org/api/
+translation = aura/aura

@@ -22,11 +22,7 @@ class PrefsTest {
     @Before
     fun setUp() {
         Prefs.init(ApplicationProvider.getApplicationContext())
-        // ResumePoints keeps an in-memory map across contexts; start each test
-        // from the (empty) prefs file of this test's application.
-        val cache = ResumePoints::class.java.getDeclaredField("cache")
-        cache.isAccessible = true
-        cache.set(ResumePoints, null)
+        ResumePoints.clear()
     }
 
     // ---- resume points -----------------------------------------------------
@@ -134,12 +130,60 @@ class PrefsTest {
     @Test
     fun `resume points survive a fresh load from prefs`() {
         ResumePoints.save(alex, "track-1", 61_000L)
+        // Stored as JSON via kotlinx.serialization.
+        val raw = Prefs.file()!!.getString("resume_points_by_profile", null)
+        assertNotNull(raw)
+        assertTrue(raw!!.trimStart().startsWith("{"))
         // Drop the in-memory map so the value has to come back off disk.
-        val cache = ResumePoints::class.java.getDeclaredField("cache")
-        cache.isAccessible = true
-        cache.set(ResumePoints, null)
+        ResumePoints.reset()
 
         assertEquals(61_000L, ResumePoints.position(alex, "track-1"))
+    }
+
+    @Test
+    fun `legacy pipe and colon resume points are read and migrated on next save`() {
+        val now = 1_700_000_000_000L
+        ResumePoints.clock = { now }
+        val encodedPrefix = "${Uri.encode(alex.serverUrl.trimEnd('/'))}/${Uri.encode(alex.userId)}/"
+        val legacy = "${encodedPrefix}track-1:42000:$now|${encodedPrefix}track-2:88000:${now - 5_000L}|malformed"
+        Prefs.file()!!.edit().putString("resume_points_by_profile", legacy).apply()
+        ResumePoints.reset()
+
+        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+        assertEquals(88_000L, ResumePoints.position(alex, "track-2"))
+
+        // Next save persists everything in JSON format.
+        ResumePoints.save(alex, "track-3", 99_000L)
+        val persisted = Prefs.file()!!.getString("resume_points_by_profile", null)!!
+        assertTrue(persisted.trimStart().startsWith("{"))
+        ResumePoints.reset()
+
+        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+        assertEquals(88_000L, ResumePoints.position(alex, "track-2"))
+        assertEquals(99_000L, ResumePoints.position(alex, "track-3"))
+    }
+
+    @Test
+    fun `resume point expires after TTL`() {
+        var now = 1_700_000_000_000L
+        ResumePoints.clock = { now }
+        ResumePoints.save(alex, "track-1", 42_000L)
+
+        now += ResumePoints.POSITION_TTL_MS
+        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+
+        now += 1L
+        assertNull(ResumePoints.position(alex, "track-1"))
+    }
+
+    @Test
+    fun `clear removes both cached and persisted resume points`() {
+        ResumePoints.save(alex, "track-1", 42_000L)
+        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+
+        ResumePoints.clear()
+        assertNull(ResumePoints.position(alex, "track-1"))
+        assertNull(Prefs.file()!!.getString("resume_points_by_profile", null))
     }
 
     @Test

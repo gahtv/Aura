@@ -209,9 +209,9 @@ class Navigation3ScopingTest {
         assertEquals(Screen.Home, nav.top)
 
         nav.selectTab(Screen.Albums)
-        nav.actions.onOpenCollection(FixturesAlbumA)
-        nav.actions.onOpenArtist(FixturesArtistX)
-        nav.actions.onOpenCollection(FixturesAlbumA)
+        nav.openCollection(FixturesAlbumA)
+        nav.openArtist(FixturesArtistX)
+        nav.openCollection(FixturesAlbumA)
         assertEquals(listOf("albums", "col:a", "artist:x", "col:a"), nav.stack.map { NavSpec.key(it) })
         // Same saveable key, distinct entries: the id is what keeps them apart.
         assertEquals(4, nav.entries.map { it.id }.distinct().size)

@@ -7,6 +7,7 @@ import android.util.Log
 import com.hans.aura.model.VolumeNormalization
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -49,7 +50,7 @@ object Prefs {
     @Volatile
     private var prefs: SharedPreferences? = null
 
-    /** Called once from AuraApp.onCreate. */
+    /** Called once from AppContainer. */
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     }
@@ -404,6 +405,12 @@ enum class VisualizerStyle(val id: String) {
     WAVEFORM("waveform")
 }
 
+@Serializable
+internal data class ResumePointEntry(
+    val positionMs: Long,
+    val savedAtMs: Long
+)
+
 /**
  * Resume points, kept LOCALLY.
  *
@@ -412,7 +419,7 @@ enum class VisualizerStyle(val id: String) {
  * posting spec-shaped reports with a 70 s position and reading the item back
  * (still 0). So "resume where you left off" has to be remembered by Aura.
  *
- * Stored as a map keyed by server, user and item, pruned to the newest
+ * Stored as a JSON map keyed by server, user and item, pruned to the newest
  * [POSITION_LIMIT] entries per profile and expired after [POSITION_TTL_MS].
  */
 object ResumePoints {
@@ -420,10 +427,12 @@ object ResumePoints {
     private const val KEY = "resume_points_by_profile"
     private const val LEGACY_KEY = "resume_points"
     private const val POSITION_LIMIT = 400
-    private const val POSITION_TTL_MS = 30L * 24 * 60 * 60 * 1000
+    internal const val POSITION_TTL_MS = 30L * 24 * 60 * 60 * 1000
 
+    private val entriesSerializer = MapSerializer(String.serializer(), ResumePointEntry.serializer())
     private val lock = Any()
-    private var cache: MutableMap<String, String>? = null
+    private var cache: MutableMap<String, ResumePointEntry>? = null
+    internal var clock: () -> Long = System::currentTimeMillis
 
     private fun prefs() = Prefs.file()
 
@@ -433,23 +442,37 @@ object ResumePoints {
     private fun key(session: Session, itemId: String): String =
         profilePrefix(session) + Uri.encode(itemId)
 
-    private fun load(): MutableMap<String, String> = synchronized(lock) {
+    private fun decodeLegacy(raw: String): MutableMap<String, ResumePointEntry> =
+        raw.split('|').mapNotNull { entry ->
+            val id = entry.substringBefore(':', "")
+            val value = entry.substringAfter(':', "")
+            val positionMs = value.substringBefore(':', "").toLongOrNull()
+            val savedAtMs = value.substringAfter(':', "").toLongOrNull()
+            if (id.isBlank() || positionMs == null || savedAtMs == null) null
+            else id to ResumePointEntry(positionMs, savedAtMs)
+        }.toMap().toMutableMap()
+
+    private fun persist(map: Map<String, ResumePointEntry>) {
+        prefs()?.edit()?.putString(KEY, jellyfinJson.encodeToString(entriesSerializer, map))?.apply()
+    }
+
+    private fun load(): MutableMap<String, ResumePointEntry> = synchronized(lock) {
         cache?.let { return it }
         val prefs = prefs()
         // Legacy bookmarks have no owner and cannot be safely assigned.
         if (prefs?.contains(LEGACY_KEY) == true) prefs.edit().remove(LEGACY_KEY).apply()
         val raw = prefs?.getString(KEY, null)
-        // Entries are "key:positionMs:epochMs"; the encoded key has no colons or pipes.
         val parsed = if (raw.isNullOrBlank()) mutableMapOf() else
             // Best-effort decode: corrupt resume-points string resets to empty map rather than blocking playback.
             runCatching {
-                raw.split('|').mapNotNull { entry ->
-                    val id = entry.substringBefore(':', "")
-                    val value = entry.substringAfter(':', "")
-                    if (id.isBlank() || value.isBlank()) null else id to value
-                }.toMap().toMutableMap()
+                if (raw.trimStart().startsWith("{")) {
+                    jellyfinJson.decodeFromString(entriesSerializer, raw).toMutableMap()
+                } else {
+                    // Backwards-compatible read of pre-JSON "key:positionMs:epochMs" pipe-delimited prefs.
+                    decodeLegacy(raw)
+                }
             }.onFailure { e ->
-                android.util.Log.w("AURA_RESUME", "resume points decode failed: ${e::class.java.simpleName}")
+                Log.w(TAG, "resume points decode failed: ${e::class.java.simpleName}")
             }.getOrElse { mutableMapOf() }
         cache = parsed
         parsed
@@ -461,34 +484,44 @@ object ResumePoints {
         synchronized(lock) {
             val map = load()
             val prefix = profilePrefix(session)
-            map[prefix + Uri.encode(itemId)] = "$positionMs:${System.currentTimeMillis()}"
+            map[prefix + Uri.encode(itemId)] = ResumePointEntry(positionMs, clock())
             if (map.size > POSITION_LIMIT) {
                 val profileEntries = map.entries.filter { it.key.startsWith(prefix) }
                 if (profileEntries.size > POSITION_LIMIT) {
-                    profileEntries.sortedByDescending { it.value.substringAfter(':').toLongOrNull() ?: 0L }
+                    profileEntries.sortedByDescending { it.value.savedAtMs }
                         .drop(POSITION_LIMIT)
                         .forEach { map.remove(it.key) }
                 }
             }
-            prefs()?.edit()?.putString(KEY, map.entries.joinToString("|") { "${it.key}:${it.value}" })?.apply()
+            persist(map)
         }
     }
 
     /** Saved position for [itemId], or null when stale/unknown. */
     fun position(session: Session, itemId: String): Long? = synchronized(lock) {
         val entry = load()[key(session, itemId)] ?: return null
-        val ms = entry.substringBefore(':').toLongOrNull() ?: return null
-        val at = entry.substringAfter(':').toLongOrNull() ?: return null
-        if (System.currentTimeMillis() - at > POSITION_TTL_MS) return null
-        ms
+        if (clock() - entry.savedAtMs > POSITION_TTL_MS) return null
+        entry.positionMs
     }
 
     fun forget(session: Session, itemId: String) {
         synchronized(lock) {
             val map = load()
             if (map.remove(key(session, itemId)) != null) {
-                prefs()?.edit()?.putString(KEY, map.entries.joinToString("|") { "${it.key}:${it.value}" })?.apply()
+                persist(map)
             }
         }
+    }
+
+    /** Drops all cached and persisted resume points and restores the default clock. */
+    fun clear() = synchronized(lock) {
+        cache = null
+        clock = System::currentTimeMillis
+        prefs()?.edit()?.remove(KEY)?.remove(LEGACY_KEY)?.apply()
+    }
+
+    /** Drops only the in-memory cache so the next read reloads from SharedPreferences. */
+    internal fun reset() = synchronized(lock) {
+        cache = null
     }
 }

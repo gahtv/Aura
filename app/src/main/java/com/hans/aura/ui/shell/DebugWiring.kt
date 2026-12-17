@@ -70,20 +70,20 @@ internal fun DebugWiring(
                     val spec = when (item) {
                         is Track -> ContextMenus.forTrack(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) },
-                            onOpenCollection = { nav.actions.onOpenCollection(it) }
+                            onOpenArtist = { nav.openArtist(it) },
+                            onOpenCollection = { nav.openCollection(it) }
                         )
                         is com.hans.aura.model.Album -> ContextMenus.forAlbum(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) }
+                            onOpenArtist = { nav.openArtist(it) }
                         )
                         is Playlist -> ContextMenus.forAlbum(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) }
+                            onOpenArtist = { nav.openArtist(it) }
                         )
                         is com.hans.aura.model.Genre -> ContextMenus.forAlbum(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) }
+                            onOpenArtist = { nav.openArtist(it) }
                         )
                         is com.hans.aura.model.Artist -> error("Item $itemId cannot open a track/album context menu")
                     }

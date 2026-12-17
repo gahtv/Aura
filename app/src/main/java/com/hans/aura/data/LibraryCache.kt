@@ -70,7 +70,7 @@ class LibraryCache {
     var lastManualRefreshAtMs: Long = 0L
         private set
 
-    /** Called once from AuraApp.onCreate; loads the persisted stamps. */
+    /** Called once during AppContainer / SessionScope setup; loads the persisted stamps. */
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p

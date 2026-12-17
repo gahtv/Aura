@@ -1,10 +1,10 @@
 package com.hans.aura.data
 
-import androidx.sqlite.db.SimpleSQLiteQuery
 import com.hans.aura.di.SessionScope
+import com.hans.aura.model.Artwork
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
-import java.text.Normalizer
+import com.hans.aura.util.runCatchingCancellable
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -20,20 +20,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 
 /**
  * Opt-in local copy of the music library ([Prefs.libraryIndex]).
  *
  * Sits behind [MediaRepository]: every read answers in the same wire shape the
- * server would, or null, and null always means "ask the server". That covers the
- * switch being off, a first sync still running, a query shape the index does not
- * know and a database error, so no screen has a special case.
- *
- * Only visible libraries are read in, so one scope is one server + user + library
- * selection; changing any of them starts over while the server path answers.
- * All writes go through one background thread, which is also what orders a
- * session reset after the last write of the session it ends.
+ * server would, or null, and null always means "ask the server". SQL queries live
+ * in [LibraryIndexQueries] and wire/record mapping in [LibraryIndexMapping.kt].
  */
 class LibraryIndex(
     internal val dao: LibraryIndexDao,
@@ -73,11 +66,10 @@ class LibraryIndex(
     /** Edited playlists whose new rows have not arrived yet; the server answers for them. */
     private val dirtyPlaylists = ConcurrentHashMap.newKeySet<String>()
 
-    /**
-     * Keeps every Random browse stable while it is paged, also across syncs. Rows keep their
-     * key, and a deleted one only leaves a gap: closing it would move the offsets behind it.
-     */
+    /** Keeps every Random browse stable while it is paged, also across syncs. */
     private val randomOrders = ConcurrentHashMap<String, List<Long>>()
+
+    private val queries = LibraryIndexQueries(this, randomOrders, dirtyPlaylists)
 
     /** Bumped after every stored like, so a page read before it is not kept. */
     @Volatile
@@ -86,10 +78,6 @@ class LibraryIndex(
 
     // ---- Lifecycle ------------------------------------------------------------
 
-    /**
-     * Brings the index up to date in the background; cheap to call on every resume.
-     * [force] (manual refresh) ignores the interval and reads every item again.
-     */
     @Synchronized
     fun refresh(force: Boolean = false) {
         if (!enabled()) return
@@ -109,7 +97,6 @@ class LibraryIndex(
         }
     }
 
-    /** Takes over a manual refresh that arrived during [job]; from here on a new one starts its own run. */
     @Synchronized
     private fun forceAgain(job: Job?): Boolean {
         if (job !== running) return false
@@ -137,18 +124,15 @@ class LibraryIndex(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
-            // Before the first full sync the server path keeps answering; after it, the
-            // last good copy does. Either way the next launch or resume tries again.
             AuraLog.w(AuraTag.INDEX, "library index sync failed", e)
-            // What was stored before the failure is no change any more for the next run.
             if (ready && sync.changes > 0) publishChange(sync.removed)
             _status.value = Status.Failed(ready)
         }
     }
 
-    /** Session end, profile switch or switch off: stops the sync and drops every row. */
+    /** Stops the sync and returns the background job that drops every row. */
     @Synchronized
-    fun reset() {
+    fun reset(): Job {
         running?.cancel()
         running = null
         runningKey = null
@@ -157,16 +141,12 @@ class LibraryIndex(
         playlistEdits.clear()
         dirtyPlaylists.clear()
         _status.value = Status.Idle
-        scope.launch {
-            runCatching { dao.deleteAllScopes() }
+        return scope.launch {
+            runCatchingCancellable { dao.deleteAllScopes() }
                 .onFailure { AuraLog.w(AuraTag.INDEX, "library index clear failed: ${it.message}") }
         }
     }
 
-    /**
-     * The setting was turned off. Lists already shown go too: their next page comes from the
-     * server, whose offsets need not match. Random ones cannot be continued there at all.
-     */
     fun switchedOff() {
         reset()
         _revision.update { it + 1 }
@@ -184,7 +164,6 @@ class LibraryIndex(
 
     internal fun isCurrent(key: String): Boolean = enabled() && session()?.let(::scopeKey) == key
 
-    /** Random pages stay, or the list would be drawn again under the user; they only lose [removed]. */
     private fun publishChange(removed: Set<String>) {
         if (removed.isNotEmpty()) sessionScope.pagedLibrary.removeItems(removed)
         _revision.update { it + 1 }
@@ -192,8 +171,6 @@ class LibraryIndex(
         sessionScope.libraryCache.evictWhere { key -> STALE_AFTER_SYNC.any(key::startsWith) }
     }
 
-    // The payload version ends the key: rows saved without a field the app now reads
-    // belong to another scope, so an upgrade reads every item again at once.
     private fun scopeKey(session: Session): String = listOf(
         session.serverUrl.trimEnd('/'), session.userId,
         LibraryFilter.musicParents().joinToString(",") { it ?: "*" },
@@ -202,7 +179,6 @@ class LibraryIndex(
 
     // ---- Reads ----------------------------------------------------------------
 
-    /** One page of a library tab. [letter] pins title order, as the server path does. */
     suspend fun libraryPage(
         kind: String,
         sortBy: String,
@@ -212,162 +188,26 @@ class LibraryIndex(
         letter: String?,
         startIndex: Int,
         limit: Int
-    ): ItemsResponse? {
-        val type = when {
-            atmos -> if (kind == "Tracks") IndexKind.TRACK else IndexKind.ALBUM
-            likedOnly || kind == "Tracks" -> IndexKind.TRACK
-            kind == "Artists" -> IndexKind.ALBUM_ARTIST
-            kind == "Albums" -> IndexKind.ALBUM
-            kind == "Playlists" -> IndexKind.PLAYLIST
-            else -> return null
-        }
-        val byLetter = letter != null && !atmos && !likedOnly
-        // As the server sorts them (IsFavoriteOrLiked first), so the grid does not change order
-        // when the index takes over from the server.
-        return page(type, if (byLetter) "SortName" else sortBy, desc && !byLetter, startIndex, limit,
-            favoritesFirst = type == IndexKind.PLAYLIST) {
-            if (likedOnly) and("favorite = 1")
-            if (atmos && type == IndexKind.TRACK) and("atmos = 1")
-            if (atmos && type == IndexKind.ALBUM) {
-                and("id IN (SELECT albumId FROM index_items WHERE scopeId = ? AND kind = 'Audio' AND atmos = 1)", scopeId)
-            }
-            if (byLetter) and("lower(sortName) >= ?", letter!!.lowercase())
-        }
-    }
+    ): ItemsResponse? = queries.libraryPage(kind, sortBy, desc, likedOnly, atmos, letter, startIndex, limit)
 
-    /** Search and genre browses; any other query shape is left to the server. */
-    suspend fun browse(query: LibraryFilter.ItemsQuery, maxAgeMs: Long? = null): ItemsResponse? {
-        val plain = LibraryFilter.ItemsQuery(
-            includeItemTypes = query.includeItemTypes, genres = query.genres, searchTerm = query.searchTerm,
-            sortBy = query.sortBy, sortOrder = query.sortOrder, limit = query.limit,
-            startIndex = query.startIndex, fields = query.fields
-        )
-        if (query != plain) return null
-        val kinds = query.includeItemTypes?.split(',').orEmpty()
-        if (kinds.isEmpty() || kinds.any { it !in SERVED_TYPES }) return null
-        val term = query.searchTerm
-        if (term != null) return if (query.genres == null && query.startIndex == 0) search(term, kinds, query.limit, maxAgeMs) else null
-        val genres = query.genres?.split('|')?.map(::cleanValue)?.filter { it.isNotEmpty() }.orEmpty()
-        if (genres.isEmpty() || kinds.size != 1) return null
-        return page(
-            kinds.single(), query.sortBy, query.sortOrder.equals("Descending", true), query.startIndex, query.limit,
-            maxAgeMs = maxAgeMs
-        ) {
-            and("pk IN (SELECT itemPk FROM index_genres WHERE cleanName IN (${genres.joinToString { "?" }}))",
-                *genres.toTypedArray())
-        }
-    }
+    suspend fun browse(query: LibraryFilter.ItemsQuery, maxAgeMs: Long? = null): ItemsResponse? =
+        queries.browse(query, maxAgeMs)
 
-    /** Same tiers as the server's SqlSearchProvider: exact, prefix, word, anywhere. */
-    private suspend fun search(term: String, kinds: List<String>, limit: Int, maxAgeMs: Long? = null): ItemsResponse? {
-        val clean = cleanValue(term)
-        if (clean.isEmpty()) return null
-        return read(maxAgeMs) { scope ->
-            val filter = Filter(scope.id)
-            filter.sql.append("scopeId = ? AND kind IN (${kinds.joinToString { "?" }}) AND (instr(cleanName, ?) > 0")
-            filter.args.add(scope.id)
-            filter.args.addAll(kinds)
-            filter.args.add(clean)
-            val sortShape = sortShape(term)
-            if (sortShape.isNotEmpty()) {
-                filter.sql.append(" OR instr(lower(sortName), ?) > 0")
-                filter.args.add(sortShape)
-            }
-            filter.sql.append(")")
-            filter.args.addAll(listOf(clean, clean, clean, "$clean ", limit))
-            val pks = dao.selectPks(SimpleSQLiteQuery(
-                "SELECT pk FROM index_items WHERE ${filter.sql} ORDER BY CASE WHEN cleanName = ? THEN 0 " +
-                    "WHEN substr(cleanName, 1, length(?)) = ? THEN 1 WHEN instr(cleanName, ?) > 0 THEN 2 ELSE 3 END, " +
-                    "sortName, name, pk LIMIT ?",
-                filter.args.toTypedArray()
-            ))
-            val items = hydrate(pks)
-            ItemsResponse(items = items, totalRecordCount = items.size)
-        }
-    }
+    suspend fun genres(): List<JellyfinItem>? = queries.genres()
 
-    /** Genres carried by tracks, with the first track's cover, like [MediaRepository.rawGenres]. */
-    suspend fun genres(): List<JellyfinItem>? = read { scope ->
-        val genres = dao.trackGenres(scope.id)
-        val art = hydrateByPk(genres.map { it.itemPk }.distinct())
-        genres.sortedBy { it.name.lowercase() }.map { genre ->
-            val track = art[genre.itemPk]
-            val tag = track?.let { it.albumPrimaryImageTag ?: it.primaryImageTag }
-            JellyfinItem(
-                id = "genre:${genre.name}",
-                name = genre.name,
-                type = "MusicGenre",
-                albumId = tag?.let { track.albumId ?: track.id },
-                albumPrimaryImageTag = tag
-            )
-        }
-    }
+    suspend fun playlistItems(playlistId: String): List<JellyfinItem>? = queries.playlistItems(playlistId)
 
-    /**
-     * Playlist tracks in server order. Null when a row is not indexed (a track from a
-     * hidden library still belongs to its playlist), so the server fills the gap.
-     */
-    suspend fun playlistItems(playlistId: String): List<JellyfinItem>? = read { scope ->
-        val edit = playlistEdit(playlistId)
-        if (playlistId in dirtyPlaylists) return@read null
-        val entries = dao.entries(scope.id, playlistId).filter { it.audio }
-        if (entries.isEmpty() || edit != playlistEdit(playlistId)) return@read null
-        val tracks = entries.map { it.itemId }.distinct().chunked(LibraryIndexDao.MAX_ARGS)
-            .flatMap { dao.loadTracks(scope.id, it) }.associate { it.item.id to it.toWire() }
-        if (entries.any { it.itemId !in tracks }) return@read null
-        IndexAnswer(entries.map { tracks.getValue(it.itemId).copy(playlistItemId = it.playlistItemId) })
-    }
+    suspend fun smartTracks(rules: SmartRules): List<JellyfinItem>? = queries.smartTracks(rules)
 
-    internal class Filter(val scopeId: Long) {
-        val sql = StringBuilder()
-        val args = mutableListOf<Any>()
-        fun and(clause: String, vararg values: Any) {
-            sql.append(" AND ").append(clause)
-            args.addAll(values)
-        }
-    }
+    suspend fun smartCovers(playlist: SmartPlaylist): List<Artwork>? = queries.smartCovers(playlist)
 
-    private suspend fun page(
-        kind: String,
-        sortBy: String,
-        desc: Boolean,
-        startIndex: Int,
-        limit: Int,
-        favoritesFirst: Boolean = false,
-        maxAgeMs: Long? = null,
-        where: Filter.() -> Unit
-    ): ItemsResponse? {
-        val random = sortBy == "Random"
-        val column = SORT_COLUMNS[sortBy]
-        if (column == null && !random) return null
-        return read(maxAgeMs) { scope ->
-            val filter = Filter(scope.id).apply {
-                sql.append("FROM index_items WHERE scopeId = ? AND kind = ?")
-                args.addAll(listOf(scope.id, kind))
-                where()
-            }
-            val args = filter.args.toTypedArray()
-            if (random) {
-                val shape = "${filter.sql}${filter.args}"
-                val order = randomOrders[shape]?.takeIf { startIndex > 0 }
-                    ?: dao.selectPks(SimpleSQLiteQuery("SELECT pk ${filter.sql}", args)).shuffled()
-                        .also { randomOrders[shape] = it }
-                return@read ItemsResponse(hydrate(order.drop(startIndex).take(limit)), order.size, startIndex)
-            }
-            // The server ties SortName on Name in the same direction, every other field on
-            // SortName ascending (OrderMapper). pk only makes paging over exact ties stable.
-            val dir = if (desc) "DESC" else "ASC"
-            val order = (if (favoritesFirst) "favorite DESC, " else "") +
-                if (sortBy == "SortName") "sortName $dir, name $dir, pk $dir" else "$column $dir, sortName, pk"
-            val pks = dao.selectPks(SimpleSQLiteQuery(
-                "SELECT pk ${filter.sql} ORDER BY $order LIMIT ? OFFSET ?", arrayOf(*args, limit, startIndex)
-            ))
-            val total = dao.selectCount(SimpleSQLiteQuery("SELECT COUNT(*) ${filter.sql}", args))
-            ItemsResponse(items = hydrate(pks), totalRecordCount = total, startIndex = startIndex)
-        }
-    }
+    suspend fun smartMatches(rules: SmartRules): Int? = queries.smartMatches(rules)
 
-    private suspend fun <T> read(maxAgeMs: Long? = null, block: (IndexScope) -> T?): T? {
+    suspend fun genreNames(): List<String>? = queries.genreNames()
+
+    suspend fun artistNames(): List<String>? = queries.artistNames()
+
+    internal suspend fun <T> read(maxAgeMs: Long? = null, block: (IndexScope) -> T?): T? {
         if (!enabled()) return null
         val key = scopeKey(session() ?: return null)
         return withContext(Dispatchers.IO) {
@@ -382,14 +222,6 @@ class LibraryIndex(
                 null
             }
         }
-    }
-
-    private fun hydrateByPk(pks: List<Long>): Map<Long, JellyfinItem> =
-        pks.chunked(LibraryIndexDao.MAX_ARGS).flatMap { dao.load(it) }.associate { it.item.pk to it.toWire() }
-
-    private fun hydrate(pks: List<Long>): List<JellyfinItem> {
-        val rows = hydrateByPk(pks)
-        return IndexAnswer(pks.mapNotNull { rows[it] })
     }
 
     // ---- Local changes --------------------------------------------------------
@@ -419,15 +251,10 @@ class LibraryIndex(
 
     internal fun playlistEdit(playlistId: String): Int = playlistEdits[playlistId] ?: 0
 
-    /** The rows as of [edit] are stored; after a newer edit the server keeps answering. */
     internal fun playlistStored(playlistId: String, edit: Int) = synchronized(playlistEdits) {
         if (edit == playlistEdit(playlistId)) dirtyPlaylists.remove(playlistId)
     }
 
-    /**
-     * Aura changed [playlistId]: from this call on its rows come from the server, until
-     * the new state has been fetched in the background.
-     */
     fun playlistChanged(playlistId: String) {
         if (!enabled()) return
         synchronized(playlistEdits) {
@@ -437,7 +264,6 @@ class LibraryIndex(
         refetchPlaylist(playlistId)
     }
 
-    /** Lists a playlist Aura just created without waiting for a sync. */
     suspend fun playlistCreated(playlistId: String, name: String, trackIds: List<String>) {
         if (!enabled()) return
         playlistEdits.merge(playlistId, 1, Int::plus)
@@ -462,7 +288,6 @@ class LibraryIndex(
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                // The rows stay empty, so reads keep going to the server until the next refresh.
                 AuraLog.w(AuraTag.INDEX, "playlist refetch failed id=$playlistId: ${e.message}")
             }
         }
@@ -473,15 +298,8 @@ class LibraryIndex(
         /** Raised when the stored payload gains a field: 2 added the loudness gains. */
         internal const val PAYLOAD_VERSION = 2
 
-        private val SERVED_TYPES = setOf(IndexKind.TRACK, IndexKind.ALBUM, IndexKind.ARTIST, IndexKind.PLAYLIST)
-
         /** Lists in [LibraryCache] that repeat what the index holds. */
         private val STALE_AFTER_SYNC = listOf("lib_", "col:", "genre_albums:", "genre_tracks:", "genres:")
-
-        private val SORT_COLUMNS = mapOf(
-            "SortName" to "sortName", "Album" to "album", "AlbumArtist" to "albumArtist",
-            "DateCreated" to "dateCreatedMs", "Runtime" to "runTimeTicks", "PlayCount" to "playCount"
-        )
 
         private fun backgroundWriter(): CoroutineDispatcher = Executors.newSingleThreadExecutor { task ->
             Thread({
@@ -490,88 +308,10 @@ class LibraryIndex(
             }, "aura-index").apply { isDaemon = true }
         }.asCoroutineDispatcher()
 
-        private val MARKS = Regex("\\p{Mn}+")
-        private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
-        private val DIGITS = Regex("\\d+")
-        private val REMOVED = Regex("[,&\\-{}']")
-        private val SPACED = Regex("[.+%]")
-        /** Letters Unicode does not decompose but the server's diacritics table maps. */
-        private val PLAIN_LETTERS = mapOf(
-            'ø' to "o", 'ł' to "l", 'đ' to "d", 'ß' to "ss", 'æ' to "ae", 'œ' to "oe", 'ı' to "i"
-        )
-
-        private fun plain(value: String): String {
-            val stripped = MARKS.replace(Normalizer.normalize(value.lowercase(java.util.Locale.ROOT), Normalizer.Form.NFD), "")
-            return buildString { stripped.forEach { c -> PLAIN_LETTERS[c]?.let(::append) ?: append(c) } }
-                .let { Normalizer.normalize(it, Normalizer.Form.NFC) }
-        }
-
         /** The server's GetCleanValue: no accents, no case, punctuation as spaces. */
-        fun cleanValue(value: String): String = NOT_WORD.replace(plain(value), " ").trim()
+        fun cleanValue(value: String): String = LibraryIndexText.cleanValue(value)
 
         /** The server's GetSortName with its default settings; only for terms and new playlists. */
-        internal fun sortShape(value: String): String {
-            var sortable = plain(value).trim()
-            for (word in listOf("the", "a", "an")) {
-                sortable = sortable.removePrefix("$word ").replace(" $word ", " ").removeSuffix(" $word")
-            }
-            sortable = SPACED.replace(REMOVED.replace(sortable, ""), " ")
-            return DIGITS.replace(sortable) { it.value.padStart(10, '0') }.trim()
-        }
+        internal fun sortShape(value: String): String = LibraryIndexText.sortShape(value)
     }
 }
-
-/** Marks a list read from the index: caching it for a day would only let it grow old. */
-internal class IndexAnswer(items: List<JellyfinItem>) : ArrayList<JellyfinItem>(items)
-
-/** Streams are kept only as far as the ATMOS badge and container label need them. */
-private fun JellyfinItem.payload(): JellyfinItem = copy(
-    userData = null, sortName = null, dateCreated = null, genres = null, overview = null, playlistItemId = null,
-    backdropImageTags = null,
-    mediaSources = mediaSources?.map { source ->
-        MediaSource(
-            container = source.container,
-            mediaStreams = source.mediaStreams?.filter { it.codec.equals("eac3", ignoreCase = true) }
-        )
-    }
-)
-
-internal fun JellyfinItem.toRecord(scopeId: Long, kind: String): IndexRecord = IndexRecord(
-    item = IndexItem(
-        scopeId = scopeId,
-        kind = kind,
-        id = id,
-        name = name,
-        sortName = sortName ?: LibraryIndex.sortShape(name),
-        cleanName = LibraryIndex.cleanValue(name),
-        album = album,
-        albumId = albumId,
-        albumArtist = albumArtists.orEmpty().map { LibraryIndex.cleanValue(it.name) }
-            .ifEmpty { listOfNotNull(albumArtist?.let(LibraryIndex::cleanValue)) }.minOrNull(),
-        year = year,
-        dateCreatedMs = parseServerDateMs(dateCreated),
-        runTimeTicks = runTimeTicks,
-        favorite = userData?.isFavorite == true,
-        playCount = userData?.playCount ?: 0,
-        lastPlayedMs = parseServerDateMs(userData?.lastPlayedDate),
-        positionTicks = userData?.playbackPositionTicks,
-        atmos = hasAtmosStream()
-    ),
-    json = jellyfinJson.encodeToString(payload()),
-    genres = genres.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        .map { IndexGenre(0, it, LibraryIndex.cleanValue(it)) },
-    artists = artistItems.orEmpty().map { it.toIndexArtist(albumArtist = false) } +
-        albumArtists.orEmpty().map { it.toIndexArtist(albumArtist = true) }
-)
-
-private fun NameId.toIndexArtist(albumArtist: Boolean) =
-    IndexArtist(0, id, name, LibraryIndex.cleanValue(name), albumArtist)
-
-private fun IndexedItem.toWire(): JellyfinItem = jellyfinJson.decodeFromString<JellyfinItem>(json).copy(
-    userData = UserData(
-        playbackPositionTicks = item.positionTicks,
-        playCount = item.playCount,
-        lastPlayedDate = item.lastPlayedMs?.let { Instant.ofEpochMilli(it).toString() },
-        isFavorite = item.favorite
-    )
-)

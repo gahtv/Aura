@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.TextUnit
  * [widthCap] is only an upper bound: the real width used for measuring and for
  * the marquee frame comes from BoxWithConstraints, i.e. whatever the parent
  * actually granted (a Row sibling can hand out less than the cap). Sizing to a
- * hard cap instead makes the node refuse to shrink and pushes its neighbours —
- * e.g. the top bar's Search/Settings buttons — off the screen.
+ * hard cap instead makes the node refuse to shrink and pushes its row
+ * neighbours off the screen.
  *
  * The marquee is time-based and needs no focus. `animationMode = Immediately`
  * is passed explicitly; the focus-driven modes never animate here because the

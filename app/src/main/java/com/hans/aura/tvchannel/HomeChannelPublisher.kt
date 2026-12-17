@@ -7,6 +7,7 @@ import android.content.Context
 import android.media.tv.TvContract
 import android.net.Uri
 import android.util.Log
+import com.hans.aura.R
 import com.hans.aura.data.AuthStore
 import com.hans.aura.model.Album
 import com.hans.aura.data.Prefs
@@ -72,6 +73,9 @@ object HomeChannelPublisher {
                     deletePrograms(context.applicationContext.contentResolver, channelId)
                     Log.i(TAG, "cleared programs for channelId=$channelId")
                 }
+            }.onFailure { e ->
+                // Non-TV devices / rejected providers fail like publish(): clearing is best-effort.
+                Log.w(TAG, "channel clear skipped: ${e.message}")
             }
         }
     }
@@ -88,10 +92,22 @@ object HomeChannelPublisher {
 
     private fun ensureChannel(context: Context, resolver: android.content.ContentResolver): Long {
         val existing = Prefs.tvChannelId
-        if (existing > 0L) return existing
+        val name = context.getString(R.string.channel_name)
+        if (existing > 0L) {
+            // The launcher stores the name: rewrite it so it follows the system language.
+            runCatching {
+                resolver.update(
+                    TvContract.buildChannelUri(existing),
+                    ContentValues().apply { put("display_name", name) },
+                    null,
+                    null
+                )
+            }.onFailure { Log.d(TAG, "channel rename skipped: ${it.message}") }
+            return existing
+        }
         val values = ContentValues().apply {
             put("type", "TYPE_PREVIEW")
-            put("display_name", "Aura \u2014 Recent & Atmos")
+            put("display_name", name)
             put("app_link_intent_uri", "aura://item/Home/home")
             put("internal_provider_id", "aura_recent_atmos")
             put("package_name", context.packageName)

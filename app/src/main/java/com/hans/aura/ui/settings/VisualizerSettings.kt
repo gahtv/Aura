@@ -42,7 +42,8 @@ internal fun VisualizerSettings() {
                         style = option
                         Prefs.visualizerStyle = option
                     },
-                    modifier = Modifier.semantics { selected = option == style },
+                    modifier = Modifier.settingsTarget("visualizer:${option.name}")
+                        .semantics { selected = option == style },
                     primary = option == style
                 )
             }

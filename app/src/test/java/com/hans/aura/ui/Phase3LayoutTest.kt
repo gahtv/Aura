@@ -108,7 +108,7 @@ class Phase3LayoutTest {
         assertEquals(Screen.Liked, nav.top)
 
         nav.selectTab(Screen.Genres)
-        nav.actions.onOpenGenre("Jazz")
+        nav.openGenre("Jazz")
         assertEquals(RailDestination.Genres, RailDestination.forStack(nav.stack))
         nav.back()
         assertEquals(Screen.Genres, nav.top)

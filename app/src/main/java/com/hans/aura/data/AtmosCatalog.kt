@@ -59,6 +59,7 @@ class AtmosCatalog {
                     Catalog(jellyfinJson.decodeFromString<Set<String>>(row.albumIds),
                         jellyfinJson.decodeFromString<Set<String>>(row.trackIds))
                 } catch (_: IllegalArgumentException) {
+                    // Corrupt persisted catalog JSON: drop it and rescan the server.
                     deleteAtmos(key)
                     null
                 }
@@ -141,6 +142,5 @@ class AtmosCatalog {
         generation++
         cache.clear()
         disk?.write { clearAtmos() }
-        AtmosFilter.adopt(Catalog())
     }
 }

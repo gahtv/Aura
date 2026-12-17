@@ -52,7 +52,8 @@ internal enum class MirrorEndpoint(val canonicalPath: String, val isOpen: Boolea
     STATE("/state"),
     NAVIGATE("/navigate"),
     CONTROL("/control"),
-    INPUT("/input")
+    INPUT("/input"),
+    SMART_PLAYLISTS("/smart-playlists")
 }
 
 /** Every API response is no-store; 204 responses carry no body. */
@@ -165,6 +166,7 @@ internal fun Application.mirrorRoutes(handler: suspend (ApplicationCall, MirrorE
         post("/navigate") { handler(call, MirrorEndpoint.NAVIGATE) }
         post("/control") { handler(call, MirrorEndpoint.CONTROL) }
         post("/input") { handler(call, MirrorEndpoint.INPUT) }
+        get("/smart-playlists") { handler(call, MirrorEndpoint.SMART_PLAYLISTS) }
         route("{...}") { handle { handler(call, null) } }
     }
 }

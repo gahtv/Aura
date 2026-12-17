@@ -1,9 +1,13 @@
 package com.hans.aura.ui.common
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.Animatable
+import android.os.Build
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -11,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,7 +31,15 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import com.hans.aura.data.MotionArtworkTarget
+import com.hans.aura.data.MotionArtworkType
 import com.hans.aura.data.MusicSources
+import kotlinx.coroutines.CancellationException
 
 /**
  * Cover art for an album or a playing track, with the backend's motion loop
@@ -71,30 +84,49 @@ fun MotionArtwork(
                 modifier = Modifier.matchParentSize()
             )
         }
-        // Capability gate: a source that does not serve motion loops (Jellyfin)
-        // composes nothing extra at all.
+        // Capability gate: a source that does not serve motion loops composes nothing extra.
         val source = MusicSources.current
-        val url = remember(source, itemId) {
+        val syncTarget = remember(source, itemId) {
             if (source?.servesMotionArtwork != true || itemId.isNullOrBlank()) {
                 null
             } else {
-                // Best-effort motion artwork lookup: fall back to the static cover on URL resolution failure.
-                runCatching { source.motionArtworkUrl(itemId) }.getOrNull()
+                // Fast synchronous path for video sources that only override motionArtworkUrl.
+                runCatching { source.motionArtworkUrl(itemId) }
+                    .getOrNull()
+                    ?.let { MotionArtworkTarget(url = it, type = MotionArtworkType.Video) }
             }
         }
-        if (url != null) {
+        val target by produceState<MotionArtworkTarget?>(
+            initialValue = syncTarget,
+            key1 = source,
+            key2 = itemId
+        ) {
+            if (source?.servesMotionArtwork != true || itemId.isNullOrBlank()) {
+                value = null
+            } else {
+                value = try {
+                    source.motionArtworkTarget(itemId)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        val resolved = target
+        if (resolved != null) {
             if (budgeted && !itemId.isNullOrBlank()) {
                 BudgetedMotionLoop(
                     itemId = itemId,
-                    url = url,
+                    target = resolved,
                     playing = playing,
                     priority = motionPriority,
                     modifier = Modifier.matchParentSize()
                 )
             } else {
-                MotionLoop(
-                    url = url,
-                    // The url only exists for a non-blank id; the cast is for the compiler.
+                MotionSurface(
+                    target = resolved,
+                    // The target only exists for a non-blank id; the cast is for the compiler.
                     itemId = itemId.orEmpty(),
                     playing = playing,
                     modifier = Modifier.matchParentSize()
@@ -116,35 +148,166 @@ fun MotionArtwork(
 @Composable
 private fun BudgetedMotionLoop(
     itemId: String,
-    url: String,
+    target: MotionArtworkTarget,
     playing: Boolean,
     priority: Int,
     modifier: Modifier = Modifier
 ) {
     val active by MotionBudget.active.collectAsState()
-    var granted by remember(itemId) { mutableStateOf(false) }
+    var granted by remember(itemId, target) { mutableStateOf(false) }
 
-    LaunchedEffect(itemId, url, priority) {
+    LaunchedEffect(itemId, target, priority) {
         granted = MotionBudget.acquire(itemId, priority)
     }
-    DisposableEffect(itemId, url, priority) {
+    DisposableEffect(itemId, target, priority) {
         // Only the holder releases: a card that was refused (or a duplicate of
         // an already-animating id) must not free someone else's slot.
         onDispose { if (granted) MotionBudget.release(itemId) }
     }
 
     if (granted && itemId in active) {
-        MotionLoop(url = url, itemId = itemId, playing = playing, modifier = modifier)
+        MotionSurface(
+            target = target,
+            itemId = itemId,
+            playing = playing,
+            onUnavailable = {
+                if (granted) {
+                    granted = false
+                    MotionBudget.release(itemId)
+                }
+            },
+            modifier = modifier
+        )
     }
 }
 
-/** The looping surface itself: one ExoPlayer, muted, REPEAT_ONE, cropped to fill. */
+@Composable
+private fun MotionSurface(
+    target: MotionArtworkTarget,
+    itemId: String,
+    playing: Boolean,
+    onUnavailable: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    when (target.type) {
+        MotionArtworkType.Video -> VideoMotionLoop(
+            url = target.url,
+            itemId = itemId,
+            playing = playing,
+            onUnavailable = onUnavailable,
+            modifier = modifier
+        )
+        MotionArtworkType.AnimatedImage -> GifMotionLoop(
+            target = target,
+            itemId = itemId,
+            playing = playing,
+            onUnavailable = onUnavailable,
+            modifier = modifier
+        )
+    }
+}
+
+/** Animated GIF overlay decoded by Coil, paused when playback stops or the screen backgrounds. */
+@Composable
+private fun GifMotionLoop(
+    target: MotionArtworkTarget,
+    itemId: String,
+    playing: Boolean,
+    onUnavailable: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var failed by remember(target) { mutableStateOf(false) }
+    var foreground by remember(target) { mutableStateOf(true) }
+
+    val request = remember(context, target) {
+        ImageRequest.Builder(context)
+            .data(target.url)
+            .apply {
+                target.headers.forEach { (name, value) -> addHeader(name, value) }
+            }
+            .decoderFactory(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ImageDecoderDecoder.Factory()
+                } else {
+                    GifDecoder.Factory()
+                }
+            )
+            // Override AuraApp's RGB_565 default so GIF frame transparency renders cleanly.
+            .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .crossfade(false)
+            .build()
+    }
+
+    val painter = rememberAsyncImagePainter(
+        model = request,
+        contentScale = ContentScale.Crop
+    )
+    val state = painter.state
+    val animatable = (state as? AsyncImagePainter.State.Success)?.result?.drawable as? Animatable
+
+    LaunchedEffect(state) {
+        when (state) {
+            is AsyncImagePainter.State.Error -> {
+                android.util.Log.i(
+                    "AURA_MOTION",
+                    "gif motion unavailable album=$itemId reason=${state.result.throwable.javaClass.simpleName}"
+                )
+                failed = true
+                onUnavailable()
+            }
+            is AsyncImagePainter.State.Success -> {
+                if (state.result.drawable !is Animatable) {
+                    failed = true
+                    onUnavailable()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> foreground = false
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> foreground = true
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(animatable, playing, foreground, failed) {
+        val drawable = animatable ?: return@LaunchedEffect
+        if (playing && foreground && !failed) drawable.start() else drawable.stop()
+    }
+
+    if (failed) return
+
+    val alpha by animateFloatAsState(
+        targetValue = if (animatable != null) 1f else 0f,
+        label = "motionArtwork"
+    )
+
+    Image(
+        painter = painter,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.graphicsLayer { this.alpha = alpha }
+    )
+}
+
+/** The looping video surface: one ExoPlayer, muted, REPEAT_ONE, cropped to fill. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun MotionLoop(
+private fun VideoMotionLoop(
     url: String,
     itemId: String,
     playing: Boolean,
+    onUnavailable: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -174,6 +337,7 @@ private fun MotionLoop(
                     "motion unavailable album=$itemId code=${error.errorCodeName}"
                 )
                 failed = true
+                onUnavailable()
             }
         }
         player.addListener(listener)

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.hans.aura.ui.playlist
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,25 +32,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.countLabel
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.resolve
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.OverlayFocusScope
+import com.hans.aura.ui.common.focusTraceRegion
+import com.hans.aura.ui.common.overlayInputTrap
+import com.hans.aura.ui.common.rememberOverlayFocus
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSpacing
@@ -58,6 +65,7 @@ import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.Surface
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.hans.aura.data.SourceQueries
@@ -65,7 +73,8 @@ import com.hans.aura.data.SourceQueries
 internal sealed interface PlaylistPickerLoadState {
     data object Loading : PlaylistPickerLoadState
     data class Loaded(val playlists: List<Playlist>) : PlaylistPickerLoadState
-    data class Error(val message: String) : PlaylistPickerLoadState
+    /** [message] is the failure's own text, null when it had none. */
+    data class Error(val message: String?) : PlaylistPickerLoadState
 }
 
 internal suspend fun loadPickerPlaylists(
@@ -76,7 +85,7 @@ internal suspend fun loadPickerPlaylists(
     throw c
 } catch (e: Exception) {
     android.util.Log.w("AURA_MENU", "load playlists failed: ${e.message}")
-    PlaylistPickerLoadState.Error(e.message ?: "Couldn't load playlists")
+    PlaylistPickerLoadState.Error(e.message)
 }
 
 /**
@@ -88,40 +97,49 @@ fun PlaylistPickerDialog(
     app: AuraApp,
     tracksToAdd: List<Track>,
     onDismiss: () -> Unit
+) = OverlayFocusScope(Unit) {
+    PlaylistPickerContent(app, tracksToAdd, onDismiss)
+}
+
+@Composable
+internal fun PlaylistPickerContent(
+    app: AuraApp,
+    tracksToAdd: List<Track>,
+    onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     // Every mutation below needs a user id; without a session there is nothing
     // to add to, so the dialog simply does not render (it can only be opened
     // while signed in).
-    val userId = SourceQueries.session()?.userId ?: return
-    // BACK dismisses the dialog; without this it pops the screen underneath.
-    androidx.activity.compose.BackHandler { onDismiss() }
-    // Pull focus INTO the dialog immediately and trap it here — otherwise the
-    // button that opened the dialog keeps focus and OK keeps hitting it.
-    val firstFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) {
-        firstFocus.requestFocusOnFrame()
+    val userId = SourceQueries.session()?.userId
+    if (userId == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
     }
+    val focus = rememberOverlayFocus("playlist_picker")
     var loadState by remember { mutableStateOf<PlaylistPickerLoadState>(PlaylistPickerLoadState.Loading) }
     var loadTrigger by remember { mutableIntStateOf(0) }
-    var creatingName by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<UiText?>(null) }
 
-    // The name field grabs every D-pad key, so without explicit focus routing
-    // DOWN never reached Create and a new playlist could never be made (the
-    // user could type a name and then sit there: "doesn't actually add a new
-    // playlist"). DOWN/UP jump to the buttons, and the remote's OK submits via
-    // the IME Done action as well.
-    val createFocus = remember { FocusRequester() }
-    val fieldFocus = remember { FocusRequester() }
     var creating by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    fun closeEditor() {
+        if (creating) return
+        editing = false
+        newName = ""
+        status = null
+        focus.move("new")
+    }
+    androidx.activity.compose.BackHandler { onDismiss() }
     val submitNew: () -> Unit = {
         val name = newName.trim()
-        if (name.isNotBlank()) {
+        if (name.isNotBlank() && !creating && !adding) {
+            focus.move("create")
             creating = true
             scope.launch {
-                runCatching {
+                runCatchingCancellable {
                     app.container.media.createPlaylist(userId, name, tracksToAdd.map { it.id })
                 }.onSuccess { created ->
                     android.util.Log.d(
@@ -134,18 +152,14 @@ fun PlaylistPickerDialog(
                     // success (Retrofit bodies throw, but the dialog vanished
                     // before anyone could read the log).
                     android.util.Log.w("AURA_MENU", "create playlist failed: ${e.message}")
-                    status = "Could not create playlist: ${e.message ?: "server rejected it"}"
+                    status = e.message?.let { UiText.Res(R.string.picker_create_failed, listOf(it)) }
+                        ?: UiText.Res(R.string.picker_create_rejected)
                     creating = false
                 }
             }
         }
     }
-    // Put the cursor in the name field as soon as create mode opens.
-    LaunchedEffect(creatingName) {
-        if (creatingName != null) {
-            fieldFocus.requestFocusOnFrame()
-        }
-    }
+    focus.Entry(if (editing) "name" else "new")
 
     LaunchedEffect(loadTrigger) {
         loadState = PlaylistPickerLoadState.Loading
@@ -153,9 +167,26 @@ fun PlaylistPickerDialog(
     }
 
     val loaded = (loadState as? PlaylistPickerLoadState.Loaded)?.playlists
+    val firstResult = when (loadState) {
+        is PlaylistPickerLoadState.Error -> "retry"
+        else -> loaded?.firstOrNull()?.let { "playlist:${it.id}" } ?: "close"
+    }
+    val editorEntry = if (creating) "create" else "name"
+    val createEnabled = newName.isNotBlank() && !adding
+    val editorActions = if (createEnabled) "create" else "cancel"
+    val beforeResults = when {
+        creating -> "create"
+        editing -> "cancel"
+        else -> "new"
+    }
+    val lastResult = when (loadState) {
+        is PlaylistPickerLoadState.Error -> "retry"
+        else -> loaded?.lastOrNull()?.let { "playlist:${it.id}" } ?: beforeResults
+    }
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("playlist_picker")
             .padding(AuraSpacing.xxl),
         contentAlignment = Alignment.Center
     ) {
@@ -165,30 +196,30 @@ fun PlaylistPickerDialog(
                 .fillMaxWidth()
                 .clip(AuraShapes.dialog)
                 .background(Surface)
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup()
+                .overlayInputTrap()
                 .padding(AuraSpacing.xl)
         ) {
             androidx.tv.material3.Text(
-                if (tracksToAdd.size == 1) "Add to playlist" else "Save ${tracksToAdd.size} tracks as playlist",
+                if (tracksToAdd.size == 1) stringResource(R.string.menu_add_to_playlist)
+                else pluralStringResource(R.plurals.picker_save_tracks, tracksToAdd.size, tracksToAdd.size),
                 fontSize = 24.sp, color = TextPrimary
             )
             Spacer(Modifier.height(20.dp))
 
             // Create-new row (inline for "save queue as" flow too)
             androidx.tv.material3.Button(
-                onClick = { creatingName = "" },
-                modifier = Modifier.focusRequester(firstFocus)
+                onClick = { if (!editing) editing = true else focus.move(editorEntry) },
+                modifier = focus.target("new", down = if (editing) editorEntry else firstResult)
             ) {
-                androidx.tv.material3.Text("New playlist\u2026")
+                androidx.tv.material3.Text(stringResource(R.string.picker_new_playlist))
             }
             Spacer(Modifier.height(16.dp))
 
-            if (creatingName != null) {
+            if (editing) {
                 androidx.compose.material3.TextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    placeholder = { androidx.compose.material3.Text("Playlist name") },
+                    placeholder = { androidx.compose.material3.Text(stringResource(R.string.picker_name_hint)) },
                     singleLine = true,
                     enabled = !creating,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -196,24 +227,20 @@ fun PlaylistPickerDialog(
                     keyboardActions = KeyboardActions(onDone = { submitNew() }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(fieldFocus)
-                        // Route D-pad out of the text field to the buttons; the
-                        // field otherwise swallows every direction key.
-                        .focusProperties { down = createFocus }
-                        // focusProperties alone is not enough: the text field
-                        // consumes arrow keys for caret movement before focus
-                        // search runs, so the remote could never reach Create.
-                        // Intercept in the preview pass: DOWN jumps to Create,
-                        // OK/ENTER submits the name.
+                        .then(focus.target("name", enabled = !creating, up = "new", down = editorActions,
+                            delegate = setOf(Dpad.Left, Dpad.Right)))
                         .onPreviewKeyEvent { e ->
-                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (e.key) {
+                                Key.DirectionUp -> {
+                                    if (e.type == KeyEventType.KeyDown) focus.move("new")
+                                    true
+                                }
                                 Key.DirectionDown -> {
-                                    createFocus.requestFocus()
+                                    if (e.type == KeyEventType.KeyDown) focus.move(editorActions)
                                     true
                                 }
                                 Key.DirectionCenter, Key.Enter -> {
-                                    submitNew()
+                                    if (e.type == KeyEventType.KeyUp) submitNew()
                                     true
                                 }
                                 else -> false
@@ -223,24 +250,25 @@ fun PlaylistPickerDialog(
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     androidx.tv.material3.Button(
-                        enabled = newName.isNotBlank() && !creating,
+                        enabled = createEnabled,
                         onClick = submitNew,
-                        modifier = Modifier.focusRequester(createFocus)
-                    ) { androidx.tv.material3.Text(if (creating) "Creating\u2026" else "Create") }
-                    androidx.tv.material3.Button(onClick = {
-                        firstFocus.requestFocus()
-                        creatingName = null
-                        newName = ""
-                        status = null
-                    }) {
-                        androidx.tv.material3.Text("Cancel")
+                        modifier = focus.target("create", enabled = createEnabled, up = if (creating) "new" else "name",
+                            down = firstResult, right = "cancel".takeUnless { creating })
+                    ) { androidx.tv.material3.Text(stringResource(if (creating) R.string.picker_creating else R.string.picker_create)) }
+                    androidx.tv.material3.Button(
+                        enabled = !creating,
+                        onClick = ::closeEditor,
+                        modifier = focus.target("cancel", enabled = !creating, up = "name",
+                            down = firstResult, left = "create".takeIf { createEnabled })
+                    ) {
+                        androidx.tv.material3.Text(stringResource(R.string.action_cancel))
                     }
                 }
                 Spacer(Modifier.height(20.dp))
             }
 
             status?.let {
-                androidx.tv.material3.Text(it, color = TextSecondary, fontSize = 13.sp)
+                androidx.tv.material3.Text(it.resolve(), color = TextSecondary, fontSize = 13.sp)
                 Spacer(Modifier.height(12.dp))
             }
 
@@ -248,21 +276,25 @@ fun PlaylistPickerDialog(
                 is PlaylistPickerLoadState.Error -> {
                     Column(verticalArrangement = Arrangement.spacedBy(AuraSpacing.sm)) {
                         androidx.tv.material3.Text(
-                            "Couldn't load playlists: ${current.message}",
+                            current.message?.let { stringResource(R.string.picker_load_failed_detail, it) }
+                                ?: stringResource(R.string.picker_load_failed),
                             color = AuraColors.ErrorText,
                             fontSize = AuraTypography.bodySmall
                         )
-                        androidx.tv.material3.Button(onClick = { loadTrigger++ }) {
-                            androidx.tv.material3.Text("Retry")
+                        androidx.tv.material3.Button(
+                            onClick = { focus.move(beforeResults); loadTrigger++ },
+                            modifier = focus.target("retry", up = beforeResults, down = "close")
+                        ) {
+                            androidx.tv.material3.Text(stringResource(R.string.action_retry))
                         }
                     }
                 }
                 PlaylistPickerLoadState.Loading ->
-                    androidx.tv.material3.Text("Loading playlists\u2026", color = TextSecondary)
+                    androidx.tv.material3.Text(stringResource(R.string.picker_loading), color = TextSecondary)
                 is PlaylistPickerLoadState.Loaded -> if (current.playlists.isEmpty()) {
-                    if (creatingName == null) {
+                    if (!editing) {
                         androidx.tv.material3.Text(
-                            "No playlists yet \u2014 create one above",
+                            stringResource(R.string.picker_empty),
                             color = TextSecondary
                         )
                     }
@@ -275,7 +307,7 @@ fun PlaylistPickerDialog(
                             .focusGroup()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        current.playlists.forEach { pl ->
+                        current.playlists.forEachIndexed { index, pl ->
                             var rowFocused by remember(pl.id) { mutableStateOf(false) }
                             Box(
                                 Modifier
@@ -292,22 +324,30 @@ fun PlaylistPickerDialog(
                                     )
                                     // Must precede the focus target.
                                     .onFocusChanged { rowFocused = it.isFocused }
+                                    .then(focus.target("playlist:${pl.id}",
+                                        up = current.playlists.getOrNull(index - 1)?.let { "playlist:${it.id}" }
+                                            ?: beforeResults,
+                                        down = current.playlists.getOrNull(index + 1)?.let { "playlist:${it.id}" }
+                                            ?: "close"))
                                     .clickable {
+                                        if (adding || creating) return@clickable
+                                        adding = true
                                         scope.launch {
-                                            runCatching {
+                                            runCatchingCancellable {
                                                 app.container.media.addToPlaylist(pl.id, tracksToAdd.map { it.id })
                                             }.onSuccess {
                                                 android.util.Log.d(
                                                     "AURA_MENU",
                                                     "picker added ${tracksToAdd.size} track(s) to \"${pl.name}\" (${pl.id})"
                                                 )
-                                                                                                onDismiss()
+                                                onDismiss()
                                             }.onFailure { e ->
                                                 android.util.Log.w(
                                                     "AURA_MENU",
                                                     "add to \"${pl.name}\" failed: ${e.message}"
                                                 )
-                                                status = "Could not add: ${e.message}"
+                                                status = UiText.Res(R.string.picker_add_failed, listOf(e.message))
+                                                adding = false
                                             }
                                         }
                                     }
@@ -321,7 +361,7 @@ fun PlaylistPickerDialog(
                                         fontWeight = if (rowFocused) FontWeight.SemiBold
                                         else FontWeight.Normal
                                     )
-                                    playlistCountLabel(pl.childCount)?.let { label ->
+                                    playlistCountLabel(LocalResources.current, pl.childCount)?.let { label ->
                                         Spacer(Modifier.width(12.dp))
                                         androidx.tv.material3.Text(
                                             label,
@@ -336,12 +376,12 @@ fun PlaylistPickerDialog(
             }
 
             Spacer(Modifier.height(16.dp))
-            androidx.tv.material3.Button(onClick = onDismiss) {
-                androidx.tv.material3.Text("Close")
+            androidx.tv.material3.Button(onClick = onDismiss, modifier = focus.target("close", up = lastResult)) {
+                androidx.tv.material3.Text(stringResource(R.string.action_close))
             }
         }
     }
 }
 
-internal fun playlistCountLabel(childCount: Int?): String? =
-    childCount?.let { countLabel(it, "track") }
+internal fun playlistCountLabel(resources: Resources, childCount: Int?): String? =
+    childCount?.let { resources.getQuantityString(R.plurals.track_count, it, it) }

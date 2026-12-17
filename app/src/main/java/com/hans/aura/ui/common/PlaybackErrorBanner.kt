@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,7 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +34,8 @@ import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 
 /**
  * Compact high-contrast playback failure banner for the root overlay.
@@ -52,44 +55,60 @@ fun PlaybackErrorBanner(
     returnFocus: FocusRequester? = null,
     returnTargets: List<FocusRequester> = listOfNotNull(returnFocus)
 ) {
-    val primaryFocus = remember { FocusRequester() }
-    var savedTarget by remember { mutableStateOf<FocusRequester?>(null) }
-
-    fun restoreContentFocus() {
-        val target = savedTarget ?: return
-        savedTarget = null
-        target.restoreFocusedChild()
-    }
-
-    BackHandler(enabled = claimFocus) {
-        restoreContentFocus()
-        onDismiss()
-    }
-
-    LaunchedEffect(canRetry, claimFocus) {
-        if (!claimFocus) return@LaunchedEffect
-        // Capture the deepest focus group holding focus before the banner claims
-        // focus so dismissal (Back / Dismiss / Retry) restores the exact leaf control.
-        if (savedTarget == null) {
-            savedTarget = returnTargets.firstOrNull { it.saveFocusedChild() }
+    val runtime = LocalFocusRuntime.current
+    var claimed by remember { mutableStateOf(false) }
+    val shouldClaim = claimFocus && runtime?.hasOtherOverlay(null) != true
+    if (claimed || shouldClaim) {
+        SideEffect { claimed = true }
+        CompositionLocalProvider(LocalOverlayReturnGroups provides returnTargets.ifEmpty { LocalOverlayReturnGroups.current }) {
+            OverlayFocusScope(Unit) {
+                BannerContent(error, canRetry, onRetry, onDismiss, modifier, true, returnTargets)
+            }
         }
-        primaryFocus.requestFocusOnFrame()
+    } else {
+        BannerContent(error, canRetry, onRetry, onDismiss, modifier, false, emptyList())
     }
+}
+
+@Composable
+private fun BannerContent(
+    error: PlaybackError,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    claimed: Boolean,
+    returnTargets: List<FocusRequester>
+) {
+    val runtime = LocalFocusRuntime.current
+    val scope = LocalFocusScope.current
+    val focus = rememberOverlayFocus("playback_error")
+    val ownsFocus = claimed && (runtime == null || runtime.overlayOwnsFocus(scope))
+    val savedTarget = remember { if (runtime == null) returnTargets.firstOrNull { it.saveFocusedChild() } else null }
+
+    fun finish(action: () -> Unit) {
+        savedTarget?.restoreFocusedChild()
+        action()
+    }
+
+    BackHandler(enabled = ownsFocus) { finish(onDismiss) }
+    focus.Entry(if (claimed) if (canRetry) "retry" else "dismiss" else null)
 
     Row(
         modifier
+            .focusTraceRegion("playback_error")
             .widthIn(max = AuraSizes.errorBannerMaxWidth)
             .clip(AuraShapes.sheet)
             .background(AuraColors.PillBackgroundRaised)
             .border(AuraSizes.focusBorder, AuraColors.ErrorText, AuraShapes.sheet)
-            .focusGroup()
+            .then(if (claimed && runtime != null) Modifier.overlayInputTrap() else Modifier.focusGroup())
             .padding(AuraSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)
     ) {
         Column(Modifier.weight(1f)) {
             androidx.tv.material3.Text(
-                error.message,
+                error.message.resolve(),
                 fontSize = AuraTypography.body,
                 color = TextPrimary,
                 maxLines = 2,
@@ -105,18 +124,14 @@ fun PlaybackErrorBanner(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.xs)) {
             if (canRetry) {
-                BannerAction("Retry", {
-                    restoreContentFocus()
-                    onRetry()
-                }, Modifier.focusRequester(primaryFocus))
+                BannerAction(stringResource(R.string.action_retry), { finish(onRetry) },
+                    if (claimed) focus.target("retry", right = "dismiss") else Modifier.focusProperties { canFocus = false })
             }
             BannerAction(
-                "Dismiss",
-                {
-                    restoreContentFocus()
-                    onDismiss()
-                },
-                if (canRetry) Modifier else Modifier.focusRequester(primaryFocus)
+                stringResource(R.string.action_dismiss),
+                { finish(onDismiss) },
+                if (claimed) focus.target("dismiss", left = "retry".takeIf { canRetry })
+                else Modifier.focusProperties { canFocus = false }
             )
         }
     }

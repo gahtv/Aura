@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -39,10 +38,12 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.hans.aura.R
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -51,6 +52,48 @@ import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun rememberBioFocus(): BioFocus {
+    val runtime = LocalFocusRuntime.current
+    val owner = LocalFocusScope.current
+    return remember(runtime, owner) { BioFocus(runtime, owner) }
+}
+
+internal class BioFocus(private val runtime: FocusRuntime?, owner: ScopeId?) {
+    private val origin = owner?.let { FocusId(it, RegionId("bio"), TargetKey("preview")) }
+    private val requester = FocusRequester()
+    private var compatibilityReturn by mutableStateOf(false)
+    var open by mutableStateOf(false)
+        private set
+
+    fun show() {
+        open = true
+    }
+
+    @Composable
+    fun PreviewModifier(modifier: Modifier? = null): Modifier =
+        if (modifier != null && runtime != null) modifier
+        else if (runtime != null && origin != null) {
+            Modifier.coordinatedFocusTarget(runtime, origin) { Edge.Unmapped }
+        } else Modifier.focusRequester(requester)
+
+    @Composable
+    fun Dialog(title: String, subtitle: String?, text: String?, opener: FocusId? = origin) {
+        if (open && text != null) {
+            BioDialogWithOrigin(title, subtitle, text, opener) {
+                compatibilityReturn = runtime == null
+                open = false
+            }
+        }
+        LaunchedEffect(compatibilityReturn) {
+            if (compatibilityReturn) {
+                requester.tryRequestFocus()
+                compatibilityReturn = false
+            }
+        }
+    }
+}
 
 @Composable
 internal fun BioPreview(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -81,7 +124,7 @@ internal fun BioPreview(text: String, modifier: Modifier = Modifier, onClick: ()
             modifier = Modifier.weight(1f, fill = false)
         )
         Text(
-            "More",
+            stringResource(R.string.bio_more),
             fontSize = AuraTypography.label,
             color = if (focused) TextPrimary else colors.primary,
             modifier = Modifier.padding(start = AuraSpacing.xxs)
@@ -97,36 +140,35 @@ internal fun BioPreview(text: String, modifier: Modifier = Modifier, onClick: ()
  * dismiss path on TV.
  */
 @Composable
-fun BioDialog(title: String, subtitle: String?, text: String, onDismiss: () -> Unit) {
+fun BioDialog(title: String, subtitle: String?, text: String, onDismiss: () -> Unit) =
+    BioDialogWithOrigin(title, subtitle, text, null, onDismiss)
+
+@Composable
+private fun BioDialogWithOrigin(
+    title: String, subtitle: String?, text: String, origin: FocusId?, onDismiss: () -> Unit
+) = OverlayFocusScope(Unit, origin = origin) {
     BackHandler { onDismiss() }
-    val textFocus = remember { FocusRequester() }
+    val focus = rememberOverlayFocus("bio")
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        textFocus.requestFocusOnFrame()
-    }
+    focus.Entry("body")
 
     fun onTextKey(event: KeyEvent): Boolean {
-        if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyUp) return false
-        val atTop = scroll.value <= 0f
-        val atBottom = scroll.value >= scroll.maxValue
-        return when (event.key) {
-            Key.DirectionDown -> if (atBottom) false else {
-                scope.launch { scroll.scrollBy(150f) }
-                true
-            }
-            Key.DirectionUp -> if (atTop) false else {
-                scope.launch { scroll.scrollBy(-150f) }
-                true
-            }
-            else -> false
+        val amount = when (event.key) {
+            Key.DirectionDown -> 150f
+            Key.DirectionUp -> -150f
+            else -> return false
         }
+        if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
+            scope.launch { scroll.scrollBy(amount) }
+        }
+        return true
     }
 
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("bio_dialog")
             .background(AuraColors.Scrim)
     ) {
         Column(
@@ -136,8 +178,7 @@ fun BioDialog(title: String, subtitle: String?, text: String, onDismiss: () -> U
                 .fillMaxHeight(0.85f)
                 .clip(AuraShapes.dialog)
                 .background(com.hans.aura.ui.theme.Surface)
-                // Trap focus: the screen behind the dialog must never receive it.
-                .focusProperties { onExit = { cancelFocusChange() } }
+                .overlayInputTrap()
                 .padding(AuraSpacing.xl)
         ) {
             androidx.tv.material3.Text(title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
@@ -150,13 +191,9 @@ fun BioDialog(title: String, subtitle: String?, text: String, onDismiss: () -> U
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(scroll)
-                    .focusRequester(textFocus)
-                    .focusable()
-                    .focusProperties {
-                        up = FocusRequester.Cancel
-                        down = FocusRequester.Cancel
-                    }
+                    .then(focus.target("body", delegate = setOf(Dpad.Up, Dpad.Down)))
                     .onKeyEvent(::onTextKey)
+                    .focusable()
             ) {
                 androidx.tv.material3.Text(
                     text,

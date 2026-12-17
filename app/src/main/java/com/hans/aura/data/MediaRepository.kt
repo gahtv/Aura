@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
@@ -47,7 +49,9 @@ class MediaRepository(
     private val playlistWrites: PlaylistWrites = PlaylistWrites(),
     /** Local copy of the library; null or not ready means every query goes to the server. */
     private val index: LibraryIndex? = null,
-    internal val sessionScope: SessionScope = index?.sessionScope ?: SessionScope()
+    internal val sessionScope: SessionScope = index?.sessionScope ?: SessionScope(),
+    /** Rule-based playlists kept on the device; their ids never reach the server. */
+    private val smartPlaylists: SmartPlaylists? = null
 ) {
     internal val libraryCache: LibraryCache get() = sessionScope.libraryCache
     internal val pagedLibrary: PagedLibrary get() = sessionScope.pagedLibrary
@@ -84,15 +88,20 @@ class MediaRepository(
                 val items = api().getPlaylistItems(playlistId, checkNotNull(userId()) { "Not signed in" }).items
                 checkShownOrder(playlistId, items)
                 val matches = items.indices.filter { items[it].id == itemId }
-                val index = checkNotNull(matches.getOrNull(occurrence)) { "Playlist entry no longer exists" }
+                val index = matches.getOrNull(occurrence) ?: throw PlaylistEditRefused(
+                    PlaylistEditRefused.Reason.ENTRY_GONE, "Playlist entry no longer exists"
+                )
                 if (matches.size == 1) {
                     val entryId = checkNotNull(items[index].playlistItemId?.takeIf { it.isNotBlank() }) {
                         "Missing playlist entry id"
                     }
                     suspend { api().removeFromPlaylist(playlistId, entryId) }
                 } else {
-                    check(api().getPlaylist(playlistId).itemIds.size <= items.size) {
-                        "This playlist has tracks you can't see, so one copy can't be removed safely"
+                    if (api().getPlaylist(playlistId).itemIds.size > items.size) {
+                        throw PlaylistEditRefused(
+                            PlaylistEditRefused.Reason.HIDDEN_TRACKS,
+                            "This playlist has tracks you can't see, so one copy can't be removed safely"
+                        )
                     }
                     val ids = items.filterIndexed { i, _ -> i != index }.map { it.id }
                     suspend { api().updatePlaylist(playlistId, PlaylistItemsUpdate(ids = ids)) }
@@ -204,8 +213,20 @@ class MediaRepository(
             ?: Playlist(id = created.id, name = created.name)
     }
 
+    /** Smart playlists exist only here: their ids must never reach the server. */
+    internal suspend fun smartTracks(id: String): List<JellyfinItem> {
+        val playlist = smartPlaylists?.find(id) ?: throw SmartPlaylistUnavailableException("Smart playlist not found")
+        return index()?.smartTracks(playlist.rules)
+            ?: throw SmartPlaylistUnavailableException("The library index is not ready")
+    }
+
+    /** The stub item of a smart playlist, or null when [id] names none of this profile's. */
+    internal fun smartItem(id: String): JellyfinItem? =
+        smartPlaylists?.find(id)?.let { JellyfinItem(id = it.id, name = it.name, type = "Playlist") }
+
     internal suspend fun rawPlaylistItems(playlistId: String): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = checkNotNull(userId()) { "Not signed in" }
+        if (SmartPlaylists.isSmart(playlistId)) return@withContext smartTracks(playlistId)
         index()?.playlistItems(playlistId)?.also { rows -> indexedOrders[playlistId] = rows.map { it.id } }
             ?: api().getPlaylistItems(playlistId, uid).items.also { indexedOrders.remove(playlistId) }
     }
@@ -269,14 +290,19 @@ class MediaRepository(
         }
     }
 
+    /** Per-item gate so favourite writes reach Jellyfin in toggle order and the index takes the last one. */
+    private val favoriteLocks = ConcurrentHashMap<String, Mutex>()
+
     suspend fun toggleFavorite(item: MediaItem): Boolean? = withContext(Dispatchers.IO) {
+        // A smart playlist lives on the device only; the server knows no such id.
+        if (SmartPlaylists.isSmart(item.id)) return@withContext null
         val uid = userId() ?: return@withContext null
-        suspend fun store(favorite: Boolean) {
-            if (uid == userId()) index()?.setFavorite(item.id, favorite)
-        }
-        favorites.toggle(api(), uid, item, ::store).also {
-            // A sync may have stored the optimistic value meanwhile.
-            if (it == null) store(favorites.isFavorite(item))
+        favoriteLocks.getOrPut(item.id) { Mutex() }.withLock {
+            suspend fun store(favorite: Boolean) { if (uid == userId()) index()?.setFavorite(item.id, favorite) }
+            favorites.toggle(api(), uid, item, ::store).also {
+                // A sync may have stored the optimistic value meanwhile.
+                if (it == null) store(favorites.isFavorite(item))
+            }
         }
     }
 
@@ -339,5 +365,6 @@ class MediaRepository(
         libraryCache.clear()
         pagedLibrary.clear()
         atmosCatalog.clear()
+        AtmosFilter.resetCatalog()
     }
 }

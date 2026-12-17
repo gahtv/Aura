@@ -6,18 +6,19 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
-import com.hans.aura.data.JellyfinItem
-import com.hans.aura.ui.common.InitialFocusOnPush
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.UiText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,22 +48,26 @@ class ArtistPendingFocusTest {
             albums = if (atmos) listOf(album) else emptyList(),
             similar = emptyList(), topTracks = if (atmos || terminal) emptyList() else null,
             contentLoading = !(atmos || terminal),
-            error = if (error) "failed" else null,
+            error = if (error) UiText.Raw("failed") else null,
             atmosView = atmos
         ))
-        val outside = FocusRequester()
-        val content = FocusRequester()
+        val runtime = FocusRuntime()
         compose.setContent {
-            val loaded = state.value
-            val ready = loaded.visibleAlbums.isNotEmpty() || loaded.visibleTopTracks.isNotEmpty()
-            Column {
-                Box(Modifier.size(40.dp).testTag("outside").focusRequester(outside).focusable())
-                if (ready) Box(Modifier.size(40.dp).testTag("content").focusRequester(content).focusable())
+            CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                    val loaded = state.value
+                    val ready = loaded.visibleAlbums.isNotEmpty() || loaded.visibleTopTracks.isNotEmpty()
+                    val graph = DetailGraph(listOf("outside"), bio = false, artist = true,
+                        cards = if (ready) listOf("content") else emptyList())
+                    val focus = DetailFocus(graph, stageEntry = !ready && !loaded.focusContentSettled)
+                    Column {
+                        Box(focus("outside").size(40.dp).testTag("outside").focusable())
+                        if (ready) Box(focus("content").size(40.dp).testTag("content").focusable())
+                    }
+                }
             }
-            LaunchedEffect(Unit) { outside.requestFocus() }
-            InitialFocusOnPush(true, content, ready = ready,
-                cancelled = !ready && loaded.focusContentSettled)
         }
+        compose.runOnIdle { runtime.windowActive(true) }
         repeat(20) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
         compose.onNodeWithTag("outside").assertIsFocused()
         compose.runOnIdle {
@@ -71,5 +76,6 @@ class ArtistPendingFocusTest {
         }
         repeat(6) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
         compose.onNodeWithTag(if (terminal) "outside" else "content").assertIsFocused()
+        compose.runOnIdle { runtime.close() }
     }
 }

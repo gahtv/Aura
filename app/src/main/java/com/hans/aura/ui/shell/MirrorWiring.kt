@@ -11,6 +11,7 @@ import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.data.SourceQueries
+import com.hans.aura.util.runCatchingCancellable
 
 /**
  * Mirror link wiring: the remote never sees a keystroke — it
@@ -57,10 +58,10 @@ internal fun MirrorWiring(
         MirrorServer.nav.collect { route ->
             val itemId = route.itemId
             if (NavSpec.routeNeedsItem(route.screen) && itemId != null) {
-                runCatching { SourceQueries.item(itemId) }
+                runCatchingCancellable { SourceQueries.item(itemId) }
                     .onSuccess { item ->
                         NavSpec.fromMirrorRoute(route.screen, itemId, item)?.let {
-                            nav.jumpTo(it, bumpFocus = true)
+                            nav.jumpTo(it)
                         }
                     }
                     .onFailure { android.util.Log.w("AURA_MIRROR", "nav fetch failed: $it") }
@@ -68,7 +69,7 @@ internal fun MirrorWiring(
             }
             val target = NavSpec.fromMirrorRoute(route.screen, null, null) ?: return@collect
             if (NavSpec.isRootRoute(target)) {
-                nav.jumpTo(target, bumpFocus = true)
+                nav.jumpTo(target)
             } else {
                 nav.push(target)
             }

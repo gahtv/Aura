@@ -1,11 +1,14 @@
 package com.hans.aura.ui.nowplaying
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,38 +17,59 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import com.hans.aura.ui.common.focusTraceItem
+import com.hans.aura.ui.common.focusTraceRegion
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.BuildConfig
 import com.hans.aura.data.LyricVoice
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.lyricBreaks
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.AuraLoadingIndicator
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusMaterializer
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.player.rememberPlaybackPosition
+import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 
 internal fun lyricVoiceStyle(
     voice: LyricVoice?,
@@ -63,14 +87,8 @@ internal fun lyricVoiceStyle(
 /**
  * Line-synced lyrics, top-anchored: the current line sits near the top with
  * the three previous lines above it, and auto-follows playback. The album
- * art/title chip is drawn by the parent OVER this pane. Manual D-pad scrolling
- * pauses the auto-follow; it resumes after 4s of inactivity, on a seek, or on
- * a track change. Any key press is surfaced to the parent so it can re-show
- * the hidden transport controls.
- *
- * D-pad LEFT/RIGHT nudge the per-track lyric offset by ±0.5 s while the pane
- * holds focus (persisted in Prefs under `lyrics_offset_<trackId>`), with a
- * short-lived "offset +0.5s" chip as feedback.
+ * art/title chip is drawn by the parent OVER this pane. Browse focus pauses
+ * auto-follow. OK seeks to a synced line; the timing buttons adjust the offset.
  *
  * When the server has no lyrics the pane shows the track's metadata plus a
  * real message instead of blank space; with Settings > "Look up lyrics online"
@@ -80,7 +98,7 @@ internal fun lyricVoiceStyle(
  * to nothing: the pane only ever draws actual lyric lines.
  */
 @Composable
-fun LyricsPane(
+internal fun LyricsPane(
     app: AuraApp,
     player: PlayerConnection,
     onUserInteraction: () -> Unit = {},
@@ -92,7 +110,15 @@ fun LyricsPane(
     // Companion signal for the ambient pane: whether the current track's lyrics
     // resolved to anything. Never called while loading — the host keeps its
     // previous layout until it knows for sure.
-    onAvailability: ((Boolean) -> Unit)? = null
+    onAvailability: ((Boolean) -> Unit)? = null,
+    headerReturn: FocusId? = null,
+    enterOnCurrentLine: Boolean = false,
+    onEntryDispatched: () -> Unit = {},
+    onTargets: ((FocusId?, FocusId?) -> Unit)? = null,
+    // Whether those lyrics are timed; reported together with onAvailability.
+    onSynced: ((Boolean) -> Unit)? = null,
+    // Plain-text lyrics count as unavailable for a host that only follows along.
+    syncedOnly: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val item by player.current.collectAsState()
@@ -110,7 +136,8 @@ fun LyricsPane(
     // while a fetch is in flight.
     LaunchedEffect(lines) {
         val loaded = lines ?: return@LaunchedEffect
-        onAvailability?.invoke(loaded.isNotEmpty())
+        onAvailability?.invoke(loaded.isNotEmpty() && (!syncedOnly || loaded.first().isSynced))
+        onSynced?.invoke(loaded.isNotEmpty() && loaded.first().isSynced)
     }
 
     // +offset = the highlighted line is one step EARLIER than the audio clock.
@@ -135,9 +162,74 @@ fun LyricsPane(
     val anchorOffsetPx = with(LocalDensity.current) { (3 * AuraSizes.lyricLinePitch.value).dp.roundToPx() }
     // Plain-text lyrics have no clock to follow or offset to nudge: they read as a static page.
     val synced = lines?.firstOrNull()?.isSynced == true
+    val runtime = if (!ambient) LocalFocusRuntime.current else null
+    val focusScope = if (runtime != null) LocalFocusScope.current else null
+    val coordinated = runtime != null && focusScope != null && !lines.isNullOrEmpty()
+    val region = RegionId("lyrics")
+    val timingRegion = RegionId("lyric_timing")
+    var browseInput by remember(trackId) { mutableStateOf(0) }
+    var focusedLine by remember(trackId) { mutableStateOf<Int?>(null) }
+    fun lineId(index: Int) = FocusId(checkNotNull(focusScope), region, TargetKey("$trackId:$index"))
+    fun timingId(increase: Boolean) =
+        FocusId(checkNotNull(focusScope), timingRegion, TargetKey(if (increase) "increase" else "decrease"))
+    fun browseEntry() = Edge.Move(lineId(currentLineIndex.coerceIn(0, lines.orEmpty().lastIndex.coerceAtLeast(0))))
+    fun listIndex(line: Int) = rows.indexOfFirst { it is LyricRow.Line && it.index == line } + 1
+    fun toHeader() = headerReturn?.let { Edge.Move(it) } ?: Edge.Stay
+    SideEffect {
+        onTargets?.invoke(
+            if (coordinated) browseEntry().to else null,
+            if (coordinated && synced) timingId(false) else null
+        )
+    }
 
-    LaunchedEffect(lines, followRow, lyrics.followPaused) {
-        if (!synced || lyrics.followPaused) return@LaunchedEffect
+    LaunchedEffect(trackId, browseInput) {
+        if (browseInput != 0) {
+            delay(4000)
+            browseInput = 0
+        }
+    }
+
+    if (coordinated) {
+        FocusMaterializer(checkNotNull(runtime), checkNotNull(focusScope), region) { key ->
+            val line = key.value.takeIf { it.substringBeforeLast(':') == trackId }
+                ?.substringAfterLast(':')?.toIntOrNull() ?: return@FocusMaterializer
+            val index = if (browseInput == 0 && line == activeBreak?.afterLine) {
+                followRow + 1
+            } else listIndex(line)
+            if (index > 0) listState.scrollToItem(index = index, scrollOffset = -anchorOffsetPx)
+        }
+    }
+
+    LaunchedEffect(lines, enterOnCurrentLine, coordinated) {
+        val loaded = lines ?: return@LaunchedEffect
+        if (!enterOnCurrentLine) return@LaunchedEffect
+        if (coordinated && runtime.actualTarget() == headerReturn) {
+            val position = playback.value
+            val line = currentLineIndex.coerceIn(0, loaded.lastIndex)
+            listState.scrollToItem(listIndex(line), -anchorOffsetPx)
+            if (runtime.actualTarget() == headerReturn) {
+                if (BuildConfig.DEBUG) android.util.Log.d(
+                    "AuraFocus", "lyrics_entry position_ms=$position line=${line + 1} start_ms=${loaded[line].startMs}"
+                )
+                runtime.enter(lineId(line))
+            }
+        }
+        onEntryDispatched()
+    }
+
+    val browsing = browseInput != 0
+    LaunchedEffect(lines, followRow, currentLineIndex, lyrics.followPaused, browsing, enterOnCurrentLine) {
+        if (!synced || lyrics.followPaused || browsing || enterOnCurrentLine) return@LaunchedEffect
+        val focused = runtime?.actualTarget()
+        if (coordinated && focused != null && focused.scope == focusScope && focused.region == region) {
+            val activeLine = (activeBreak?.afterLine ?: currentLineIndex).coerceAtLeast(0)
+            val target = lineId(activeLine)
+            if (focused != target) {
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == listIndex(activeLine) }
+                runtime.enter(target)
+                if (!visible) return@LaunchedEffect // The handoff materializer positions the line.
+            }
+        }
         // Before the first synced line's timestamp (currentLineIndex == -1)
         // anchor the FIRST line, or the intro dots, instead.
         listState.animateScrollToItem(
@@ -153,12 +245,11 @@ fun LyricsPane(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion(if (ambient) "ambient_lyrics" else "lyrics")
             .onPreviewKeyEvent { event ->
                 onUserInteraction()
-                // DOWN/UP scroll (and pause auto-follow) and LEFT/RIGHT nudge
-                // the offset, no matter which child inside the pane holds
-                // focus. KeyDown only — the matching KeyUp must not step twice.
-                if (event.type == KeyEventType.KeyDown) {
+                // Standalone hosts without a coordinator keep the legacy controls.
+                if (!coordinated && event.type == KeyEventType.KeyDown) {
                     when (event.key) {
                         Key.DirectionDown -> {
                             lyrics.pauseFollow(scope)
@@ -186,6 +277,9 @@ fun LyricsPane(
             }
     ) {
         val loadedLines = lines
+        val credits = loadedLines?.firstOrNull()?.credits?.takeIf {
+            it.writers.isNotEmpty() || it.transcribers.isNotEmpty()
+        }
         val multipleVoices = loadedLines.orEmpty().mapNotNull { it.voice?.id }.distinct().size >= 2
         when {
             item == null -> if (!ambient) {
@@ -193,7 +287,7 @@ fun LyricsPane(
             }
             loadedLines == null -> if (!ambient) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    AuraLoadingIndicator("Loading lyrics")
+                    AuraLoadingIndicator(stringResource(R.string.lyrics_loading))
                 }
             }
             loadedLines.isEmpty() -> if (!ambient) {
@@ -209,11 +303,12 @@ fun LyricsPane(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (coordinated && synced) Modifier.padding(top = AuraSizes.minTarget + AuraSpacing.sm) else Modifier)
                     // Ambient is a view-only display: any key wakes the HUD at
                     // the screen root before it can reach this pane, and a
                     // non-focusable list keeps a fade-out window from trapping
                     // focus on a node that is about to disappear.
-                    .focusable(enabled = !ambient),
+                    .focusable(enabled = !ambient && !coordinated),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Small head spacer so the first line never glues to the top
@@ -240,7 +335,9 @@ fun LyricsPane(
                                 TextAlign.End -> Alignment.End
                                 else -> Alignment.CenterHorizontally
                             },
-                            modifier = if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier
+                            modifier = Modifier.testTag("lyric_break").then(
+                                if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier
+                            )
                         )
                         return@items
                     }
@@ -270,11 +367,38 @@ fun LyricsPane(
                             // Ambient is view-only: a line must not be a
                             // focus/click target there, or a wake fade leaves a
                             // trap on a node that is about to decompose.
-                            .clickable(enabled = line.isSynced && !ambient) {
-                                player.seekTo(line.startMs)
-                                lyrics.followPaused = false
-                                onUserInteraction()
-                            }
+                            .focusTraceItem("lyric_line")
+                            .then(if (coordinated) {
+                                Modifier.coordinatedFocusTarget(
+                                    checkNotNull(runtime), lineId(i), ownsMovement = true,
+                                    runAction = { scope.launch { listState.animateScrollToItem(listIndex(i)) } }
+                                ) {
+                                    if (synced && (it == Dpad.Up || it == Dpad.Down)) ++browseInput
+                                    when {
+                                        it == Dpad.Down && i < loadedLines.lastIndex -> Edge.Move(lineId(i + 1))
+                                        it == Dpad.Down && credits != null -> Edge.Run("show_credits")
+                                        it == Dpad.Up && i > 0 -> Edge.Move(lineId(i - 1))
+                                        it == Dpad.Up -> if (synced) Edge.Move(timingId(false)) else toHeader()
+                                        else -> Edge.Stay
+                                    }
+                                }.onFocusChanged {
+                                    if (it.isFocused) {
+                                        focusedLine = i
+                                        onUserInteraction()
+                                    } else if (focusedLine == i) focusedLine = null
+                                }
+                            } else Modifier)
+                            .then(if (focusedLine == i) Modifier.border(AuraSizes.focusBorder, AuraColors.CursorRing)
+                                else Modifier)
+                            .then(if (line.isSynced) Modifier.clickable(enabled = !ambient) {
+                                    val target = (line.startMs - lyrics.offset.value - globalOffsetMs).coerceAtLeast(0L)
+                                    if (BuildConfig.DEBUG) android.util.Log.d(
+                                        "AuraFocus", "lyrics_seek before_ms=${playback.value} target_ms=$target line=${i + 1}"
+                                    )
+                                    player.seekTo(target)
+                                    lyrics.followPaused = false
+                                    onUserInteraction()
+                                } else Modifier.focusable(enabled = coordinated))
                             .padding(vertical = AuraSpacing.lyricLineVertical)
                             .then(if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier)
                     ) {
@@ -309,12 +433,39 @@ fun LyricsPane(
                     // After the part's last line, so the current-line anchor stays on the text.
                     if (endsSongPart(loadedLines, i)) Spacer(Modifier.height(AuraSpacing.lyricPartGap))
                 }
-                val credits = loadedLines.first().credits
-                if (credits.writers.isNotEmpty() || credits.transcribers.isNotEmpty()) {
+                if (credits != null) {
                     item { LyricCreditsFooter(credits) }
                 }
                 // Enough trailing scroll range for the final line to reach the anchor.
                 item { Spacer(Modifier.height(AuraSizes.lyricsTailSpace)) }
+            }
+        }
+
+        if (coordinated && synced) {
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(horizontal = AuraSpacing.npHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
+            ) {
+                listOf(false, true).forEach { increase ->
+                    NpControlButton(
+                        label = stringResource(if (increase) R.string.lyrics_timing_later else R.string.lyrics_timing_earlier),
+                        onClick = { lyrics.nudge(trackId, if (increase) 500L else -500L) },
+                        modifier = Modifier.coordinatedFocusTarget(
+                            checkNotNull(runtime), timingId(increase), ownsMovement = true
+                        ) {
+                            when (it) {
+                                Dpad.Left -> if (increase) Edge.Move(timingId(false)) else Edge.Stay
+                                Dpad.Right -> if (increase) Edge.Stay else Edge.Move(timingId(true))
+                                Dpad.Down -> {
+                                    ++browseInput
+                                    browseEntry()
+                                }
+                                Dpad.Up -> toHeader()
+                                else -> Edge.Stay
+                            }
+                        }
+                    )
+                }
             }
         }
 

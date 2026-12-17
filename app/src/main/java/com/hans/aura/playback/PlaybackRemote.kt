@@ -3,11 +3,15 @@ package com.hans.aura.playback
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Player
+import com.hans.aura.data.APP_NAME
 import com.hans.aura.data.APP_VERSION
+import com.hans.aura.data.AuthStore
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.MusicSources
+import com.hans.aura.data.Session
 import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.data.ha.HomeAssistantVolumeController
+import com.hans.aura.data.jellyfinJson
 import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track
 import com.hans.aura.player.controller.QUEUE_ITEM_PARALLELISM
@@ -25,7 +29,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlin.coroutines.resume
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -41,6 +47,20 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 
+@Serializable
+internal data class SessionCapabilitiesRequest(
+    @SerialName("PlayableMediaTypes") val playableMediaTypes: List<String> = listOf("Audio"),
+    @SerialName("SupportedCommands") val supportedCommands: List<String> = listOf(
+        "Play",
+        "Playstate",
+        "DisplayMessage",
+        "SetRepeatMode",
+        "SetShuffleQueue"
+    ),
+    @SerialName("SupportsMediaControl") val supportsMediaControl: Boolean = true,
+    @SerialName("SupportsPersistentIdentifier") val supportsPersistentIdentifier: Boolean = true
+)
+
 /**
  * Makes Aura a controllable Jellyfin session:
  *  - announces remote-control capabilities (shows up under "Play On"/remote)
@@ -49,7 +69,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
  *
  * All player mutations are dispatched to the player's application thread —
  * ExoPlayer throws "accessed on the wrong thread" otherwise, which killed
- * every remote command except the ones routed through runOnMain.
+ * every remote command except the ones routed through onMainThread.
  */
 class PlaybackRemote(
     private val jellyfin: JellyfinClient,
@@ -60,7 +80,6 @@ class PlaybackRemote(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queueItemPermits = Semaphore(QUEUE_ITEM_PARALLELISM)
-    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val main = Handler(Looper.getMainLooper())
     private var ws: WebSocket? = null
     @Volatile private var client: OkHttpClient? = null
@@ -89,7 +108,7 @@ class PlaybackRemote(
                 // POST is in flight so an earlier reset can never overtake a
                 // later hydrated capability list on the server.
                 for (trigger in capabilitiesPublishRequests) {
-                    postCapabilities(session.accessToken, session.deviceId, session.serverUrl)
+                    postCapabilities(session)
                 }
             }
             launch {
@@ -113,7 +132,7 @@ class PlaybackRemote(
                     }
                 }
             }
-            connectWithRetry(session.accessToken, session.deviceId, session.serverUrl)
+            connectWithRetry(session)
         }
     }
 
@@ -122,17 +141,16 @@ class PlaybackRemote(
     }
 
     /** Raw POST — the Retrofit path didn't bind capabilities reliably on Jellyfin 12. */
-    private suspend fun postCapabilities(token: String, deviceId: String, serverUrl: String) {
+    private suspend fun postCapabilities(session: Session) {
         val http = client ?: return
         val volume = haVolume
         val bridgeActive = volume?.isJellyfinBridgeActive() == true
         val body = capabilitiesJson(bridgeActive, volume?.state?.value)
         val req = Request.Builder()
-            .url("$serverUrl/Sessions/Capabilities/Full")
+            .url("${session.serverUrl.trimEnd('/')}/Sessions/Capabilities/Full")
             .header(
                 "Authorization",
-                "MediaBrowser Client=\"$APP_NAME\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
-                    "DeviceId=\"$deviceId\", Version=\"$APP_VERSION\", Token=\"$token\""
+                AuthStore.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
             )
             .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
             .build()
@@ -159,10 +177,10 @@ class PlaybackRemote(
         }
     }
 
-    private suspend fun connectWithRetry(token: String, deviceId: String, serverUrl: String) {
+    private suspend fun connectWithRetry(session: Session) {
         var attempt = 0
         while (true) {
-            connect(token, deviceId, serverUrl)
+            connect(session)
             // Block until this socket dies, then back off before reconnecting.
             while (!isSocketClosed) delay(2_000)
             attempt++
@@ -172,13 +190,12 @@ class PlaybackRemote(
 
     private var isSocketClosed = true
 
-    private fun connect(token: String, deviceId: String, serverUrl: String) {
-        val wsUrl = serverUrl
+    private fun connect(session: Session) {
+        val wsUrl = session.serverUrl
             .replace("https://", "wss://")
             .replace("http://", "ws://")
-            .trimEnd('/') + "/socket?api_key=$token&deviceId=$deviceId"
-        val auth = "MediaBrowser Client=\"$APP_NAME\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
-            "DeviceId=\"$deviceId\", Version=\"$APP_VERSION\", Token=\"$token\""
+            .trimEnd('/') + "/socket?api_key=${session.accessToken}&deviceId=${session.deviceId}"
+        val auth = AuthStore.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
         // Reuse one client so reconnects don't pile up connection pools/threads.
         val http = client ?: OkHttpClient.Builder()
             .pingInterval(java.time.Duration.ofSeconds(30))
@@ -220,7 +237,7 @@ class PlaybackRemote(
     }
 
     internal fun handle(text: String) {
-        val obj = runCatching { json.decodeFromString<JsonObject>(text) }
+        val obj = runCatching { jellyfinJson.decodeFromString<JsonObject>(text) }
             .onFailure { e ->
                 // Best-effort WS frame decode: ignore malformed frames without tearing down the socket.
                 AuraLog.w(AuraTag.REMOTE, "ignoring malformed ws message: ${e.message}")
@@ -238,8 +255,10 @@ class PlaybackRemote(
             "Play" -> {
                 // Server sends {ItemIds: [...], PlayCommand: "PlayNow"|"PlayNext"|"PlayLast"}
                 val ids = data?.get("ItemIds")?.jsonArray
+                    // Best-effort id list: non-string entries are skipped instead of failing the command.
                     ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
                     ?: data?.get("Items")?.jsonArray
+                        // Best-effort legacy id list: non-string entries are skipped too.
                         ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
                     ?: return
                 val command = data?.get("PlayCommand")?.jsonPrimitive?.content
@@ -310,7 +329,8 @@ class PlaybackRemote(
                 val args: JsonObject? = data?.get("Arguments") as? JsonObject
                     ?: data?.get("Data") as? JsonObject
                     ?: data?.get("Data")?.jsonPrimitive?.content?.let { raw ->
-                        runCatching { json.decodeFromString<JsonObject>(raw) }.getOrNull()
+                        // Best-effort JSON string decode: malformed command args count as absent.
+                        runCatching { jellyfinJson.decodeFromString<JsonObject>(raw) }.getOrNull()
                     }
                 AuraLog.i(AuraTag.REMOTE, "remote general command: $name args=$args")
                 fun arg(key: String): String? =
@@ -416,11 +436,10 @@ class PlaybackRemote(
         const val MODE_REPLACE = 0        // Replace queue, start at first item
         const val MODE_INSERT_NEXT = 1    // Insert after the current track ("Play Next")
         const val MODE_APPEND_END = 2     // Append at the end of the queue ("Play Last")
-        private const val APP_NAME = "Aura"
-
         private val BASE_COMMANDS = listOf(
             "Play", "Playstate", "DisplayMessage", "SetRepeatMode", "SetShuffleQueue"
         )
+
         /** Volume commands the bridged HA entity can actually handle. */
         internal fun advertisedVolumeCommands(
             bridgeActive: Boolean,
@@ -448,14 +467,10 @@ class PlaybackRemote(
         internal fun capabilitiesJson(
             bridgeActive: Boolean,
             state: HaVolumeState? = null
-        ): String {
-            val commands = BASE_COMMANDS + advertisedVolumeCommands(bridgeActive, state)
-            return buildJsonObject {
-                put("PlayableMediaTypes", buildJsonArray { add(JsonPrimitive("Audio")) })
-                put("SupportedCommands", buildJsonArray { commands.forEach { add(JsonPrimitive(it)) } })
-                put("SupportsMediaControl", true)
-                put("SupportsPersistentIdentifier", true)
-            }.toString()
-        }
+        ): String = jellyfinJson.encodeToString(
+            SessionCapabilitiesRequest(
+                supportedCommands = BASE_COMMANDS + advertisedVolumeCommands(bridgeActive, state)
+            )
+        )
     }
 }

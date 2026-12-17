@@ -3,6 +3,7 @@ package com.hans.aura.di
 import android.content.Context
 import androidx.room.Room
 import com.hans.aura.BuildConfig
+import com.hans.aura.R
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.CacheDatabase
 import com.hans.aura.data.CacheDisk
@@ -15,11 +16,14 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.PlaylistEditOutcome
 import com.hans.aura.data.PlaylistWrites
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.SmartPlaylists
 import com.hans.aura.data.ha.HomeAssistantClient
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.playback.AudioTap
 import com.hans.aura.playback.TrackWaveforms
 import com.hans.aura.remote.MirrorServer
+import com.hans.aura.remote.SmartPlaylistFeed
+import com.hans.aura.ui.player.PlayerConnection
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
@@ -136,21 +141,25 @@ class SessionMutations {
  * Manual dependency container — the single place the app's long-lived stores are
  * built, in a deterministic order.
  *
- * Deliberately not Hilt/Koin: Aura has exactly one graph, so a 40-line
+ * Deliberately not Hilt/Koin: Aura has exactly one graph, so a single
  * constructor is easier to follow (and to keep under R8) than an annotation
  * processor. The order matters and is asserted by the store contracts:
  *
- *  1. [Prefs]        — file-backed prefs; every other store reads it.
- *  2. [SessionScope] — session-scoped caches (`LibraryCache`, `PagedLibrary`,
- *                      `AtmosCatalog`, `Favorites`, `ArtworkSeedCache`, `Lrclib`);
- *                      keys are suffixed by the library selection Prefs owns, so
- *                      Prefs must be initialised first.
- *  3. [AtmosFilter]  — mirrors Prefs.atmosOnly as Compose state ("after Prefs");
- *                      [HomeLayouts] mirrors the Home layout the same way.
- *  4. [MirrorServer] — device name + stored pairing token (needs the app ctx).
+ *  1. [Prefs]          — file-backed prefs; every other store reads it.
+ *  2. [SessionScope]   — session-scoped caches (`LibraryCache`, `PagedLibrary`,
+ *                        `AtmosCatalog`, `Favorites`, `ArtworkSeedCache`, `Lrclib`,
+ *                        `LibraryViewPrefs`); keys are suffixed by the library
+ *                        selection Prefs owns, so Prefs must be initialised first.
+ *  3. [AtmosFilter]    — mirrors Prefs.atmosOnly as Compose state ("after Prefs");
+ *                        [HomeLayouts] mirrors the Home layout the same way.
+ *  4. [MirrorServer]   — device name + stored pairing token (needs the app ctx).
  *  5. [JellyfinClient] — session store + Retrofit; needs prefs to be readable.
- *  6. [MediaRepository] — main-safe facade over the browse layer, over (5).
- *  7. [MusicSource]  — the library backend this build targets, created by [BackendFactory].
+ *  6. [LibraryIndex]   — local Room-backed library index, plus [SmartPlaylists]
+ *                        (wired into `MirrorServer.smartPlaylists`).
+ *  7. [MediaRepository] — main-safe facade over the browse layer, over (5)–(6).
+ *  8. [MusicSource]    — the library backend this build targets, created by
+ *                        [BackendFactory] and installed in [MusicSources].
+ *  9. [TrackWaveforms] — decoded track shapes for the waveform seek bar, over (8).
  */
 class AppContainer(context: Context) {
 
@@ -174,6 +183,9 @@ class AppContainer(context: Context) {
     /** Opt-in local copy of the library, read by [media] when it is ready. */
     val libraryIndex: LibraryIndex
 
+    /** Rule-based playlists kept on this device, evaluated by [libraryIndex]. */
+    val smartPlaylists: SmartPlaylists
+
     /** Browse/query facade ViewModels and screens should prefer. */
     val media: MediaRepository
 
@@ -195,6 +207,13 @@ class AppContainer(context: Context) {
 
     /** Read-only PCM channel from the playback service to the visualizer. */
     val audioTap = AudioTap()
+
+    /**
+     * The signed-in UI's player connection, for the screensaver, which must not open
+     * one of its own. It outlives the Activity, as the connection itself does, and
+     * `SessionActions` empties it when the session ends or changes.
+     */
+    val player = MutableStateFlow<PlayerConnection?>(null)
 
     /** Decoded track shapes for the waveform seek bar; cleared when a session ends. */
     val waveforms: TrackWaveforms
@@ -219,12 +238,22 @@ class AppContainer(context: Context) {
             { jellyfin.auth.session },
             sessionScope = session
         )
+        smartPlaylists = SmartPlaylists({ jellyfin.auth.session }) {
+            SmartPlaylists.readyMade(
+                favorites = appContext.getString(R.string.smart_ready_favorites),
+                neverPlayed = appContext.getString(R.string.smart_ready_never_played),
+                forgotten = appContext.getString(R.string.smart_ready_forgotten),
+                recent = appContext.getString(R.string.smart_ready_recent)
+            )
+        }
+        MirrorServer.smartPlaylists = SmartPlaylistFeed(smartPlaylists, libraryIndex)
         media = MediaRepository(
             jellyfin,
             { jellyfin.auth.session },
             playlistWrites,
             libraryIndex,
-            sessionScope = session
+            sessionScope = session,
+            smartPlaylists = smartPlaylists
         )
         source = BackendFactory.create(jellyfin, media, session.lrclib)
         // Hand the same instance to the call sites that live outside this graph

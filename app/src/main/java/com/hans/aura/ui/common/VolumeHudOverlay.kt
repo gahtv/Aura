@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -180,17 +176,17 @@ private fun VolumeHudPill(state: HaVolumeState) {
  * renders as an invisible sliver.
  */
 @Composable
-fun VolumeControlDialog(
+internal fun VolumeControlDialog(
     controller: HomeAssistantVolumeController,
-    onDismiss: () -> Unit
-) {
+    onDismiss: () -> Unit,
+    origin: FocusId? = null
+) = OverlayFocusScope(Unit, origin = origin) {
     val state by controller.state.collectAsState()
     androidx.activity.compose.BackHandler { onDismiss() }
     val colors = MaterialTheme.colorScheme
-    val minusFocus = remember { FocusRequester() }
-    val muteFocus = remember { FocusRequester() }
-    val plusFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { muteFocus.requestFocusOnFrame() }
+    val focus = rememberOverlayFocus("volume")
+    focus.Entry("mute")
+    val volumeDirections = setOf(Dpad.Left, Dpad.Right, Dpad.Up, Dpad.Down)
 
     val muted = state.muted == true
     val level = state.level
@@ -203,6 +199,7 @@ fun VolumeControlDialog(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("volume_control")
             .background(AuraColors.DialogScrim),
         contentAlignment = Alignment.Center
     ) {
@@ -214,8 +211,7 @@ fun VolumeControlDialog(
                 .border(AuraSizes.hairline, Border, AuraShapes.dialog)
                 // Trap the cursor inside the panel; directions are consumed
                 // below anyway, but BACK must never fall through either.
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup()
+                .overlayInputTrap()
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
@@ -279,19 +275,19 @@ fun VolumeControlDialog(
             ) {
                 androidx.tv.material3.Button(
                     onClick = controller::volumeDown,
-                    modifier = Modifier.focusRequester(minusFocus)
+                    modifier = focus.target("minus", delegate = volumeDirections)
                 ) {
                     Text("\u2212")
                 }
                 androidx.tv.material3.Button(
                     onClick = controller::toggleMute,
-                    modifier = Modifier.focusRequester(muteFocus)
+                    modifier = focus.target("mute", delegate = volumeDirections)
                 ) {
                     Text(if (muted) "Unmute" else "Mute")
                 }
                 androidx.tv.material3.Button(
                     onClick = controller::volumeUp,
-                    modifier = Modifier.focusRequester(plusFocus)
+                    modifier = focus.target("plus", delegate = volumeDirections)
                 ) {
                     Text("+")
                 }

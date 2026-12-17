@@ -2,16 +2,9 @@
 
 package com.hans.aura.ui.collection
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,110 +12,47 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.tv.material3.MaterialTheme
-import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
-import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest
 import com.hans.aura.AuraApp
-import com.hans.aura.model.Artist
-import com.hans.aura.model.CollectionItem
+import com.hans.aura.R
 import com.hans.aura.data.Mixes
 import com.hans.aura.data.artistArtwork
+import com.hans.aura.model.Artist
+import com.hans.aura.model.CollectionItem
 import com.hans.aura.ui.common.ArtworkCard
-import com.hans.aura.ui.common.artworkRequest
-import com.hans.aura.ui.common.sharedArtistPortrait
-import com.hans.aura.ui.common.url
-import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ErrorPane
-import com.hans.aura.ui.common.TrackRow
-import com.hans.aura.ui.common.filterPillShape
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.FocusMaterializer
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.rememberBioFocus
+import com.hans.aura.ui.common.resolve
+import com.hans.aura.ui.common.url
 import com.hans.aura.ui.player.PlayerConnection
-import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraDynamicTheme
-import com.hans.aura.ui.theme.AuraMotion
-import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
-import com.hans.aura.ui.theme.Canvas
-import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
-
-internal enum class ArtistTab(val label: String) {
-    DISCOGRAPHY("Discography"),
-    POPULAR("Popular"),
-    SIMILAR("Similar Artists")
-}
-
-internal fun artistAvailableTabs(
-    visibleAlbums: List<*>,
-    visibleTracks: List<*>,
-    similarArtists: List<*>,
-    albumsError: String?,
-    topTracksError: String?,
-    similarError: String?
-): List<ArtistTab> = buildList {
-    if (
-        visibleAlbums.isNotEmpty() || albumsError != null ||
-        (visibleTracks.isEmpty() && topTracksError == null &&
-            similarArtists.isEmpty() && similarError == null)
-    ) {
-        add(ArtistTab.DISCOGRAPHY)
-    }
-    if (visibleTracks.isNotEmpty() || topTracksError != null) add(ArtistTab.POPULAR)
-    if (similarArtists.isNotEmpty() || similarError != null) add(ArtistTab.SIMILAR)
-}
-
-internal fun activeArtistTabError(
-    tab: ArtistTab,
-    albumsError: String?,
-    topTracksError: String?,
-    similarError: String?,
-    fallbackError: String?
-): String? = when (tab) {
-    ArtistTab.DISCOGRAPHY -> albumsError
-    ArtistTab.POPULAR -> topTracksError
-    ArtistTab.SIMILAR -> similarError
-} ?: fallbackError
-
-private val artistGridCardSize = 176.dp
 
 /** Artist page: 2-column split with fixed artist pane + tabbed right pane. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -132,8 +62,6 @@ fun ArtistScreen(
     artist: Artist,
     player: PlayerConnection,
     onBack: () -> Unit,
-    focusTick: Int = 0,
-    initialFocus: Boolean = false,
     onOpenCollection: (CollectionItem) -> Unit,
     onOpenArtist: (Artist) -> Unit = {},
     viewModel: ArtistViewModel = viewModel(
@@ -149,7 +77,7 @@ fun ArtistScreen(
     val artUrl = shownArtist.artwork?.url(session.serverUrl, maxWidth = 480)
     AuraDynamicTheme(artUrl) {
         ArtistContent(
-            app, artist, player, onBack, focusTick, initialFocus,
+            app, artist, player, onBack,
             onOpenCollection, onOpenArtist, viewModel, state, artUrl
         )
     }
@@ -162,8 +90,6 @@ private fun ArtistContent(
     artist: Artist,
     player: PlayerConnection,
     onBack: () -> Unit,
-    focusTick: Int,
-    initialFocus: Boolean,
     onOpenCollection: (CollectionItem) -> Unit,
     onOpenArtist: (Artist) -> Unit,
     viewModel: ArtistViewModel,
@@ -172,12 +98,12 @@ private fun ArtistContent(
 ) {
     val session = com.hans.aura.data.SourceQueries.session() ?: return
     val current by player.current.collectAsState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
     val shownArtist = state.shown(artist)
     val artwork = shownArtist.artistArtwork(session.serverUrl)
     val atmosAlbumIds = state.atmosAlbumIds
-    var showBioDialog by remember { mutableStateOf(false) }
+    val bioFocus = rememberBioFocus()
     var sourceBio by remember(artist.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(artist.id) {
         sourceBio = try {
@@ -191,17 +117,6 @@ private fun ArtistContent(
     }
     val bio = sourceBio?.takeIf { it.isNotBlank() } ?: state.overview
 
-    val contentFocus = remember { FocusRequester() }
-    val leftFocus = remember { FocusRequester() }
-    val bioFocus = remember { FocusRequester() }
-    val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
-    var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var lastFocusSection by remember { mutableStateOf("") }
-    fun logFocus(section: String, id: String) {
-        if (lastFocusSection == section) return
-        lastFocusSection = section
-        android.util.Log.d("AURA_ARTIST", "focus=$section id=$id artist=${artist.id}")
-    }
     val visibleAlbums = state.visibleAlbums
     val visibleTracks = state.visibleTopTracks
     val similarArtists = state.similar.orEmpty()
@@ -225,13 +140,54 @@ private fun ArtistContent(
         ArtistTab.POPULAR -> visibleTracks.isNotEmpty()
         ArtistTab.SIMILAR -> similarArtists.isNotEmpty()
     }
-    val emptyResult = !contentReady && state.focusContentSettled
-    if (!initialFocus) {
-        com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedId, focusKeeper,
-            ready = contentReady, cancelled = emptyResult)
+    val loadError = state.error != null && !state.hasContent
+    val activeError = activeArtistTabError(activeTab, albumsError, topTracksError, similarError, state.error)
+    val showError = loadError || (!contentReady && when (activeTab) {
+        ArtistTab.DISCOGRAPHY -> albumsError != null
+        ArtistTab.POPULAR -> topTracksError != null
+        ArtistTab.SIMILAR -> similarError != null
+    })
+    val albumKeys = remember(visibleAlbums) { visibleAlbums.map { "album:${it.id}" } }
+    val artistKeys = remember(similarArtists) { similarArtists.map { "artist:${it.id}" } }
+    val focusRows = remember(visibleTracks) { detailTrackKeys(visibleTracks).map { DetailRow(it, false) } }
+    val cards = when (activeTab) {
+        ArtistTab.DISCOGRAPHY -> albumKeys
+        ArtistTab.SIMILAR -> artistKeys
+        ArtistTab.POPULAR -> emptyList()
     }
-    com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, contentFocus,
-        ready = contentReady, cancelled = emptyResult, fallbackRequester = leftFocus)
+    val showAtmos = !com.hans.aura.data.AtmosFilter.on
+    val graph = DetailGraph(
+        actions = if (showAtmos) listOf("radio", "atmos", DetailBack) else listOf("radio", DetailBack),
+        bio = bio != null,
+        tabs = availableTabs.map { it.name },
+        activeTab = activeTab.name,
+        cards = cards,
+        rows = focusRows.takeIf { activeTab == ArtistTab.POPULAR }.orEmpty(),
+        retry = showError,
+        artist = true
+    )
+    val runtime = LocalFocusRuntime.current
+    val focusScope = LocalFocusScope.current
+    val albumGrid = rememberLazyGridState()
+    val similarGrid = rememberLazyGridState()
+    val trackList = rememberLazyListState()
+    if (runtime != null && focusScope != null) {
+        FocusMaterializer(runtime, focusScope, DetailBody) { key ->
+            when (activeTab) {
+                ArtistTab.POPULAR -> focusRows.indexOfFirst { key.value in it.leaves }
+                    .takeIf { it >= 0 }?.let { trackList.scrollToItem(it) }
+                ArtistTab.DISCOGRAPHY -> albumKeys.indexOf(key.value)
+                    .takeIf { it >= 0 }?.let { albumGrid.scrollToItem(it) }
+                ArtistTab.SIMILAR -> artistKeys.indexOf(key.value)
+                    .takeIf { it >= 0 }?.let { similarGrid.scrollToItem(it) }
+            }
+        }
+    }
+    val focus = DetailFocus(
+        graph,
+        stageEntry = !contentReady && !loadError && !state.focusContentSettled,
+        blocked = bioFocus.open
+    )
 
     DetailBackdrop(
         imageUrl = artwork.bannerUrl,
@@ -239,72 +195,36 @@ private fun ArtistContent(
         washAlpha = 0.80f,
         midAlpha = 0.86f
     ) {
-
         Row(
             Modifier
                 .fillMaxSize()
                 .padding(horizontal = AuraSpacing.screenHorizontal, vertical = AuraSpacing.lg),
             horizontalArrangement = Arrangement.spacedBy(AuraSpacing.xl)
         ) {
-            // Left pane (~35%): circular portrait, title/logo, bio, and actions.
-            Column(
-                modifier = Modifier
-                    .weight(0.35f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.Top
-            ) {
-                if (artUrl != null) {
-                    AsyncImage(
-                        model = artworkRequest(artUrl),
-                        contentDescription = shownArtist.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(180.dp)
-                            .sharedArtistPortrait(shownArtist.id)
-                            .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
-                    )
-                    Spacer(Modifier.height(AuraSpacing.md))
-                }
-                ArtistTitle(shownArtist.name, artwork.logoUrl)
-                bio?.let { text ->
-                    BioPreview(text, Modifier.focusRequester(bioFocus)) { showBioDialog = true }
-                }
-                Spacer(Modifier.height(AuraSpacing.md))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
-                ) {
-                    ArtistRadioButton(
-                        modifier = Modifier
-                            .focusRequester(leftFocus)
-                            .focusProperties { right = contentFocus },
-                        onClick = {
-                            scope.launch {
-                                Mixes.playMix(
-                                    media = app.container.media,
-                                    player = player,
-                                    kind = Mixes.Kind.ARTIST,
-                                    seed = shownArtist
-                                )
-                            }
-                        }
-                    )
-                    if (!com.hans.aura.data.AtmosFilter.on) {
-                        com.hans.aura.ui.common.AtmosFilterPill(
-                            selected = state.atmosView,
-                            onClick = { viewModel.toggleAtmos() }
+            ArtistProfilePane(
+                shownArtist = shownArtist,
+                artUrl = artUrl,
+                logoUrl = artwork.logoUrl,
+                bio = bio,
+                bioFocus = bioFocus,
+                showAtmos = showAtmos,
+                atmosView = state.atmosView,
+                focus = focus,
+                onPlayRadio = {
+                    scope.launch {
+                        Mixes.playMix(
+                            media = app.container.media,
+                            player = player,
+                            kind = Mixes.Kind.ARTIST,
+                            seed = shownArtist
                         )
                     }
-                    androidx.tv.material3.Button(
-                        modifier = Modifier.focusProperties { right = contentFocus },
-                        onClick = onBack
-                    ) {
-                        androidx.tv.material3.Text("Back")
-                    }
-                }
-            }
+                },
+                onToggleAtmos = { viewModel.toggleAtmos() },
+                onBack = onBack,
+                modifier = Modifier.weight(0.35f)
+            )
 
-            // Right pane (~65%): sub-filter pills + content list/grid.
             Column(
                 modifier = Modifier
                     .weight(0.65f)
@@ -316,78 +236,66 @@ private fun ArtistContent(
                 ) {
                     availableTabs.forEach { tab ->
                         ArtistTabPill(
-                            label = tab.label,
+                            label = stringResource(tab.label),
                             selected = tab == activeTab,
-                            onClick = { selectedTab = tab }
+                            onClick = { selectedTab = tab },
+                            modifier = focus(tab.name)
                         )
                     }
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
 
-                val activeError = activeArtistTabError(
-                    activeTab, albumsError, topTracksError, similarError, state.error
-                )
-                if (state.error != null && !state.hasContent) {
+                if (showError) {
                     ErrorPane(
-                        message = "Couldn't load from server",
-                        detail = activeError,
-                        onRetry = { viewModel.retry() }
+                        message = stringResource(R.string.error_load),
+                        detail = activeError?.resolve(),
+                        onRetry = { viewModel.retry() },
+                        retryModifier = if (runtime != null) focus(DetailRetry) else null
                     )
                 } else {
                     when (activeTab) {
-                        ArtistTab.DISCOGRAPHY -> if (visibleAlbums.isEmpty() && albumsError != null) {
-                            ArtistSectionError(albumsError) { viewModel.retry() }
-                        } else ArtistGrid(contentFocus, leftFocus) {
-                            items(
+                        ArtistTab.DISCOGRAPHY -> ArtistGrid(albumGrid) {
+                            itemsIndexed(
                                 items = visibleAlbums,
-                                key = { "album_${it.id}" },
-                                contentType = { "album" }
-                            ) { album ->
+                                key = { i, _ -> albumKeys[i] },
+                                contentType = { _, _ -> "album" }
+                            ) { i, album ->
                                 ArtworkCard(
                                     item = album,
                                     serverUrl = session.serverUrl,
                                     size = artistGridCardSize,
                                     badge = "ATMOS".takeIf { album.id in atmosAlbumIds },
-                                    focusKeeper = focusKeeper,
-                                    onFocused = {
-                                        focusedId = it
-                                        logFocus("albums", it)
-                                    }
+                                    modifier = focus(albumKeys[i])
                                 ) { onOpenCollection(album) }
                             }
                         }
 
-                        ArtistTab.POPULAR -> if (visibleTracks.isEmpty() && topTracksError != null) {
-                            ArtistSectionError(topTracksError) { viewModel.retry() }
-                        } else LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(contentFocus)
-                                .focusRestorer()
-                                .focusProperties { left = leftFocus },
+                        ArtistTab.POPULAR -> LazyColumn(
+                            state = trackList,
+                            modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = AuraSizes.bottomBarClearance)
                         ) {
                             itemsIndexed(
                                 items = visibleTracks,
-                                key = { _, t -> "top_${t.id}" },
+                                key = { i, _ -> focusRows[i].key },
                                 contentType = { _, _ -> "track" }
                             ) { i, track ->
-                                TrackRow(
+                                val row = focusRows[i]
+                                DetailTrackRow(
+                                    row = row,
+                                    graph = graph,
+                                    focus = focus,
                                     index = i + 1,
                                     track = track,
                                     isCurrent = track.id == current?.id,
                                     atmos = track.albumId?.let { it in atmosAlbumIds } == true,
                                     onClick = { player.playQueue(visibleTracks, i, resume = true) },
-                                    focusKeeper = focusKeeper,
-                                    onFocused = {
-                                        focusedId = it
-                                        logFocus("top", it)
-                                    },
-                                    onLongPress = {
+                                    onMenu = { restoreFocus ->
                                         com.hans.aura.ui.common.ContextMenuHost.open(
                                             com.hans.aura.ui.common.ContextMenus.forTrack(
                                                 app, player, scope, track,
-                                                onOpenArtist = null, onOpenCollection = onOpenCollection
+                                                onOpenArtist = null, onOpenCollection = onOpenCollection,
+                                                restoreFocus = restoreFocus
                                             )
                                         )
                                     }
@@ -395,23 +303,17 @@ private fun ArtistContent(
                             }
                         }
 
-                        ArtistTab.SIMILAR -> if (similarArtists.isEmpty() && similarError != null) {
-                            ArtistSectionError(similarError) { viewModel.retry() }
-                        } else ArtistGrid(contentFocus, leftFocus) {
-                            items(
+                        ArtistTab.SIMILAR -> ArtistGrid(similarGrid) {
+                            itemsIndexed(
                                 items = similarArtists,
-                                key = { "similar_${it.id}" },
-                                contentType = { "artist" }
-                            ) { similar ->
+                                key = { i, _ -> artistKeys[i] },
+                                contentType = { _, _ -> "artist" }
+                            ) { i, similar ->
                                 ArtworkCard(
                                     item = similar,
                                     serverUrl = session.serverUrl,
                                     size = artistGridCardSize,
-                                    focusKeeper = focusKeeper,
-                                    onFocused = {
-                                        focusedId = it
-                                        logFocus("similar", it)
-                                    }
+                                    modifier = focus(artistKeys[i])
                                 ) { onOpenArtist(similar) }
                             }
                         }
@@ -420,144 +322,6 @@ private fun ArtistContent(
             }
         }
 
-        val shownBio = bio
-        if (showBioDialog && shownBio != null) {
-            com.hans.aura.ui.common.BioDialog(
-                title = shownArtist.name,
-                subtitle = "Artist",
-                text = shownBio,
-                onDismiss = {
-                    showBioDialog = false
-                    scope.launch { bioFocus.requestFocusOnFrame() }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArtistSectionError(error: String, onRetry: () -> Unit) {
-    ErrorPane(
-        message = "Couldn't load from server",
-        detail = error,
-        onRetry = onRetry
-    )
-}
-
-@Composable
-private fun ArtistGrid(
-    contentFocus: FocusRequester,
-    leftFocus: FocusRequester,
-    content: LazyGridScope.() -> Unit
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = Modifier
-            .fillMaxSize()
-            .focusRequester(contentFocus)
-            .focusRestorer()
-            .focusProperties { left = leftFocus },
-        contentPadding = PaddingValues(
-            vertical = AuraMotion.artworkFocusInset(artistGridCardSize),
-            horizontal = AuraSpacing.xs
-        ),
-        horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(AuraSpacing.lg)
-    ) {
-        content()
-        item { Spacer(Modifier.height(AuraSizes.bottomBarClearance)) }
-    }
-}
-
-@Composable
-private fun ArtistTabPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    var focused by remember { mutableStateOf(false) }
-    val shape = filterPillShape(selected, focused)
-    val fill by animateColorAsState(
-        if (focused) AuraColors.FocusedFill else AuraColors.PillBackground,
-        animationSpec = AuraMotion.scheme.fastEffectsSpec(),
-        label = "artistTabFill"
-    )
-    val borderColor = when {
-        focused -> TextPrimary
-        selected -> Color.Transparent
-        else -> AuraColors.FocusedFillSubtle
-    }
-    Box(
-        Modifier
-            .semantics { this.selected = selected }
-            .clip(shape)
-            .background(if (selected) colors.secondaryContainer else fill)
-            .border(if (focused) AuraSizes.focusBorder else AuraSizes.hairline, borderColor, shape)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick() }
-            .padding(horizontal = AuraSpacing.md, vertical = AuraSpacing.xs)
-    ) {
-        androidx.tv.material3.Text(
-            text = label,
-            color = when {
-                selected -> colors.onSecondaryContainer
-                else -> colors.onSurface
-            },
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-        )
-    }
-}
-
-@Composable
-private fun ArtistTitle(name: String, logoUrl: String?) {
-    if (logoUrl != null) {
-        val context = LocalContext.current
-        val request = remember(context, logoUrl) {
-            ImageRequest.Builder(context)
-                .data(logoUrl)
-                .size(640, 160)
-                .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
-                .build()
-        }
-        val painter = rememberAsyncImagePainter(request)
-        if (painter.state is AsyncImagePainter.State.Success) {
-            Image(
-                painter = painter,
-                contentDescription = name,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.CenterStart,
-                modifier = Modifier.widthIn(max = 320.dp).height(64.dp)
-            )
-            return
-        }
-    }
-    androidx.tv.material3.Text(name, style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
-}
-
-@Composable
-private fun ArtistRadioButton(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    var focused by remember { mutableStateOf(false) }
-    val shape = AuraShapes.control
-    Box(
-        modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick() }
-            .clip(shape)
-            .background(if (focused) TextPrimary else colors.primary)
-            .border(3.dp, if (focused) TextPrimary else Color.Transparent, shape)
-            .padding(horizontal = 18.dp, vertical = 10.dp)
-    ) {
-        androidx.tv.material3.Text(
-            "Radio",
-            color = if (focused) Canvas else colors.onPrimary,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold
-        )
+        bioFocus.Dialog(shownArtist.name, stringResource(R.string.kind_artist), bio, focusScope?.let { graph.id(it, DetailBio) })
     }
 }

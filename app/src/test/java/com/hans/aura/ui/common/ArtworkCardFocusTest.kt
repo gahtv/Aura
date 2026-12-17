@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import com.hans.aura.R
 import com.hans.aura.data.Fixtures
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraTheme
@@ -47,7 +49,7 @@ class ArtworkCardFocusTest {
 
     @Test
     fun menuKeyOpensTheFocusedAlbumActions() {
-        val focusKeeper = FocusKeeper()
+        val requester = FocusRequester()
         val album = Fixtures.domainAlbum("Album")
         var menu by mutableStateOf<ContextMenuSpec?>(null)
         compose.setContent {
@@ -57,9 +59,9 @@ class ArtworkCardFocusTest {
                         item = album,
                         serverUrl = "",
                         size = 210.dp,
-                        focusKeeper = focusKeeper,
+                        menuInvoker = requester,
                         onLongPress = {
-                            menu = ContextMenuSpec(album.name, actions = listOf(ContextAction("Play next") {}))
+                            menu = ContextMenuSpec(album.name, actions = listOf(ContextAction("Play next", R.string.menu_play_next) {}))
                         },
                         onClick = { error("Menu must not open the album") }
                     )
@@ -68,7 +70,7 @@ class ArtworkCardFocusTest {
             }
         }
 
-        compose.runOnIdle { focusKeeper.requesterFor(album.id).requestFocus() }
+        compose.runOnIdle { requester.requestFocus() }
         compose.onNodeWithText(album.name).assertIsFocused()
             .performKeyInput { pressKey(Key.Menu) }
         compose.onNodeWithText("Play next").assertIsDisplayed()
@@ -80,7 +82,7 @@ class ArtworkCardFocusTest {
             .setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         compose.mainClock.autoAdvance = false
         val state = LazyGridState()
-        val focusKeeper = FocusKeeper()
+        val requester = FocusRequester()
         val albums = List(30) { Fixtures.domainAlbum("Album $it") }
         compose.setContent {
             AuraTheme {
@@ -100,7 +102,7 @@ class ArtworkCardFocusTest {
                             item = albums[index],
                             serverUrl = "",
                             size = 210.dp,
-                            focusKeeper = focusKeeper,
+                            menuInvoker = requester.takeIf { index == 6 },
                             onClick = {}
                         )
                     }
@@ -112,7 +114,7 @@ class ArtworkCardFocusTest {
             state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
         }
 
-        compose.runOnIdle { focusKeeper.requesterFor("Album 6").requestFocus() }
+        compose.runOnIdle { requester.requestFocus() }
         compose.mainClock.advanceTimeBy(600)
         val initialPosition = position()
         assertTrue("Expected a partially visible row above the focused card", initialPosition.second > 0)

@@ -63,6 +63,7 @@ internal fun VolumeNormalizationSetting() {
                         }
                     ),
                     selected = mode == selected,
+                    modifier = Modifier.settingsTarget("normalization:${mode.name}"),
                     onSelect = {
                         selected = mode
                         Prefs.volumeNormalization = mode
@@ -74,7 +75,7 @@ internal fun VolumeNormalizationSetting() {
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {
+private fun Choice(label: String, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val fill = when {
         selected -> Accent
@@ -82,7 +83,7 @@ private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {
         else -> SurfaceHigh
     }
     Box(
-        Modifier
+        modifier
             .heightIn(min = AuraSizes.minTarget)
             .border(
                 width = if (focused) AuraSizes.focusBorderLoud else AuraSizes.hairline,

@@ -28,8 +28,8 @@ screen is designed for a D-pad, a sofa and a 10-foot view.
 - **Atmos first.** Aura asks Jellyfin for the original file and hands the bitstream to
   Media3, so an Atmos-capable TV/HDMI/AVR chain gets the real thing. No transcoding,
   no in-app volume, no crossfade.
-- **Built for the remote.** Focus rings you can see from across the room, BACK that
-  returns you to exactly where you were, and no screen that needs a keyboard.
+- **Built for the remote.** Visible focus rings, predictable D-pad movement, BACK that
+  restores your place, and a side rail that opens only with an explicit remote action.
 - **Looks like your music.** Artist, album and Now Playing screens take their colour
   scheme from the artwork, and covers glide between screens.
 
@@ -95,13 +95,19 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
   music never appears on Home, in search or in the caches.
 - **Android TV integration** — a Home-screen channel with recent and Atmos albums,
   system-wide search results, and `aura://item/…` deep links.
+- **Music screensaver** — select Aura in the TV's screensaver settings for a drifting
+  cover, synced lyrics or a full-screen visualizer, and a clock when nothing plays.
+  Settings > Screensaver can also show it inside Aura while music plays.
 - **Remote control** — Aura is a Jellyfin "Play On" target for any Jellyfin client, and
   serves a paired LAN link for **[Aura Remote](https://github.com/gahtv/aura-remote)**,
   a browser remote with queue, lyrics and on-screen mirroring.
+- **English and Italian** — the interface follows the TV's language.
 - **Fast starts** — library lists and the Atmos catalogue persist in a Room cache
   (24-hour lifetime, refreshable from Settings), and release builds ship a baseline
   profile. The optional **Fast library index** (Settings > Library) keeps the whole library
   list on the device, so browsing, sorting and search don't wait for the server.
+- **Smart playlists** — rule-based playlists (genre, artist, years, favourites, plays, date added)
+  in the Playlists tab, made with the remote and kept on the device. They need the Fast library index.
 
 ## Getting started
 
@@ -180,6 +186,7 @@ lyrics parsing, playback clock and queue rules, focus behaviour and theming.
 | Read next | |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | How the app is wired and the invariants that keep it working |
+| [Focus migration guide](docs/focus-migration-guide.md) | Focus contracts, Robolectric D-pad tests and TV fixture replays |
 | [Contributing](CONTRIBUTING.md) | Ground rules, device checks, baseline profile regeneration |
 | [Lyrics formats](docs/LYRICS.md) | Supported lyric sources, timing rules and limits |
 | [Remote control](docs/REMOTE-CONTROL.md) | Jellyfin remote target and the LAN mirror-link protocol |

@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.hans.aura.AuraApp
@@ -29,7 +30,8 @@ internal fun LibraryIndexSetting(app: AuraApp) {
     SettingsToggleRow(
         title = stringResource(R.string.index_title),
         subtitle = if (on) statusText(status) else stringResource(R.string.index_off),
-        checked = on
+        checked = on,
+        focusKey = "library_index"
     ) {
         on = !on
         Prefs.libraryIndex = on
@@ -44,7 +46,7 @@ private fun statusText(status: LibraryIndex.Status): String = when (status) {
         if (status.firstSync) R.string.index_building else R.string.index_updating, status.done, status.total
     )
     is LibraryIndex.Status.Ready -> pluralStringResource(
-        R.plurals.index_ready, status.tracks, status.tracks, relativeTime(status.refreshedAtMs)
+        R.plurals.index_ready, status.tracks, status.tracks, relativeTime(LocalResources.current, status.refreshedAtMs)
     )
     is LibraryIndex.Status.Failed -> stringResource(
         if (status.ready) R.string.index_refresh_failed else R.string.index_build_failed

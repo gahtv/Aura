@@ -1,5 +1,8 @@
 package com.hans.aura.data
 
+import com.hans.aura.model.MediaItem
+import com.hans.aura.model.MediaPage
+
 /**
  * The library backend the app browses and streams from.
  *
@@ -15,7 +18,7 @@ package com.hans.aura.data
  * expected to be a thin adapter over whatever it wraps, not to re-derive the
  * caching, filtering or paging rules that [MediaRepository] owns.
  */
-interface MusicSource {
+interface MusicSource : SourceBrowsePages {
 
     /** Stable id for logs and diagnostics ("jellyfin", "local", …). */
     val id: String
@@ -181,6 +184,19 @@ interface MusicSource {
      */
     fun motionArtworkUrl(itemId: String): String? = null
 
+    /**
+     * Resolves the motion artwork target for [itemId], or null when this item
+     * has no motion artwork.
+     *
+     * Defaults to wrapping [motionArtworkUrl] as [MotionArtworkType.Video] so
+     * video-backed sources that only override [servesMotionArtwork] and
+     * [motionArtworkUrl] keep working unchanged. Backends that need I/O to
+     * check whether an item has motion artwork (such as Jellyfin probing for an
+     * animated GIF primary image) override this instead.
+     */
+    suspend fun motionArtworkTarget(itemId: String): MotionArtworkTarget? =
+        motionArtworkUrl(itemId)?.let { MotionArtworkTarget(url = it, type = MotionArtworkType.Video) }
+
     // ---- Browse (mirrors MediaRepository, main-safe there) ------------------
 
     /** Last cached copy of [prefix] (null when absent or expired). */
@@ -216,6 +232,16 @@ interface MusicSource {
     fun cachedPage(key: String): PagedLibrary.Page?
 
     fun storePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean = false)
+
+    /** Accumulated library page for [key], or the cached list when no page is stored yet. */
+    suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? {
+        cachedPage(key)?.let { return MediaPage(it.items.toDomainItems(), it.total) }
+        val cached = cached(key).orEmpty()
+        if (cached.isEmpty()) return null
+        val items = if (sortBy == "Random") cached.distinctBy { it.id } else cached
+        storePage(key, items, Int.MAX_VALUE, requiresRefresh = true)
+        return MediaPage(items = items.toDomainItems(), total = Int.MAX_VALUE)
+    }
 
     /** Single item detail (never filtered: detail screens open for any id). */
     suspend fun item(itemId: String): JellyfinItem?
@@ -324,46 +350,4 @@ interface MusicSource {
 
     /** Library selection changed: selection-scoped caches must go. */
     fun clearCaches()
-}
-
-/** Backend-agnostic snapshot of the active session; always read live from [MusicSource.sessionSnapshot]. */
-data class SourceSessionSnapshot(
-    val serverUrl: String,
-    val userId: String,
-    val accessToken: String,
-    val deviceId: String,
-    val userName: String = ""
-)
-
-/** A playable resource: where to fetch it, and what to send with the request. */
-data class PlaybackTarget(
-    val url: String,
-    val headers: Map<String, String> = emptyMap()
-)
-
-/**
- * Process-wide handle on the source the container built.
- *
- * Media items are also assembled outside any container scope (the queue helper
- * is a top-level function, and the playback service is constructed by the
- * platform), so those call sites read the installed source from here instead of
- * assembling URLs themselves. [com.hans.aura.di.AppContainer] installs it once
- * during `Application.onCreate`, before any player or UI exists.
- */
-object MusicSources {
-
-    @Volatile
-    private var installed: MusicSource? = null
-
-    /** The source this process runs on; null only before startup / in JVM tests. */
-    val current: MusicSource? get() = installed
-
-    fun install(source: MusicSource) {
-        installed = source
-    }
-
-    /** Test hook: forget the installed source (a Robolectric app start installs one). */
-    fun reset() {
-        installed = null
-    }
 }

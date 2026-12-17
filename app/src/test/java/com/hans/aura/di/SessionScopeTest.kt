@@ -1,12 +1,19 @@
 package com.hans.aura.di
 
+import com.hans.aura.data.AtmosCatalog
+import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.FakeJellyfinApi
+import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
+import com.hans.aura.data.LibraryFilter
+import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.LyricLine
 import com.hans.aura.data.LyricsResult
 import com.hans.aura.data.MediaSource
 import com.hans.aura.data.MediaStream
+import com.hans.aura.model.Album
 import com.hans.aura.model.Track
+import com.hans.aura.ui.library.SortMode
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +84,39 @@ class SessionScopeTest {
     }
 
     @Test
+    fun `reset clears library view prefs and resets LibraryFilter and AtmosFilter session state`() = runTest {
+        val scope = SessionScope()
+        scope.libraryViewPrefs.setSortMode("Albums", SortMode.RANDOM)
+        scope.libraryViewPrefs.setAtmosOverride("Albums", true)
+        assertEquals(SortMode.RANDOM, scope.libraryViewPrefs.sortMode("Albums", "Albums"))
+        assertTrue(scope.libraryViewPrefs.atmosOverride("Albums"))
+
+        val generationBefore = LibraryFilter.sessionGenerationSnapshot
+        LibraryFilter.cursorStore.cursorPage(
+            FakeJellyfinApi(),
+            "u1",
+            LibraryFilter.ItemsQuery(includeItemTypes = "Audio", limit = 10),
+            listOf(LibraryRef("lib-music", "Music", "music"))
+        ) { _, _, _ -> ItemsResponse() }
+        assertEquals(1, LibraryFilter.cursorStore.size)
+        AtmosFilter.adopt(AtmosCatalog.Catalog(albumIds = setOf("a1"), trackIds = setOf("t1")))
+
+        scope.reset()
+
+        assertEquals(SortMode.TITLE, scope.libraryViewPrefs.sortMode("Albums", "Albums"))
+        assertFalse(scope.libraryViewPrefs.atmosOverride("Albums"))
+        assertEquals(generationBefore + 1, LibraryFilter.sessionGenerationSnapshot)
+        assertEquals(0, LibraryFilter.cursorStore.size)
+        AtmosFilter.setEnabled(true)
+        try {
+            assertFalse(AtmosFilter.keep(Album(id = "a1", name = "A1")))
+            assertFalse(AtmosFilter.keep(Track(id = "t1", name = "T1", durationMs = 1L)))
+        } finally {
+            AtmosFilter.setEnabled(false)
+        }
+    }
+
+    @Test
     fun `separate SessionScope instances do not share mutable state`() = runTest {
         val scopeA = SessionScope()
         val scopeB = SessionScope()
@@ -91,6 +131,8 @@ class SessionScopeTest {
         scopeA.favorites.adopt("a", true)
         scopeA.artworkSeeds.put("cover", 0xFFAA0000.toInt())
         scopeA.lrclib.cachedLookup(trackA) { LyricsResult.Instrumental }
+        scopeA.libraryViewPrefs.setSortMode("Albums", SortMode.RANDOM)
+        scopeA.libraryViewPrefs.setAtmosOverride("Albums", true)
 
         scopeB.libraryCache.put("k", listOf(itemB))
         scopeB.pagedLibrary.put("p", listOf(itemB), total = 1)
@@ -98,6 +140,8 @@ class SessionScopeTest {
         scopeB.favorites.adopt("b", true)
         scopeB.artworkSeeds.put("cover", 0xFF0000BB.toInt())
         scopeB.lrclib.cachedLookup(trackB) { LyricsResult.NotFound }
+        scopeB.libraryViewPrefs.setSortMode("Albums", SortMode.PLAY_COUNT)
+        scopeB.libraryViewPrefs.setAtmosOverride("Albums", false)
 
         scopeA.reset()
 
@@ -109,5 +153,7 @@ class SessionScopeTest {
         assertEquals(0xFF0000BB.toInt(), scopeB.artworkSeeds.get("cover"))
         assertEquals(LyricsResult.NotFound, scopeB.lrclib.cached("b"))
         assertNull(scopeB.lrclib.cached("a"))
+        assertEquals(SortMode.PLAY_COUNT, scopeB.libraryViewPrefs.sortMode("Albums", "Albums"))
+        assertFalse(scopeB.libraryViewPrefs.atmosOverride("Albums"))
     }
 }

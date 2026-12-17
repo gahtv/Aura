@@ -9,6 +9,9 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.toUiText
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,10 +35,10 @@ data class ArtistUiState(
     val contentLoading: Boolean = true,
     val atmosLoading: Boolean = true,
     val atmosView: Boolean = false,
-    val error: String? = null,
-    val albumsError: String? = null,
-    val topTracksError: String? = null,
-    val similarError: String? = null
+    val error: UiText? = null,
+    val albumsError: UiText? = null,
+    val topTracksError: UiText? = null,
+    val similarError: UiText? = null
 ) {
     fun shown(fallback: Artist): Artist = fetchedArtist ?: fallback
 
@@ -125,7 +128,7 @@ class ArtistViewModel(
                     _state.update { s -> s.copy(similar = it, similarError = null) }
                 }?.let { e ->
                     failures.add(e)
-                    _state.update { s -> s.copy(similarError = e.message ?: "Couldn't load from server") }
+                    _state.update { s -> s.copy(similarError = e.toUiText()) }
                 }
             }
             if (force || _state.value.albums == null) {
@@ -133,7 +136,7 @@ class ArtistViewModel(
                     _state.update { s -> s.copy(albums = it, albumsError = null) }
                 }?.let { e ->
                     failures.add(e)
-                    _state.update { s -> s.copy(albumsError = e.message ?: "Couldn't load from server") }
+                    _state.update { s -> s.copy(albumsError = e.toUiText()) }
                 }
             }
             if (force || _state.value.topTracks == null) {
@@ -141,12 +144,12 @@ class ArtistViewModel(
                     _state.update { s -> s.copy(topTracks = it, topTracksError = null) }
                 }?.let { e ->
                     failures.add(e)
-                    _state.update { s -> s.copy(topTracksError = e.message ?: "Couldn't load from server") }
+                    _state.update { s -> s.copy(topTracksError = e.toUiText()) }
                 }
             }
             if (failures.isNotEmpty() && !_state.value.hasContent) {
                 val error = failures.first()
-                _state.update { it.copy(error = error.message ?: "Couldn't load from server") }
+                _state.update { it.copy(error = error.toUiText()) }
             }
         }.also { job ->
             job.invokeOnCompletion { cause ->
@@ -171,7 +174,7 @@ class ArtistViewModel(
 
     private fun scanAtmos() {
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) { SourceQueries.atmosAlbumIds() }
             }.onSuccess { ids ->
                 _state.update { it.copy(atmosAlbumIds = ids) }

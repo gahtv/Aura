@@ -1,12 +1,15 @@
 package com.hans.aura.player.controller
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.toTracks
+import com.hans.aura.model.Track
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -22,6 +25,7 @@ import kotlinx.coroutines.launch
 class AutoplayPolicy(
     private val registry: QueueRegistry,
     private val scope: CoroutineScope,
+    private val toMediaItem: (track: Track, serverUrl: String) -> MediaItem,
     private val sourceProvider: () -> MusicSource? = { MusicSources.current },
     private val postMain: (block: () -> Unit) -> Unit
 ) {
@@ -60,7 +64,7 @@ class AutoplayPolicy(
         lastAutoplaySeed = seed
         autoplayInFlight = true
         scope.launch {
-            val added = runCatching {
+            val added = runCatchingCancellable {
                 source.instantMix(
                     seedId = seed,
                     userId = session.userId,

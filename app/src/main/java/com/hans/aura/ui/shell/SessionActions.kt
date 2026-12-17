@@ -2,9 +2,9 @@ package com.hans.aura.ui.shell
 
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AuthStore
-import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.Session
 import com.hans.aura.tvchannel.HomeChannelPublisher
+import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.player.PlayerConnection
 
 /** The three authenticated exit paths from Settings / debug hooks. */
@@ -39,12 +39,15 @@ internal fun endSession(
     val oldUrl = oldSession?.serverUrl ?: app.jellyfin.auth.lastServerUrl
     val oldHost = AuthStore.host(oldUrl)
     val playerItems = player.teardown()
+    app.container.player.value = null
+    // Dismiss any open long-press menu or playlist picker before its tracks or
+    // focus requesters can leak across sessions.
+    ContextMenuHost.close()
     // Nothing this session started may finish into the next one: cancel
     // in-flight mutations before any library store or credential is cleared.
     app.container.mutations.reset()
     val evictedCounts = app.container.session.reset()
     app.container.source.clearCaches()
-    LibraryFilter.onSessionChanged()
     app.container.libraryIndex.reset()
     app.container.waveforms.clear()
     HomeChannelPublisher.clear(app)
@@ -80,10 +83,11 @@ internal fun switchSession(
     // The old profile's in-flight writes must not land in the new profile's
     // library; cancel them before the session changes.
     player.teardown()
+    app.container.player.value = null
+    ContextMenuHost.close()
     app.container.mutations.reset()
     app.container.session.reset()
     app.container.source.clearCaches()
-    LibraryFilter.onSessionChanged()
     app.container.libraryIndex.reset()
     app.container.waveforms.clear()
     app.jellyfin.auth.save(target)

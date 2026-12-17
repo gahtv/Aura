@@ -13,6 +13,7 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
+import com.hans.aura.util.runCatchingCancellable
 
 /**
  * Debug deep-link wiring (adb extras, see ui/DebugNav.kt): jump straight to a
@@ -50,7 +51,7 @@ internal fun DebugWiring(
                 return@collect
             }
             if (link.autoplay) {
-                runCatching {
+                runCatchingCancellable {
                     val result = SourceQueries.randomTracks(limit = 1)
                     if (result.items.isNotEmpty()) player.playQueue(result.items, 0, resume = false)
                     android.util.Log.d(
@@ -66,38 +67,40 @@ internal fun DebugWiring(
             // logcat (AURA_MENU / AURA_QUEUE) so tests need no screenshots.
             link.menuItem?.let { itemId ->
                 kotlinx.coroutines.delay(1000)
-                runCatching {
+                runCatchingCancellable {
                     val item = SourceQueries.item(itemId) ?: error("Item not found: $itemId")
                     val spec = when (item) {
                         is Track -> ContextMenus.forTrack(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) },
-                            onOpenCollection = { nav.actions.onOpenCollection(it) }
+                            onOpenArtist = { nav.openArtist(it) },
+                            onOpenCollection = { nav.openCollection(it) }
                         )
                         is com.hans.aura.model.Album -> ContextMenus.forAlbum(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) }
+                            onOpenArtist = { nav.openArtist(it) }
                         )
                         is Playlist -> ContextMenus.forAlbum(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) }
+                            onOpenArtist = { nav.openArtist(it) }
                         )
                         is com.hans.aura.model.Genre -> ContextMenus.forAlbum(
                             app, player, this, item,
-                            onOpenArtist = { nav.actions.onOpenArtist(it) }
+                            onOpenArtist = { nav.openArtist(it) }
                         )
                         is com.hans.aura.model.Artist -> error("Item $itemId cannot open a track/album context menu")
                     }
                     android.util.Log.d(
                         "AURA_MENU",
-                        "open \"${spec.title}\" actions=${spec.actions.map { it.label }}"
+                        "open \"${spec.title}\" actions=${spec.actions.map { it.name }}"
                     )
                     ContextMenuHost.open(spec)
                     if (link.menuAction >= 0) {
                         kotlinx.coroutines.delay(500)
                         val action = spec.actions.getOrNull(link.menuAction)
-                        android.util.Log.d("AURA_MENU", "select[" + link.menuAction + "]=" + (action?.label ?: "OUT OF RANGE"))
-                        action?.onSelect?.invoke()
+                        android.util.Log.d("AURA_MENU", "select[" + link.menuAction + "]=" + (action?.name ?: "OUT OF RANGE"))
+                        val loadPicker = action?.loadPicker
+                        if (loadPicker == null) action?.onSelect?.invoke()
+                        else loadPicker()?.let { ContextMenuHost.openPicker(it) }
                         kotlinx.coroutines.delay(2000)
                         android.util.Log.d(
                             "AURA_QUEUE",

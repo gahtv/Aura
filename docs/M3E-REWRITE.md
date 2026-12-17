@@ -5,6 +5,8 @@
 > `SharedTransitionLayout` transitions, `AuraMotion` on `MotionScheme.expressive()`, the
 > `MusicSource` seam and immutable domain models. Version numbers below are the ones the
 > plan started from. For how the app works today, read [ARCHITECTURE.md](ARCHITECTURE.md).
+> The [coordinator-owned focus system](ARCHITECTURE.md#focus-system) supersedes
+> the Compose-only focus approach proposed below.
 
 Restarting Aura around Material 3 Expressive (M3E) and a modern Compose TV stack yields meaningful wins in frame-rate and cold-start performance, visual polish and focus fluidity, and architectural cleanliness — with one key TV-specific caveat around `tv-material` vs. mobile M3E.
 
@@ -50,7 +52,7 @@ Starting clean with M3 Expressive unlocks:
   - Legacy `AppRoot.kt` swaps screens abruptly via a plain `when (val top = nav.top)`.
   - Using `SharedTransitionLayout` + `AnimatedContent` lets album artwork smoothly expand from a Home shelf or Albums grid into the Album Detail header or Now Playing hero cover, and lets Now Playing glide cleanly into full-bleed Lyrics mode.
 - **Snappier, Zero-Delay Focus Navigation:**
-  - Legacy `FocusSupport.kt` relies on wall-clock retry timers (`delay(350)` on `BACK`, `delay(150) + repeat(5) { delay(100) }` on push, `delay(250) + repeat(6)` in `NowPlayingScreen`, `delay(60/80/150)` in the A–Z rail), making every push/pop feel ~200–350 ms sluggish.
+  - The old wall-clock focus retries made push/pop feel sluggish. The coordinator now uses bounded, observer-confirmed handoffs instead.
   - Building directly on modern Compose `focusRestorer` (with fallback lambdas), `focusGroup`, and layout-driven focus handoff (`onLayoutRectChanged` / `LaunchedEffect` after composition placement) makes D-pad focus snap instantaneously.
 - **Optional Layout Upgrade — Collapsible Navigation Rail vs. 960 dp Top Bar:**
   - Squeezing 5 tabs + Now Playing pill + Search + Settings into 960 dp (`TopBar.kt`) forced Genres inside Albums and Liked inside Tracks.

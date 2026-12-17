@@ -55,6 +55,7 @@ class AutoplayPolicyTest {
             registry = QueueRegistry(),
             scope = this,
             sourceProvider = { unsupported },
+            toMediaItem = { track, serverUrl -> toMediaItem(track, serverUrl, "Unknown artist") },
             postMain = { it() }
         )
 
@@ -93,6 +94,7 @@ class AutoplayPolicyTest {
             registry = registry,
             scope = this,
             sourceProvider = { supported },
+            toMediaItem = { track, serverUrl -> toMediaItem(track, serverUrl, "Unknown artist") },
             postMain = { it() }
         )
 

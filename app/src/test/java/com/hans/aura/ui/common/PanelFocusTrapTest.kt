@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -30,12 +34,15 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.Fixtures
 import com.hans.aura.ui.login.LoginScreen
 import com.hans.aura.ui.nowplaying.QueuePeekOverlay
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Rule
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,6 +67,41 @@ class PanelFocusTrapTest {
     @Test fun bioTrapsLeft() = assertTrapped(Panel.Bio, Key.DirectionLeft)
     @Test fun bioTrapsUp() = assertTrapped(Panel.Bio, Key.DirectionUp)
     @Test fun bioTrapsDown() = assertTrapped(Panel.Bio, Key.DirectionDown)
+
+    @Test
+    fun bioDpadScrollsDownThenUp() {
+        lateinit var frameClock: MonotonicFrameClock
+        val runtime = FocusRuntime(
+            uptimeMillis = { compose.mainClock.currentTime },
+            awaitHandoffFrame = { frameClock.withFrameNanos {} }
+        )
+        val open = mutableStateOf(false)
+        compose.setContent {
+            frameClock = checkNotNull(rememberCoroutineScope().coroutineContext[MonotonicFrameClock])
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                    if (open.value) {
+                        BioDialog("Biography", null, (1..100).joinToString("\n") { "Paragraph $it" }) {}
+                    }
+                }
+            }
+        }
+        compose.runOnIdle {
+            runtime.windowActive(true)
+            open.value = true
+        }
+        val body = compose.onNode(isFocused())
+        fun offset() = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        try {
+            val top = offset()
+            body.performKeyInput { pressKey(Key.DirectionDown) }
+            assertTrue(offset() > top)
+            body.performKeyInput { pressKey(Key.DirectionUp) }
+            assertEquals(top, offset(), 0f)
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
+    }
     @Test fun confirmTrapsRight() = assertTrapped(Panel.Confirm, Key.DirectionRight)
     @Test fun confirmTrapsLeft() = assertTrapped(Panel.Confirm, Key.DirectionLeft)
     @Test fun confirmTrapsUp() = assertTrapped(Panel.Confirm, Key.DirectionUp)
@@ -87,7 +129,7 @@ class PanelFocusTrapTest {
                         Panel.Bio -> BioDialog("Biography", null, "Biography text", { open.value = false })
                         Panel.Confirm -> ConfirmDialog("Confirm", "Continue?", "Proceed", {}, { open.value = false })
                         Panel.Context -> ContextMenuOverlay(
-                            ContextMenuSpec("Actions", actions = listOf(ContextAction("Action", onSelect = {}))), { open.value = false })
+                            ContextMenuSpec("Actions", actions = listOf(ContextAction("Action", R.string.menu_play_next, onSelect = {}))), { open.value = false })
                         Panel.Login -> LoginScreen(app, {}, debugDemoCode = "123456")
                         Panel.Queue -> {
                             BackHandler { open.value = false }
@@ -102,7 +144,7 @@ class PanelFocusTrapTest {
         when (panel) {
             Panel.Bio -> compose.onNode(isFocused() and hasAnyDescendant(hasText("Biography text"))).assertExists()
             Panel.Confirm, Panel.Login -> compose.onNodeWithText("Cancel").assertIsFocused()
-            Panel.Context -> compose.onNodeWithText("Action").assertIsFocused()
+            Panel.Context -> compose.onNodeWithText("Play next").assertIsFocused()
             Panel.Queue -> compose.onNodeWithText("Queued track").assertIsFocused()
         }
         compose.onNode(isFocused()).performKeyInput { pressKey(direction) }

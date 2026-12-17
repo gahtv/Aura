@@ -54,7 +54,7 @@ class RecentSearchFocusTest {
             compose.setContent {
                 InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
                     AuraTheme {
-                        SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                        SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                     }
                 }
             }
@@ -104,7 +104,7 @@ class RecentSearchFocusTest {
                         awaitCancellation()
                     }) {
                         AuraTheme {
-                            SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                            SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                         }
                     }
                 }

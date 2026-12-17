@@ -12,6 +12,9 @@ of their original releases, including the checks reported at the time.
   hold OK on a playlist to pin it to a row of its own.
 - **Start screen** — choose which screen a fresh launch opens on.
 - Home opens at its first row even when shelves load out of order.
+- D-pad navigation uses explicit focus rules across screens and overlays. The rail
+  no longer opens when content loses focus; BACK returns focus to the opener when
+  it is still available.
 - **Fast library index** — an opt-in local copy of the library (Settings > Library) so
   browsing, sorting and search no longer wait for the server, with background catch-up.
 
@@ -34,7 +37,7 @@ of their original releases, including the checks reported at the time.
 
 ## Also in the 0.7 rewrite
 
-- A side navigation rail replaces the top bar. It expands on D-pad focus and puts Home,
+- A side navigation rail replaced the top bar and put Home,
   Library, Genres, Liked, Search, Settings and Now Playing within reach.
 - Album and artist artwork seeds dark Material 3 colour schemes in HCT (hue, chroma,
   tone), giving artwork-led screens coordinated surfaces, text and accents.

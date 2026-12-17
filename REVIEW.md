@@ -59,6 +59,8 @@ Report correctness bugs before style issues.
 - `PausedAudioOutput`: after a passthrough pause, the resume path has to prepare again
   from `STATE_IDLE`.
 - `AutoplayPolicy` must not check `playWhenReady`.
+- The screensaver (`ui/screensaver/`) reads `AppContainer.player`. Flag a `PlayerConnection`
+  constructed there: connecting starts the playback service.
 - `playQueue(...)` is the only entry point for starting a queue. Queue mutations run
   on main and keep `QueueRegistry` in sync.
 
@@ -92,9 +94,10 @@ Report correctness bugs before style issues.
 ### Jellyfin API and serialization (`data/`)
 - Retrofit/kotlinx serialization uses the shared `JellyfinClient` `Json`, which sets
   `encodeDefaults = true`. A second `Json` instance, or one that drops that setting,
-  silently omits defaulted fields. That is how remote seek broke before. The hand-built
-  capabilities body in `PlaybackRemote.postCapabilities` is a deliberate exception,
-  because the Retrofit path didn't register capabilities reliably.
+  silently omits defaulted fields. That is how remote seek broke before.
+  `PlaybackRemote.postCapabilities` still uses a raw OkHttp POST (because the
+  Retrofit path didn't register capabilities reliably), encoding its `@Serializable`
+  DTO with `jellyfinJson`.
 - Retrofit `Response<T>` doesn't throw on 4xx/5xx. A mutation needs an `isSuccessful`
   check before it's treated as done.
 - Server mutations (playlists, favourites) must evict the affected `LibraryCache` keys.
@@ -116,7 +119,7 @@ Report correctness bugs before style issues.
 - Room (`CacheDatabase`, `app/schemas/`): bumping the schema version needs an exported
   schema JSON and a migration, or a deliberate and documented destructive fallback.
 
-### Navigation and focus (`ui/nav/`, `ui/AppRoot.kt`, `ui/common/FocusSupport.kt`)
+### Navigation and focus (`ui/nav/`, `ui/AppRoot.kt`, `ui/common/FocusRuntime.kt`)
 - A new destination is a `Screen` case plus a `ScreenMeta` entry. Flag a new
   string-to-screen `when` that duplicates `NavSpec`.
 - Saveable-state keys (`home`, `albums`, `col:<id>`, `artist:<id>`, `genre:<name>`)
@@ -128,13 +131,18 @@ Report correctness bugs before style issues.
   in-memory counter.
 - BACK is handled in `MainActivity.dispatchKeyEvent`, then by `BackHandler`. BACK must
   return focus and scroll to exactly where they were.
+- Route per-family focus through the coordinator and runtime, using stable leaf IDs,
+  authored directional edges, and content fallbacks. Flag rail entry without an explicit
+  LEFT or BACK and handoffs that treat request success as proof of focus. Do not add
+  screen-local focus retry loops or navigation ticks. See the
+  [focus migration guide](docs/focus-migration-guide.md) for tests and emulator tooling.
 - `.onFocusChanged {}` must come before `.clickable {}` / `.focusable()`.
 - A clickable control nested inside a focusable card or row can't be reached by D-pad.
   Flag it.
 - TV text fields need `singleLine = true` plus a `KeyboardOptions` imeAction. Material3
   `TextField`s in dialogs need an explicit `onPreviewKeyEvent` for DOWN.
-- Overlays are the last child of the screen-root `Box`, trap focus, and set
-  `OverlayVisibility.dialogOpen`.
+- In-app overlays are the last child of the screen-root `Box`. Modal scopes own focus
+  over the destination or rail, then return it to the opener or an authored fallback.
 - A `MutableStateFlow` counter used as an event trigger needs `.drop(1)`, or its
   initial value fires on cold start. That is how a 0-valued "open Now Playing" counter
   pushed the screen on every launch. Nullable request flows that are consumed and reset
@@ -175,7 +183,11 @@ Report correctness bugs before style issues.
   scale in `graphicsLayer`. Flag timer-driven focus hand-off and recomposition on every
   frame.
 - Heavy screens have a `ViewModel` exposing a `StateFlow` of a state data class.
-  Failures are shown with `UiError` and `ErrorPane`, never as an empty grid.
+  Failures are shown with `UiText` and `ErrorPane`, never as an empty grid.
+- User-visible text comes from `strings.xml`. Flag literals in composables, resolved text
+  in a `ViewModel`, and labels used as keys or in comparisons. A PR that adds English
+  strings without Italian ones is fine: do not flag the missing translation, which is
+  added later. Do flag an Italian string whose format arguments differ from the English.
 - `AuraTag` values in `util/AuraLog.kt` are a contract for the headless verification
   harness. Renaming or removing a tag is a breaking change.
 - Coil config (`RGB_565`, 20% memory cap, no crossfade) is set only in

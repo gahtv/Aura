@@ -8,7 +8,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -16,17 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
 import com.hans.aura.data.HomeLayouts
+import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeSection
 import com.hans.aura.ui.common.ContextAction
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuSpec
-import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
@@ -51,10 +49,8 @@ private fun title(section: HomeSection): Int = when (section) {
  * Move up / down / to top menu the queue uses. Focus stays on the moved row.
  */
 @Composable
-internal fun HomeLayoutSettings() {
+internal fun HomeLayoutSettings(layout: HomeLayout) {
     val resources = LocalResources.current
-    val layout by HomeLayouts.current.collectAsState()
-    val focusKeeper = remember { FocusKeeper() }
     val bringers = remember { HomeSection.entries.associateWith { BringIntoViewRequester() } }
     var moved by remember { mutableStateOf<HomeSection?>(null) }
 
@@ -68,8 +64,8 @@ internal fun HomeLayoutSettings() {
 
     fun openMoveMenu(section: HomeSection) {
         val index = layout.order.indexOf(section)
-        fun move(label: Int, icon: Int, to: Int) = if (!layout.canMove(section, to)) null else {
-            ContextAction(resources.getString(label), icon) {
+        fun move(name: String, label: Int, icon: Int, to: Int) = if (!layout.canMove(section, to)) null else {
+            ContextAction(name, label, icon) {
                 moved = section
                 HomeLayouts.update(layout.moved(section, to))
             }
@@ -78,10 +74,10 @@ internal fun HomeLayoutSettings() {
             ContextMenuSpec(
                 title = resources.getString(title(section)),
                 actions = listOfNotNull(
-                    move(R.string.home_move_up, R.drawable.ic_arrow_upward, index - 1),
+                    move("Move up", R.string.home_move_up, R.drawable.ic_arrow_upward, index - 1),
                     // Index 0 is the hero, which is pinned above the rows.
-                    move(R.string.home_move_to_top, R.drawable.ic_vertical_align_top, 1),
-                    move(R.string.home_move_down, R.drawable.ic_arrow_downward, index + 1)
+                    move("Move to top", R.string.home_move_to_top, R.drawable.ic_vertical_align_top, 1),
+                    move("Move down", R.string.home_move_down, R.drawable.ic_arrow_downward, index + 1)
                 )
             )
         )
@@ -100,7 +96,6 @@ internal fun HomeLayoutSettings() {
         layout.order.forEach { section ->
             key(section) {
                 val shown = layout.shows(section)
-                val requester = focusKeeper.requesterFor(section.key)
                 SettingsToggleRow(
                     title = stringResource(title(section)),
                     subtitle = when (section) {
@@ -109,12 +104,11 @@ internal fun HomeLayoutSettings() {
                         else -> null
                     },
                     checked = shown,
+                    focusKey = "home_layout:${section.key}",
                     modifier = Modifier
                         .bringIntoViewRequester(bringers.getValue(section))
-                        .focusRequester(requester)
                         .contextMenuKeys(
-                            if (section == HomeSection.HERO) null else ({ openMoveMenu(section) }),
-                            requester
+                            if (section == HomeSection.HERO) null else ({ openMoveMenu(section) })
                         ),
                     titleColor = if (shown) TextPrimary else TextSecondary,
                     onToggle = { HomeLayouts.update(layout.toggled(section)) }
@@ -122,7 +116,10 @@ internal fun HomeLayoutSettings() {
             }
         }
         Spacer(Modifier.height(AuraSpacing.sm))
-        androidx.tv.material3.Button(onClick = { HomeLayouts.reset() }) {
+        androidx.tv.material3.Button(
+            onClick = { HomeLayouts.reset() },
+            modifier = Modifier.settingsTarget("reset_home")
+        ) {
             androidx.tv.material3.Text(stringResource(R.string.home_settings_reset))
         }
         Spacer(Modifier.height(AuraSpacing.xl))

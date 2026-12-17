@@ -1,7 +1,10 @@
 package com.hans.aura.data
 
 import androidx.core.text.HtmlCompat
+import com.hans.aura.model.MediaItem
+import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Track as MediaTrack
+import kotlinx.coroutines.flow.Flow
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
@@ -35,6 +38,7 @@ class JellyfinSource(
     override val hasPlayHistory: Boolean = true
     override val playHistoryItemType: String = "Audio"
     override val supportsInstantMix: Boolean = true
+    override val servesMotionArtwork: Boolean = true
 
     override fun sessionSnapshot(): SourceSessionSnapshot? {
         val s = client.auth.session ?: return null
@@ -57,6 +61,7 @@ class JellyfinSource(
         ).items
 
     private val bios = ConcurrentHashMap<String, String>()
+    private val primaryImageIsGif = ConcurrentHashMap<String, Boolean>()
     private val serverLyrics = ConcurrentHashMap<Pair<String, Boolean>, List<LyricLine>>()
     private val webLyricsFound = ConcurrentHashMap<String, Boolean>()
     private val webLyricMatches = ConcurrentHashMap<String, WebLyricMatch>()
@@ -165,6 +170,40 @@ class JellyfinSource(
             .takeIf { it.isNotEmpty() }
     }
 
+    override suspend fun motionArtworkTarget(itemId: String): MotionArtworkTarget? {
+        if (itemId.isBlank()) return null
+        val serverUrl = client.auth.session?.serverUrl?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: return null
+        val cacheKey = "$serverUrl|$itemId"
+        val isGif = primaryImageIsGif[cacheKey] ?: probePrimaryImageIsGif(itemId)?.also {
+            primaryImageIsGif[cacheKey] = it
+        }
+        if (isGif != true) return null
+        // Omit maxWidth/format so Jellyfin serves the original animated GIF bytes untouched.
+        return MotionArtworkTarget(
+            url = "$serverUrl/Items/$itemId/Images/Primary",
+            type = MotionArtworkType.AnimatedImage
+        )
+    }
+
+    private suspend fun probePrimaryImageIsGif(itemId: String): Boolean? = try {
+        val response = client.api.headPrimaryImage(itemId)
+        when {
+            response.isSuccessful -> {
+                val mime = response.headers()["Content-Type"]
+                    ?.substringBefore(';')
+                    ?.trim()
+                mime.equals(GIF_MIME_TYPE, ignoreCase = true)
+            }
+            response.code() in 400..499 -> false
+            else -> null
+        }
+    } catch (c: kotlinx.coroutines.CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
+    }
+
     // ---- Streaming ---------------------------------------------------------
 
     override fun streamUri(itemId: String, container: String?, serverUrl: String?): String {
@@ -221,6 +260,33 @@ class JellyfinSource(
     override fun storePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean) =
         media.rawStorePage(key, items, total, requiresRefresh)
 
+    override suspend fun libraryPage(
+        key: String,
+        kind: String,
+        sortBy: String,
+        desc: Boolean,
+        likedOnly: Boolean,
+        atmos: Boolean,
+        letter: String?,
+        startIndex: Int,
+        limit: Int,
+        replace: Boolean,
+        valid: () -> Boolean
+    ): MediaPage<MediaItem> = media.libraryPage(
+        key, kind, sortBy, desc, likedOnly, atmos, letter, startIndex, limit, replace, valid
+    )
+
+    override suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? =
+        media.cachedLibraryPage(key, sortBy)
+
+    override fun libraryRevision(): Long = media.libraryRevisions.value
+
+    override fun libraryRevisions(): Flow<Long> = media.libraryRevisions
+
+    override fun playlistRevision(userId: String): Long = media.playlistRevisions.value[userId] ?: 0L
+
+    override fun playlistRevisions(): Flow<Map<String, Long>> = media.playlistRevisions
+
     override suspend fun item(itemId: String): JellyfinItem? = media.rawItem(itemId)?.also { item ->
         bios[itemId] = item.overview?.let {
             HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
@@ -273,6 +339,7 @@ class JellyfinSource(
 
     override fun clearCaches() {
         bios.clear()
+        primaryImageIsGif.clear()
         serverLyrics.clear()
         webLyricsFound.clear()
         webLyricMatches.clear()
@@ -282,6 +349,7 @@ class JellyfinSource(
     private companion object {
         /** Standard Authorization scheme the server expects (10.10+). */
         const val HEADER_AUTHORIZATION = "Authorization"
+        const val GIF_MIME_TYPE = "image/gif"
         val PLAIN_TEXT = "text/plain; charset=utf-8".toMediaType()
     }
 }

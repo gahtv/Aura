@@ -1,6 +1,8 @@
 package com.hans.aura.data
 
 import androidx.test.core.app.ApplicationProvider
+import com.hans.aura.model.Album
+import com.hans.aura.model.Track
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -735,6 +737,7 @@ class LibraryFilterTest {
         hide("lib-movies", "lib-playlists", "lib-mixed")
         val catalog = AtmosCatalog()
         catalog.clear()
+        AtmosFilter.resetCatalog()
         val tracks = mapOf<String?, List<JellyfinItem>>(
             "lib-music" to listOf(Fixtures.track("track").copy(albumId = "album"))
         )
@@ -744,13 +747,19 @@ class LibraryFilterTest {
             runBlocking { catalog.albumIds(failed, "u") }
         }
         assertEquals(0, catalog.size)
-        assertTrue(AtmosFilter.albumIds().isEmpty())
+        AtmosFilter.setEnabled(true)
+        try {
+            assertFalse(AtmosFilter.keep(Album(id = "album", name = "Album")))
 
-        val recovered = FakeJellyfinApi(itemsByParent = tracks)
-        assertEquals(setOf("album"), catalog.albumIds(recovered, "u"))
-        assertEquals(1, catalog.size)
-        assertEquals(setOf("track"), AtmosFilter.trackIds())
-        catalog.clear()
+            val recovered = FakeJellyfinApi(itemsByParent = tracks)
+            assertEquals(setOf("album"), catalog.albumIds(recovered, "u"))
+            assertEquals(1, catalog.size)
+            assertTrue(AtmosFilter.keep(Track(id = "track", name = "Track", durationMs = 1L)))
+        } finally {
+            AtmosFilter.setEnabled(false)
+            catalog.clear()
+            AtmosFilter.resetCatalog()
+        }
     }
 
     // ---- cache suffix -------------------------------------------------------

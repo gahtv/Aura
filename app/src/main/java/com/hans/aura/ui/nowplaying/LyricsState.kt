@@ -33,7 +33,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
+import com.hans.aura.R
+import com.hans.aura.ui.common.textLocale
 
 /**
  * Per-track lyrics state: what was loaded (line-synced and word-timed copies,
@@ -58,8 +61,8 @@ internal class LyricsState(initialOffsetMs: Long) {
     val listState = LazyListState()
     var followPaused by mutableStateOf(false)
     val offset = mutableStateOf(initialOffsetMs)
-    // Chip TEXT is kept after it hides so the fade-out does not empty the pill.
-    var offsetChip by mutableStateOf<String?>(null)
+    // The chip's offset is kept after it hides so the fade-out does not empty the pill.
+    var offsetChip by mutableStateOf<Long?>(null)
     var chipVisible by mutableStateOf(false)
     var chipTick by mutableIntStateOf(0)
 
@@ -70,8 +73,7 @@ internal class LyricsState(initialOffsetMs: Long) {
             .coerceIn(-Prefs.LYRICS_OFFSET_MAX_MS, Prefs.LYRICS_OFFSET_MAX_MS)
         offset.value = next
         Prefs.setLyricsOffsetMs(trackId, next)
-        offsetChip = if (next == 0L) "offset reset"
-        else "offset " + String.format(Locale.US, "%+.1fs", next / 1000.0)
+        offsetChip = next
         chipVisible = true
         chipTick++
         android.util.Log.i("AURA_LYRICS", "offset item=$trackId ms=$next")
@@ -161,6 +163,13 @@ internal fun rememberLyricsState(app: AuraApp, item: Track?): LyricsState {
  * now-playing chip. Never focusable — pure indicator.
  */
 @Composable
+private fun offsetLabel(offsetMs: Long): String {
+    if (offsetMs == 0L) return stringResource(R.string.lyrics_offset_reset)
+    val seconds = String.format(LocalResources.current.textLocale(), "%+.1f", offsetMs / 1000.0)
+    return stringResource(R.string.lyrics_offset, seconds)
+}
+
+@Composable
 internal fun LyricsOffsetChip(
     state: LyricsState,
     colors: androidx.tv.material3.ColorScheme,
@@ -174,7 +183,7 @@ internal fun LyricsOffsetChip(
     ) {
         val shape = AuraShapes.control
         androidx.tv.material3.Text(
-            text = state.offsetChip.orEmpty(),
+            text = state.offsetChip?.let { offsetLabel(it) }.orEmpty(),
             color = colors.onPrimary,
             fontSize = AuraTypography.bodySmall,
             fontWeight = FontWeight.SemiBold,

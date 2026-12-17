@@ -42,6 +42,7 @@ class LibraryCache {
             try {
                 Entry(row.savedAtMs, jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items))
             } catch (_: IllegalArgumentException) {
+                // Corrupt persisted cache row: drop it and let the caller refetch.
                 deleteList(fullKey)
                 null
             }
@@ -69,7 +70,7 @@ class LibraryCache {
     var lastManualRefreshAtMs: Long = 0L
         private set
 
-    /** Called once from AuraApp.onCreate; loads the persisted stamps. */
+    /** Called once during AppContainer / SessionScope setup; loads the persisted stamps. */
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
@@ -148,6 +149,7 @@ class LibraryCache {
                             jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items).any { it.id == itemId }
                         } == true
                     } catch (_: Exception) {
+                        // Unreadable cache row: evict conservatively since it may mention the item.
                         true
                     })
             }.forEach { deleteList(it) }

@@ -10,6 +10,9 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Genre
 import com.hans.aura.model.Track
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.toUiText
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +27,7 @@ private const val TAG = "AURA_GENRES_VM"
 @Immutable
 data class GenresUiState(
     val genres: List<Genre>? = null,
-    val error: String? = null
+    val error: UiText? = null
 )
 
 /** Genre grid backed by the repository scan of genres actually carried by tracks. */
@@ -44,13 +47,13 @@ class GenresViewModel(private val app: AuraApp) : ViewModel() {
     private fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) { SourceQueries.genres() }
             }.onSuccess { genres ->
                 _state.value = GenresUiState(genres = genres)
             }.onFailure { e ->
                 Log.w(TAG, "genre scan failed: ${e.message}")
-                _state.update { it.copy(error = e.message ?: "Couldn't load from server") }
+                _state.update { it.copy(error = e.toUiText()) }
             }
         }
     }
@@ -60,7 +63,7 @@ class GenresViewModel(private val app: AuraApp) : ViewModel() {
 data class GenreAlbumsUiState(
     val albums: List<Album>? = null,
     val tracks: List<Track>? = null,
-    val error: String? = null
+    val error: UiText? = null
 ) {
     val loading: Boolean get() = albums == null && tracks == null
 
@@ -96,7 +99,7 @@ class GenreAlbumsViewModel(
     private fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 val needAlbums = _state.value.albums == null
                 val needTracks = _state.value.tracks == null
                 val fetched = withContext(Dispatchers.IO) {
@@ -112,7 +115,7 @@ class GenreAlbumsViewModel(
                 fetched.second?.let { tracks -> _state.update { it.copy(tracks = tracks) } }
             }.onFailure { e ->
                 Log.w(TAG, "genre=$genreName load failed: ${e.message}")
-                _state.update { it.copy(error = e.message ?: "Couldn't load from server") }
+                _state.update { it.copy(error = e.toUiText()) }
             }
         }
     }

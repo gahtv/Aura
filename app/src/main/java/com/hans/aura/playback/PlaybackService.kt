@@ -1,39 +1,36 @@
 package com.hans.aura.playback
 
-import android.content.Context
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.hans.aura.AuraApp
 import com.hans.aura.BuildConfig
+import com.hans.aura.R
 import com.hans.aura.data.APP_NAME
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
-import com.hans.aura.data.ResumePoints
 import com.hans.aura.data.SourceSessionSnapshot
 import com.hans.aura.model.Track
-import com.hans.aura.data.Session
-import com.hans.aura.data.invalidateHistoryOnSuccess
 import com.hans.aura.player.controller.RepeatPlaybackAnchor
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
-import kotlinx.coroutines.cancel
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** A replayed track inside this window is not a second play. */
@@ -94,11 +91,6 @@ class PlaybackService : MediaSessionService() {
         val audioOutput = PausedAudioOutput(player)
         pausedAudioOutput = audioOutput
         player.addListener(audioOutput)
-        // Unity gain, always: downmixing/attenuating in the player would apply
-        // digital volume to the E-AC-3 JOC bitstream before the AVR sees it.
-        // Level belongs to the receiver, so re-assert it on every track change
-        // in case a platform path (audio focus duck) left it lowered. Volume
-        // normalization works on PCM inside the sink and never touches this.
         player.volume = 1f
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -115,7 +107,6 @@ class PlaybackService : MediaSessionService() {
                         sinkEncoded = app.container.audioTap.encoded
                     )
                 }
-                // Media3 1.6 deduplicates identical repeat transitions at the controller.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
                     mediaSession?.broadcastCustomCommand(
                         RepeatPlaybackAnchor.command, RepeatPlaybackAnchor.snapshot(player)
@@ -125,19 +116,16 @@ class PlaybackService : MediaSessionService() {
                     AuraLog.i(AuraTag.VOL, "restoring unity gain (was ${player.volume})")
                     player.volume = 1f
                 }
-                // A track start is the play event. Jellyfin learns it from the session
-                // reports; a backend with its own history has to be told.
                 val source = MusicSources.current ?: app.container.source
                 if (mediaItem == null || !source.hasPlayHistory) return
                 val id = mediaItem.mediaId
                 if (id.isBlank()) return
                 val now = System.currentTimeMillis()
                 val last = reportedPlays[id] ?: 0L
-                // Repeat-one on a short track would otherwise write a play every few seconds.
                 if (now - last < PLAY_REPORT_INTERVAL_MS) return
                 reportedPlays[id] = now
                 playScope.launch {
-                    runCatching { source.recordPlay(id) }
+                    runCatchingCancellable { source.recordPlay(id) }
                         .onFailure { AuraLog.w(AuraTag.PLAY, "play report failed id=$id") }
                 }
             }
@@ -145,10 +133,6 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player).build()
 
-        // Device-session side of playback: /Sessions/Playing* reports and the
-        // /socket remote-control channel are Jellyfin server concepts. A source
-        // without them gets neither, so nothing 404s on every tick and no
-        // socket reconnect loop is ever started.
         if (MusicSources.current?.reportsPlayState == true) {
             reporter = PlaybackReporter(
                 app.jellyfin,
@@ -157,10 +141,7 @@ class PlaybackService : MediaSessionService() {
                 libraryCache = app.container.session.libraryCache
             ) {
                 audioOutput.released
-            }
-                .also { it.start() }
-            // Insert remote items without interrupting playback; only start
-            // playing if the queue was empty beforehand.
+            }.also { it.start() }
             fun enqueue(items: List<Track>, at: Int) {
                 val wasEmpty = player.mediaItemCount == 0
                 val idx = if (wasEmpty) 0 else at
@@ -184,9 +165,6 @@ class PlaybackService : MediaSessionService() {
                         PlaybackRemote.MODE_APPEND_END ->
                             enqueue(items, player.mediaItemCount)
                         else -> {
-                            // Honour the sender's StartIndex: playing an album from
-                            // Jellyfin web arrives as the whole track list plus the
-                            // index of the chosen track.
                             player.setMediaItems(
                                 items.map { buildMediaItem(it) },
                                 startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
@@ -208,8 +186,6 @@ class PlaybackService : MediaSessionService() {
     private fun buildMediaItem(item: Track): MediaItem {
         val app = application as AuraApp
         val source = MusicSources.current ?: app.container.source
-        // The URI is the source's business, not the service's: a build can point
-        // at a different backend without this file changing.
         val uri = source.streamUri(
             itemId = item.id,
             container = item.container,
@@ -221,7 +197,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaMetadata(
                 androidx.media3.common.MediaMetadata.Builder()
                     .setTitle(item.name)
-                    .setArtist(item.artistNames.ifBlank { "Unknown artist" })
+                    .setArtist(item.artistNames.ifBlank { getString(R.string.unknown_artist) })
                     .setLoudness(item)
                     .build()
             )
@@ -230,10 +206,6 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildPlayer(app: AuraApp): ExoPlayer {
         val context = this
-
-        // Direct-play HTTP source. The Authorization header is resolved per
-        // DataSource creation, not once at service construction: a server switch
-        // or a re-sign-in must never stream with the previous token/host.
         val httpFactory = AuthDataSourceFactory { MusicSources.current?.sessionSnapshot() }
 
         val renderersFactory = NormalizingRenderersFactory(
@@ -297,11 +269,6 @@ class PlaybackService : MediaSessionService() {
 /**
  * DataSource factory that resolves the Jellyfin Authorization header EVERY time
  * a data source is created.
- *
- * The old code baked one header into the factory at service construction, so a
- * change of server or a re-sign-in kept streaming with the previous token and
- * the previous device id ("playback", which was not even this install's).
- * Reading session + device id lazily costs nothing and cannot go stale.
  */
 internal class AuthDataSourceFactory(
     private val snapshotProvider: () -> SourceSessionSnapshot? = { MusicSources.current?.sessionSnapshot() }
@@ -325,206 +292,5 @@ internal class AuthDataSourceFactory(
             )
         }
         return factory.createDataSource()
-    }
-}
-
-/**
- * Reports playback start/progress/stop to Jellyfin so server-side
- * play counts, "Recently Played" and resume positions stay accurate.
- */
-internal class PlaybackReporter(
-    private val jellyfin: com.hans.aura.data.JellyfinClient,
-    private val player: Player,
-    private val scope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
-    ),
-    private val onPlayReported: suspend (itemId: String) -> Unit = {},
-    private val libraryCache: com.hans.aura.data.LibraryCache? = null,
-    private val isOutputReleased: () -> Boolean = { false }
-) {
-    private var playSessionId: String = java.util.UUID.randomUUID().toString()
-    private var currentItemId: String? = null
-    private var handler: android.os.Handler? = null
-    private var session: Session? = null
-    private var lastProgressAt = 0L
-    private var lastPausedReported: Boolean? = null
-    private var lastProgressTicks = 0L
-    /** Last position seen for [currentItemId] — the stop report needs it. */
-    private var lastTicksForCurrent = 0L
-
-    fun start() {
-        if (MusicSources.current?.reportsPlayState == false) return
-        // The service belongs to the session that started it, including ticks during teardown.
-        val session = jellyfin.auth.session
-        this.session = session
-        val h = android.os.Handler(android.os.Looper.getMainLooper())
-        handler = h
-        h.post(object : Runnable {
-            override fun run() {
-                val p = player
-                val item = p.currentMediaItem
-                val idle = (p.playbackState == Player.STATE_IDLE && !isOutputReleased()) ||
-                    p.playbackState == Player.STATE_ENDED
-                if (item != null && (p.isPlaying || (!idle && !p.playWhenReady))) {
-                    // Playing, or parked on a prepared-but-paused track.
-                    val id = item.mediaId
-                    val paused = !p.isPlaying
-                    val ticks = p.currentPosition.coerceAtLeast(0) * 10_000L
-                    if (id != currentItemId) {
-                        AuraLog.i(AuraTag.REPORT, "start $id")
-                        currentItemId?.let { oldId ->
-                            // The position belongs to the OLD item: `ticks` here
-                            // is read from the player AFTER it switched to the
-                            // new track (0:00), which saved every skipped track
-                            // at position 0 and made resume-where-you-left-off
-                            // impossible. Use the last position seen for it.
-                            val oldTicks = lastTicksForCurrent.coerceAtLeast(0)
-                            // Capture the OLD play session id on THIS (main)
-                            // tick: `playSessionId` is reassigned below, and the
-                            // coroutine on Dispatchers.IO reads the field later —
-                            // it raced and stopped the NEW session instead of the
-                            // one being replaced.
-                            val oldSessionId = playSessionId
-                            session?.let { ResumePoints.save(it, oldId, oldTicks / 10_000L) }
-                            AuraLog.i(AuraTag.REPORT, "switch stop old=$oldId at=$oldTicks")
-                            scope.launch {
-                                runCatching {
-                                    jellyfin.api.reportPlaybackStopped(
-                                        com.hans.aura.data.PlaybackStopInfo(
-                                            itemId = oldId,
-                                            playSessionId = oldSessionId,
-                                            positionTicks = oldTicks,
-                                            mediaSourceId = oldId
-                                        )
-                                    ).invalidateHistoryOnSuccess(oldId, libraryCache)
-                                }.onFailure {
-                                    AuraLog.w(AuraTag.REPORT, "stop failed: ${it.message}")
-                                }
-                            }
-                        }
-                        currentItemId = id
-                        lastTicksForCurrent = ticks
-                        lastProgressTicks = ticks
-                        playSessionId = java.util.UUID.randomUUID().toString()
-                        lastProgressAt = android.os.SystemClock.elapsedRealtime()
-                        val report = com.hans.aura.data.PlaybackStartInfo(
-                            itemId = id,
-                            playSessionId = playSessionId,
-                            canSeek = true,
-                            isPaused = paused,
-                            positionTicks = ticks,
-                            mediaSourceId = id,
-                            nowPlayingQueue = queueSnapshot(p),
-                            repeatMode = repeatModeString(p),
-                            playbackOrder = playbackOrderString(p)
-                        )
-                        scope.launch {
-                            runCatching {
-                                val response = jellyfin.api.reportPlaybackStart(report).invalidateHistoryOnSuccess(id, libraryCache)
-                                if (response.isSuccessful && jellyfin.auth.session?.userId == session?.userId) {
-                                    onPlayReported(id)
-                                }
-                            }.onFailure {
-                                AuraLog.w(AuraTag.REPORT, "playbackStart failed: ${it.message}")
-                            }
-                        }
-                    } else {
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        // Push a progress report right away when paused state
-                        // flips so the web remote's play/pause stays in sync.
-                        lastTicksForCurrent = ticks
-                        val pausedChanged = lastPausedReported != paused
-                        if (pausedChanged) lastProgressAt = 0L
-                        if (now - lastProgressAt >= 10_000L) {
-                            // Paused heartbeats still report to Jellyfin, but only a
-                            // pause transition or seek changes the local bookmark.
-                            if (!paused || pausedChanged || ticks != lastProgressTicks) {
-                                session?.let { ResumePoints.save(it, id, ticks / 10_000L) }
-                            }
-                            lastProgressTicks = ticks
-                            lastPausedReported = paused
-                            lastProgressAt = now
-                            val report = com.hans.aura.data.PlaybackProgressInfo(
-                                itemId = id,
-                                playSessionId = playSessionId,
-                                isPaused = paused,
-                                positionTicks = ticks,
-                                mediaSourceId = id,
-                                nowPlayingQueue = queueSnapshot(p),
-                                repeatMode = repeatModeString(p),
-                                playbackOrder = playbackOrderString(p)
-                            )
-                            scope.launch {
-                                runCatching {
-                                    jellyfin.api.reportPlaybackProgress(report)
-                                }.onFailure {
-                                    AuraLog.w(AuraTag.REPORT, "progress failed: ${it.message}")
-                                }
-                            }
-                        }
-                    }
-                } else if (currentItemId != null && idle) {
-                    // Track ended or playback was stopped (incl. remote Stop):
-                    // clear the server session's NowPlayingItem.
-                    currentItemId?.let { oldId ->
-                        val ticks = p.currentPosition.coerceAtLeast(0) * 10_000L
-                        saveFinalPosition(oldId)
-                        // Capture before the coroutine reads it off-thread.
-                        val sessionId = playSessionId
-                        AuraLog.i(AuraTag.REPORT, "session stopped $oldId")
-                        currentItemId = null
-                        scope.launch {
-                            runCatching {
-                                jellyfin.api.reportPlaybackStopped(
-                                    com.hans.aura.data.PlaybackStopInfo(
-                                        itemId = oldId,
-                                        playSessionId = sessionId,
-                                        positionTicks = ticks,
-                                        mediaSourceId = oldId
-                                    )
-                                ).invalidateHistoryOnSuccess(oldId, libraryCache)
-                            }.onFailure {
-                                AuraLog.w(AuraTag.REPORT, "stop failed: ${it.message}")
-                            }
-                        }
-                    }
-                }
-                h.postDelayed(this, 1_000L)
-            }
-        })
-    }
-
-    private fun repeatModeString(p: Player): String = when (p.repeatMode) {
-        Player.REPEAT_MODE_ONE -> "RepeatOne"
-        Player.REPEAT_MODE_ALL -> "RepeatAll"
-        else -> "RepeatNone"
-    }
-
-    private fun playbackOrderString(p: Player): String = if (p.shuffleModeEnabled) "Shuffle" else "Default"
-
-    /** The player's queue as server QueueItems (Id only) for the web remote. */
-    private fun queueSnapshot(p: Player): List<com.hans.aura.data.QueueItem> =
-        (0 until p.mediaItemCount).map { com.hans.aura.data.QueueItem(id = p.getMediaItemAt(it).mediaId) }
-
-    fun onError(error: PlaybackException) {
-        AuraLog.e(
-            AuraTag.PLAY,
-            "playback error code=${error.errorCodeName} message=${error.message}"
-        )
-    }
-
-    private fun saveFinalPosition(itemId: String) {
-        val session = session ?: return
-        val position = if (player.currentMediaItem?.mediaId == itemId) player.currentPosition
-        else lastTicksForCurrent / 10_000L
-        ResumePoints.save(session, itemId, position)
-    }
-
-    fun stop() {
-        handler?.removeCallbacksAndMessages(null)
-        handler = null
-        currentItemId?.let(::saveFinalPosition)
-        currentItemId = null
-        scope.cancel()
     }
 }

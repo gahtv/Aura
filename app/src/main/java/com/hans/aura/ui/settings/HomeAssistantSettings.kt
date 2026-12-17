@@ -33,9 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -55,7 +52,12 @@ import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.data.ha.HomeAssistantClient
 import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.ui.common.AuraTextField
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.OverlayFocusScope
+import com.hans.aura.ui.common.focusTraceRegion
+import com.hans.aura.ui.common.overlayInputTrap
+import com.hans.aura.ui.common.rememberOverlayFocus
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
@@ -90,7 +92,9 @@ internal enum class HaDialogTarget { Credentials, Devices }
 internal fun HomeAssistantVolumeSection(
     haVolume: HomeAssistantVolumeController,
     configTick: Int = 0,
-    onOpenDialog: (HaDialogTarget, FocusRequester) -> Unit
+    advancedOpen: Boolean = false,
+    onToggleAdvanced: () -> Unit = {},
+    onOpenDialog: (HaDialogTarget) -> Unit
 ) {
     val state by haVolume.state.collectAsState()
     val serverUrl = remember(configTick, state.configured) { Prefs.effectiveHaServerUrl() }
@@ -99,9 +103,6 @@ internal fun HomeAssistantVolumeSection(
     var bridgeJellyfin by remember { mutableStateOf(Prefs.haBridgeJellyfinVolume) }
     var captureKeys by remember { mutableStateOf(Prefs.haCaptureVolumeKeys) }
     var showNpVolume by remember { mutableStateOf(Prefs.haShowNowPlayingVolume) }
-    var advancedOpen by remember { mutableStateOf(false) }
-    val serverRowFocus = remember { FocusRequester() }
-    val deviceRowFocus = remember { FocusRequester() }
 
     Column {
         Text("Home Assistant volume", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
@@ -117,6 +118,7 @@ internal fun HomeAssistantVolumeSection(
             title = "Enable Home Assistant volume",
             subtitle = "Volume changes route through the Home Assistant entity selected below.",
             checked = enabled,
+            focusKey = "ha_enabled",
             onToggle = {
                 enabled = !enabled
                 Prefs.haVolumeEnabled = enabled
@@ -129,8 +131,8 @@ internal fun HomeAssistantVolumeSection(
         HaActionRow(
             title = "Server & token",
             subtitle = serverUrl.ifBlank { "Not configured" },
-            modifier = Modifier.focusRequester(serverRowFocus),
-            onClick = { onOpenDialog(HaDialogTarget.Credentials, serverRowFocus) }
+            modifier = Modifier.settingsTarget("ha_server"),
+            onClick = { onOpenDialog(HaDialogTarget.Credentials) }
         ) {
             HaStatusBadge(state)
         }
@@ -143,8 +145,8 @@ internal fun HomeAssistantVolumeSection(
             } else {
                 "${Prefs.haEntityName.ifBlank { Prefs.haEntityId }}  ·  ${Prefs.haEntityId}"
             },
-            modifier = Modifier.focusRequester(deviceRowFocus),
-            onClick = { onOpenDialog(HaDialogTarget.Devices, deviceRowFocus) }
+            modifier = Modifier.settingsTarget("ha_device"),
+            onClick = { onOpenDialog(HaDialogTarget.Devices) }
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (state.supportsSet) HaTag("Set")
@@ -158,6 +160,7 @@ internal fun HomeAssistantVolumeSection(
             title = "Volume step",
             subtitle = "Per-press change for entities with absolute volume control. Press OK to cycle.",
             value = "$stepPercent%",
+            focusKey = "ha_step",
             onClick = {
                 val next = when (stepPercent) {
                     2 -> 5
@@ -177,6 +180,7 @@ internal fun HomeAssistantVolumeSection(
             subtitle = "Forward Jellyfin remote SetVolume / VolumeUp / VolumeDown / Mute " +
                 "commands to Home Assistant.",
             checked = bridgeJellyfin,
+            focusKey = "ha_bridge_jellyfin",
             onToggle = {
                 bridgeJellyfin = !bridgeJellyfin
                 Prefs.haBridgeJellyfinVolume = bridgeJellyfin
@@ -197,7 +201,8 @@ internal fun HomeAssistantVolumeSection(
         HaActionRow(
             title = "Advanced",
             subtitle = "TV remote key capture and the Now Playing volume button.",
-            onClick = { advancedOpen = !advancedOpen }
+            modifier = Modifier.settingsTarget("ha_advanced"),
+            onClick = onToggleAdvanced
         ) {
             Text(
                 if (advancedOpen) "Hide" else "Show",
@@ -212,6 +217,7 @@ internal fun HomeAssistantVolumeSection(
                 subtitle = "Off by default so your TV remote keeps direct HDMI-CEC control. " +
                     "Turn on to route hardware volume keys through Home Assistant.",
                 checked = captureKeys,
+                focusKey = "ha_capture_keys",
                 onToggle = {
                     captureKeys = !captureKeys
                     Prefs.haCaptureVolumeKeys = captureKeys
@@ -224,6 +230,7 @@ internal fun HomeAssistantVolumeSection(
                 title = "Show volume button on Now Playing",
                 subtitle = "Adds a volume control button to the Now Playing transport bar.",
                 checked = showNpVolume,
+                focusKey = "ha_show_np_volume",
                 onToggle = {
                     showNpVolume = !showNpVolume
                     Prefs.haShowNowPlayingVolume = showNpVolume
@@ -280,9 +287,15 @@ private fun HaCycleRow(
     title: String,
     subtitle: String,
     value: String,
+    focusKey: String,
     onClick: () -> Unit
 ) {
-    HaActionRow(title = title, subtitle = subtitle, onClick = onClick) {
+    HaActionRow(
+        title = title,
+        subtitle = subtitle,
+        modifier = Modifier.settingsTarget(focusKey),
+        onClick = onClick
+    ) {
         Text(
             value,
             fontSize = 15.sp,
@@ -315,15 +328,24 @@ private fun HaQuickTestBar(state: HaVolumeState, haVolume: HomeAssistantVolumeCo
         Spacer(Modifier.width(AuraSpacing.md))
         Text(readout, fontSize = 16.sp, color = if (muted) TextSecondary else TextPrimary)
         Spacer(Modifier.weight(1f))
-        androidx.tv.material3.Button(onClick = haVolume::volumeDown) {
+        androidx.tv.material3.Button(
+            onClick = haVolume::volumeDown,
+            modifier = Modifier.settingsTarget("ha_test_down")
+        ) {
             Text("Vol \u2212")
         }
         Spacer(Modifier.width(AuraSpacing.sm))
-        androidx.tv.material3.Button(onClick = haVolume::toggleMute) {
+        androidx.tv.material3.Button(
+            onClick = haVolume::toggleMute,
+            modifier = Modifier.settingsTarget("ha_test_mute")
+        ) {
             Text(if (muted) "Unmute" else "Mute")
         }
         Spacer(Modifier.width(AuraSpacing.sm))
-        androidx.tv.material3.Button(onClick = haVolume::volumeUp) {
+        androidx.tv.material3.Button(
+            onClick = haVolume::volumeUp,
+            modifier = Modifier.settingsTarget("ha_test_up")
+        ) {
             Text("Vol +")
         }
     }
@@ -365,19 +387,20 @@ private fun HaStatusBadge(state: HaVolumeState) {
 @Composable
 internal fun HaCredentialsDialog(
     haVolume: HomeAssistantVolumeController,
+    origin: FocusId? = null,
     onDismiss: () -> Unit
-) {
+) = OverlayFocusScope(Unit, origin = origin) {
     BackHandler { onDismiss() }
     val scope = rememberCoroutineScope()
+    val focus = rememberOverlayFocus("ha_credentials")
     var serverUrl by remember { mutableStateOf(Prefs.effectiveHaServerUrl()) }
     var token by remember { mutableStateOf(Prefs.effectiveHaAccessToken()) }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    val urlFocus = remember { FocusRequester() }
-    val tokenFocus = remember { FocusRequester() }
-    val saveFocus = remember { FocusRequester() }
+    val saveEnabled = !busy && serverUrl.isNotBlank() && token.isNotBlank()
+    val belowToken = if (saveEnabled) "save" else "cancel"
 
-    LaunchedEffect(Unit) { urlFocus.requestFocusOnFrame() }
+    focus.Entry("url")
 
     val saveAndTest: () -> Unit = saveAndTest@{
         val url = serverUrl.trim()
@@ -423,6 +446,7 @@ internal fun HaCredentialsDialog(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("ha_credentials")
             .background(AuraColors.DialogScrim),
         contentAlignment = Alignment.Center
     ) {
@@ -434,8 +458,7 @@ internal fun HaCredentialsDialog(
                 .border(AuraSizes.hairline, Border, AuraShapes.dialog)
                 // Trap the cursor: without this DOWN escapes to the settings
                 // list behind the scrim.
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup()
+                .overlayInputTrap()
                 .padding(AuraSpacing.xl)
         ) {
             Text("Home Assistant server", fontSize = AuraTypography.title, color = TextPrimary)
@@ -455,8 +478,7 @@ internal fun HaCredentialsDialog(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(urlFocus)
-                    .focusProperties { down = tokenFocus }
+                    .then(focus.target("url", down = "token", delegate = setOf(Dpad.Left, Dpad.Right)))
                     // A material3 TextField consumes direction keys for caret
                     // movement before focus search runs — route them in the
                     // preview pass (same pattern as the playlist dialogs).
@@ -464,7 +486,7 @@ internal fun HaCredentialsDialog(
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
                             Key.DirectionDown, Key.DirectionCenter, Key.Enter -> {
-                                tokenFocus.requestFocus()
+                                focus.move("token")
                                 true
                             }
                             else -> false
@@ -481,13 +503,16 @@ internal fun HaCredentialsDialog(
                 onKeyboardAction = { saveAndTest() },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(tokenFocus)
-                    .focusProperties { down = saveFocus }
+                    .then(focus.target("token", up = "url", down = belowToken, delegate = setOf(Dpad.Left, Dpad.Right)))
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
+                            Key.DirectionUp -> {
+                                focus.move("url")
+                                true
+                            }
                             Key.DirectionDown -> {
-                                saveFocus.requestFocus()
+                                focus.move(belowToken)
                                 true
                             }
                             Key.DirectionCenter, Key.Enter -> {
@@ -510,12 +535,15 @@ internal fun HaCredentialsDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)) {
                 androidx.tv.material3.Button(
                     onClick = saveAndTest,
-                    enabled = !busy && serverUrl.isNotBlank() && token.isNotBlank(),
-                    modifier = Modifier.focusRequester(saveFocus)
+                    enabled = saveEnabled,
+                    modifier = focus.target("save", enabled = saveEnabled, up = "token", right = "cancel")
                 ) {
                     Text(if (busy) "Testing\u2026" else "Save & test")
                 }
-                androidx.tv.material3.Button(onClick = onDismiss) {
+                androidx.tv.material3.Button(
+                    onClick = onDismiss,
+                    modifier = focus.target("cancel", up = "token", left = "save".takeIf { saveEnabled })
+                ) {
                     Text("Cancel")
                 }
             }
@@ -532,16 +560,17 @@ internal fun HaCredentialsDialog(
 @Composable
 internal fun HaEntityPickerDialog(
     haVolume: HomeAssistantVolumeController,
+    origin: FocusId? = null,
     onDismiss: () -> Unit
-) {
+) = OverlayFocusScope(Unit, origin = origin) {
     BackHandler { onDismiss() }
+    val focus = rememberOverlayFocus("ha_devices")
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var devices by remember { mutableStateOf<List<HaMediaPlayerInfo>>(emptyList()) }
     val url = Prefs.effectiveHaServerUrl()
     val token = Prefs.effectiveHaAccessToken()
     val configured = url.isNotBlank() && token.isNotBlank()
-    val firstRowFocus = remember { FocusRequester() }
 
     LaunchedEffect(configured) {
         if (!configured) {
@@ -563,13 +592,12 @@ internal fun HaEntityPickerDialog(
             }
         loading = false
     }
-    LaunchedEffect(devices) {
-        if (devices.isNotEmpty()) firstRowFocus.requestFocusOnFrame()
-    }
+    focus.Entry(if (devices.isNotEmpty()) "device:0" else "close", token = devices)
 
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("ha_devices")
             .background(AuraColors.DialogScrim),
         contentAlignment = Alignment.Center
     ) {
@@ -580,8 +608,7 @@ internal fun HaEntityPickerDialog(
                 .clip(AuraShapes.dialog)
                 .background(Surface)
                 .border(AuraSizes.hairline, Border, AuraShapes.dialog)
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup()
+                .overlayInputTrap()
                 .padding(AuraSpacing.xl)
         ) {
             Text("Choose a device", fontSize = AuraTypography.title, color = TextPrimary)
@@ -624,7 +651,11 @@ internal fun HaEntityPickerDialog(
                     devices.forEachIndexed { index, device ->
                         HaDeviceRow(
                             device = device,
-                            focusRequester = if (index == 0) firstRowFocus else null
+                            modifier = focus.target(
+                                key = "device:$index",
+                                up = if (index > 0) "device:${index - 1}" else null,
+                                down = if (index + 1 < devices.size) "device:${index + 1}" else "close"
+                            )
                         ) {
                             Prefs.haEntityId = device.entityId
                             Prefs.haEntityName = device.friendlyName
@@ -640,7 +671,13 @@ internal fun HaEntityPickerDialog(
             }
             Spacer(Modifier.height(AuraSpacing.lg))
             Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)) {
-                androidx.tv.material3.Button(onClick = onDismiss) {
+                androidx.tv.material3.Button(
+                    onClick = onDismiss,
+                    modifier = focus.target(
+                        key = "close",
+                        up = if (devices.isNotEmpty()) "device:${devices.lastIndex}" else null
+                    )
+                ) {
                     Text("Close")
                 }
             }
@@ -652,12 +689,12 @@ internal fun HaEntityPickerDialog(
 @Composable
 private fun HaDeviceRow(
     device: HaMediaPlayerInfo,
-    focusRequester: FocusRequester?,
+    modifier: Modifier = Modifier,
     onSelect: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(
                 if (focused) AuraColors.FocusedFill else Color.Transparent,
@@ -667,9 +704,6 @@ private fun HaDeviceRow(
                 width = if (focused) 2.dp else 0.dp,
                 color = if (focused) AuraColors.CursorRing else Color.Transparent,
                 shape = AuraShapes.control
-            )
-            .then(
-                if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             // Before the focus target, as everywhere else in the app.
             .onFocusChanged { focused = it.isFocused }

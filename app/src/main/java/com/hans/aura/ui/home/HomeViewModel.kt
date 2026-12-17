@@ -9,8 +9,9 @@ import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.HomePins
 import com.hans.aura.data.HomeSection
-import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.MusicSources
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.toUiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -49,7 +50,7 @@ data class HomeUiState(
     val artists: List<Artist>? = null,
     val playlists: List<Playlist>? = null,
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: UiText? = null,
     /** Only a backend with play history has these shelves at all. */
     val historyShelves: Boolean = false,
     /** Which sections to draw, and in what order. Shelves it does not need stay null. */
@@ -246,7 +247,7 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "shelf load failed: ${e.message}")
-                _state.update { it.copy(error = e.message ?: "Couldn't load from server") }
+                _state.update { it.copy(error = e.toUiText()) }
             } finally {
                 if (isActive) _state.update { it.copy(loading = false) }
             }
@@ -263,7 +264,7 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
                 Log.w(TAG, "shelf \"$name\" unavailable: ${e.message}")
                 // Remembered only so an all-empty Home can explain itself; a
                 // Home with other shelves loaded never shows this.
-                _state.update { it.copy(error = it.error ?: (e.message ?: "Couldn't load from server")) }
+                _state.update { it.copy(error = it.error ?: e.toUiText()) }
             }
             .getOrNull()
 
@@ -282,10 +283,7 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
                 // A lookup by id: a playlist deleted on the server is just not in the answer.
                 val items = shelf("pinned") {
                     SourceQueries.playlists(
-                        LibraryFilter.ItemsQuery(
-                            includeItemTypes = "Playlist", ids = pins.joinToString(","),
-                            recursive = true, limit = pins.size
-                        ), cacheKey = pinnedCacheKey(uid, pins)
+                        ids = pins, limit = pins.size, cacheKey = pinnedCacheKey(uid, pins)
                     ).items
                 }
                 if (items != null) _state.update {

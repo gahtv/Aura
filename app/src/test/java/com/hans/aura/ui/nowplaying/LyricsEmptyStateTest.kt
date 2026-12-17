@@ -1,35 +1,60 @@
 package com.hans.aura.ui.nowplaying
 
 import android.content.ComponentName
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
+import com.hans.aura.data.LyricCredits
+import com.hans.aura.data.LyricsResult
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.ProviderLyricMatch
 import com.hans.aura.data.ProviderLyricsResult
 import com.hans.aura.data.Session
+import com.hans.aura.data.TimedLyricLine
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.player.controller.PlaybackAnchor
+import com.hans.aura.ui.PlayerFocusSession
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,6 +125,339 @@ class LyricsEmptyStateTest {
     }
 
     @Test
+    fun dpadBrowsesLyricsWithoutNudgingTiming() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Starlight Drift")
+        ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        val originalSource = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by originalSource {
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) =
+                listOf(TimedLyricLine(1000, "First lyric"), TimedLyricLine(2000, "Second lyric"))
+        })
+        val runtime = FocusRuntime()
+        val offset = Prefs.lyricsOffsetMs(item.id)
+        Prefs.setLyricsOffsetMs(item.id, 0L)
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                            LyricsPane(app, player)
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            val timing = compose.onNodeWithText("Timing −0.5 s")
+            timing.performSemanticsAction(SemanticsActions.RequestFocus)
+            timing.assertIsFocused()
+
+            fun move(key: Int) {
+                compose.runOnIdle {
+                    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        assertTrue(runtime.dispatch(KeyEvent(action, key)) { false })
+                    }
+                }
+            }
+
+            val first = compose.onNodeWithText("First lyric")
+            val second = compose.onNodeWithText("Second lyric")
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            first.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            second.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_RIGHT)
+            second.assertIsFocused()
+            assertEquals(0L, Prefs.lyricsOffsetMs(item.id))
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            first.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            timing.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            assertEquals(-500L, Prefs.lyricsOffsetMs(item.id))
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            Prefs.setLyricsOffsetMs(item.id, offset)
+            MusicSources.install(originalSource)
+            player.teardown()
+        }
+    }
+
+    private fun withCoordinatedLyrics(
+        lines: List<TimedLyricLine>,
+        playing: Boolean = false,
+        check: (FocusRuntime, (Long) -> Unit) -> Unit
+    ) {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Starlight Drift")
+        ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_isPlaying").value = playing
+        val originalSource = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by originalSource {
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) = lines
+        })
+        lateinit var frameClock: MonotonicFrameClock
+        val runtime = FocusRuntime(
+            uptimeMillis = { compose.mainClock.currentTime },
+            awaitHandoffFrame = { frameClock.withFrameNanos {} }
+        )
+        try {
+            compose.setContent {
+                frameClock = checkNotNull(rememberCoroutineScope().coroutineContext[MonotonicFrameClock])
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                            Box(Modifier.height(300.dp)) { LyricsPane(app, player) }
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText(lines.first().text)).fetchSemanticsNodes().isNotEmpty()
+            }
+            @Suppress("UNCHECKED_CAST")
+            val clock = player.clock as MutableStateFlow<PlaybackAnchor>
+            check(runtime) { position -> compose.runOnIdle { clock.value = PlaybackAnchor(positionMs = position) } }
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            MusicSources.install(originalSource)
+            player.teardown()
+        }
+    }
+
+    private fun moveLyricFocus(runtime: FocusRuntime, direction: Int) {
+        compose.runOnIdle {
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                assertTrue(runtime.dispatch(KeyEvent(action, direction)) { false })
+            }
+        }
+    }
+
+    @Test
+    fun lyricFocusFollowsUntilVerticalBrowseAndResumesWithoutLosingLineFocus() =
+        withCoordinatedLyrics(List(60) { TimedLyricLine(it * 1000L, "Line $it") }) { runtime, seek ->
+            val first = compose.onNodeWithText("Line 0")
+            first.performSemanticsAction(SemanticsActions.RequestFocus)
+            first.assertIsFocused()
+            seek(25_000)
+            val current = compose.onNodeWithText("Line 25")
+            current.assertIsDisplayed().assertIsFocused()
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_UP)
+            val next = compose.onNodeWithText("Line 24")
+            next.assertIsFocused()
+            seek(50_000)
+            next.assertIsFocused()
+            compose.mainClock.advanceTimeBy(4_500)
+            compose.onNodeWithText("Line 50").assertIsDisplayed().assertIsFocused()
+        }
+
+    @Test
+    fun resumingFollowDuringABreakAnchorsCountdownAndFocusesPrecedingLyric() =
+        withCoordinatedLyrics(List(45) {
+            val start = it * 1000L + if (it > 20) 20_000L else 0L
+            TimedLyricLine(start, "Line $it", endMs = start + 800)
+        }) { runtime, seek ->
+            seek(8_000)
+            val active = compose.onNodeWithText("Line 8").assertIsDisplayed()
+            val slot = active.getUnclippedBoundsInRoot().top.value
+            active.performSemanticsAction(SemanticsActions.RequestFocus)
+            active.assertIsFocused()
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_UP)
+            val browsed = compose.onNodeWithText("Line 7")
+            browsed.assertIsFocused()
+            seek(30_000)
+            browsed.assertIsFocused()
+            compose.mainClock.advanceTimeBy(4_500)
+            compose.onNodeWithText("Line 20").assertIsDisplayed().assertIsFocused()
+            val countdown = compose.onNodeWithTag("lyric_break").assertIsDisplayed()
+            assertEquals(slot, countdown.getUnclippedBoundsInRoot().top.value, 1f)
+        }
+
+    @Test
+    fun resumingFollowNearEndOfPlayingBreakAnchorsNextLyricBeforeHighlight() =
+        withCoordinatedLyrics(List(45) {
+            val start = it * 1000L + if (it > 20) 20_000L else 0L
+            TimedLyricLine(start, "Line $it", endMs = start + 800)
+        }, playing = true) { runtime, seek ->
+            seek(8_000)
+            val active = compose.onNodeWithText("Line 8").assertIsDisplayed()
+            val slot = active.getUnclippedBoundsInRoot().top.value
+            active.performSemanticsAction(SemanticsActions.RequestFocus)
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_UP)
+            compose.onNodeWithText("Line 7").assertIsFocused()
+
+            seek(40_550)
+            compose.mainClock.advanceTimeBy(4_500)
+            val next = compose.onNodeWithText("Line 21").assertIsDisplayed()
+            assertEquals(slot, next.getUnclippedBoundsInRoot().top.value, 1f)
+            compose.onNodeWithText("Line 20").assertIsFocused()
+
+            seek(41_000)
+            next.assertIsFocused()
+        }
+
+    @Test
+    fun downOnLastLyricRevealsCreditsAndKeepsFocus() =
+        withCoordinatedLyrics(
+            List(25) { TimedLyricLine(it * 1000L, "Line $it", credits = LyricCredits(writers = listOf("Test writer"))) }
+        ) { runtime, seek ->
+            seek(24_000)
+            val last = compose.onNodeWithText("Line 24")
+            last.assertIsDisplayed()
+            last.performSemanticsAction(SemanticsActions.RequestFocus)
+            val credits = compose.onNodeWithText("Written by: Test writer")
+            credits.assertIsNotDisplayed()
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
+            credits.assertIsDisplayed()
+            last.assertIsFocused()
+        }
+
+    @Test
+    fun openingLyricsFocusesTheCurrentOffscreenLine() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Starlight Drift")
+        ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        @Suppress("UNCHECKED_CAST")
+        (player.clock as MutableStateFlow<PlaybackAnchor>).value = PlaybackAnchor(positionMs = 35_500L)
+        val originalSource = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by originalSource {
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) =
+                List(50) { TimedLyricLine(it * 1000L, "Lyric $it") }
+        })
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    NowPlayingScreen(app = app, player = player, onBack = {}, onOpenQueue = {})
+                }
+            }
+            val lyrics = compose.onNodeWithText("Lyrics")
+            lyrics.performSemanticsAction(SemanticsActions.RequestFocus)
+            lyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("Lyric 35").assertIsFocused()
+        } finally {
+            MusicSources.install(originalSource)
+            player.teardown()
+        }
+    }
+
+    @Test
+    fun everySyncedLineSeeksToItsTimestampAndBackRestoresLyrics() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Synced track")
+        val lines = List(22) { TimedLyricLine(2_000L + it * 4_000L, "Lyric ${it + 1}") }
+        val source = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by source {
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) = lines
+        })
+        try {
+            PlayerFocusSession(app, player, listOf(item)).use { session ->
+                compose.setContent {
+                    AuraTheme { NowPlayingScreen(app, player, onBack = {}, onOpenQueue = {}) }
+                }
+                val lyrics = compose.onNodeWithText("Lyrics")
+                lyrics.performSemanticsAction(SemanticsActions.RequestFocus)
+                for ((index, line) in lines.withIndex()) {
+                    lyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                    if (index > 0) {
+                        compose.onNodeWithText("Lyric $index").assertIsFocused()
+                            .performKeyInput { pressKey(Key.DirectionDown) }
+                    }
+                    compose.onNodeWithText("Lyric ${index + 1}").assertIsFocused()
+                        .performKeyInput { pressKey(Key.DirectionCenter) }
+                    compose.runOnIdle { assertEquals(line.startMs, session.engine.currentPosition) }
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    lyrics.assertIsFocused()
+                }
+            }
+        } finally {
+            MusicSources.install(source)
+            player.teardown()
+        }
+    }
+
+    @Test
+    fun loadingLyricsKeepsTrackAndBackNavigable() = checkLyricsExit(loading = true)
+
+    @Test
+    fun instrumentalLyricsKeepsTrackAndBackNavigable() = checkLyricsExit(instrumental = true)
+
+    @Test
+    fun missingLyricsKeepsTrackAndBackNavigable() = checkLyricsExit()
+
+    private fun checkLyricsExit(loading: Boolean = false, instrumental: Boolean = false) {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Without lyrics")
+        val source = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by source {
+            override val supportsProviderLyrics = true
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean): List<TimedLyricLine>? {
+                if (loading) awaitCancellation()
+                return null
+            }
+        })
+        ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        Prefs.lyricsWebFallback = instrumental
+        if (instrumental) runBlocking {
+            app.container.session.lrclib.cachedLookup(item) { LyricsResult.Instrumental }
+        }
+        try {
+            compose.setContent {
+                AuraTheme { NowPlayingScreen(app, player, onBack = {}, onOpenQueue = {}) }
+            }
+            val lyrics = compose.onNodeWithText("Lyrics")
+            lyrics.performSemanticsAction(SemanticsActions.RequestFocus)
+            val track = compose.onNodeWithText("Track")
+            val back = compose.onNodeWithText("Back")
+            fun open() {
+                lyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                when {
+                    loading -> compose.onNodeWithContentDescription("Loading lyrics").assertIsDisplayed()
+                    instrumental -> {
+                        compose.waitUntilAtLeastOneExists(hasText("Instrumental"), 5_000)
+                        compose.onNodeWithText("Instrumental").assertIsDisplayed()
+                    }
+                    else -> {
+                        compose.waitUntilAtLeastOneExists(hasText("No synced lyrics for this track"), 5_000)
+                        compose.onNodeWithText("No synced lyrics for this track").assertIsDisplayed()
+                    }
+                }
+            }
+            fun exitFromHeader() {
+                for (label in listOf("Track", "Find lyrics", "Add to playlist", "Queue")) {
+                    compose.onNodeWithText(label).assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+                }
+            }
+            open()
+            track.assertIsFocused()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            open()
+            track.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            open()
+            exitFromHeader()
+            back.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+            compose.onNodeWithText("Queue").assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+            back.assertIsFocused()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            open()
+            exitFromHeader()
+            back.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            lyrics.assertIsFocused()
+        } finally {
+            Prefs.lyricsWebFallback = false
+            app.container.session.lrclib.clear()
+            MusicSources.install(source)
+            player.teardown()
+        }
+    }
+
+    @Test
     fun backAfterSavingProviderLyricsRestoresFindLyricsFocus() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
@@ -145,7 +503,7 @@ class LyricsEmptyStateTest {
     }
 
     @Test
-    fun clearingTrackWhileInLyricsRestoresHiddenControlsAndShowsEmptyState() {
+    fun loadingAndClearingTrackInLyricsKeepExitControlsAvailable() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
@@ -167,12 +525,12 @@ class LyricsEmptyStateTest {
             compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
             compose.mainClock.advanceTimeByFrame()
 
-            // With an active track, top controls auto-hide after 6s.
+            // The lyrics header is a navigation target even after an idle cycle.
             compose.mainClock.advanceTimeBy(7_000, ignoreFrameDuration = true)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Track").assertDoesNotExist()
+            compose.onNodeWithText("Track").assertIsDisplayed()
 
-            // When playback clears, controls must return and no spinner should remain.
+            // When playback clears, controls remain and no spinner should remain.
             compose.runOnIdle { currentFlow.value = null }
             compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
             compose.mainClock.advanceTimeByFrame()

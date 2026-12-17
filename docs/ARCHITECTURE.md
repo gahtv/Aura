@@ -116,12 +116,15 @@ ui/nav/             Destinations.kt (Screen + ScreenMeta + NavSpec), NavActions.
                     (NavActions interface, NavState back stack)
 ui/shell/           NavigationRail.kt, MirrorWiring.kt, DebugWiring.kt, SessionActions.kt
 ui/player/          PlayerConnection.kt — the facade screens talk to
-ui/home|library|genres|collection|search|nowplaying|queue|playlist|login|settings/
+ui/home|library|genres|collection|search|nowplaying|queue|playlist|login|settings|smart/
                     screens; each heavy screen has a paired *ViewModel.kt
-ui/common/          Components, PillsAndBadges, FocusSupport, ContextMenu(s), ConfirmDialog,
+ui/common/          Components, PillsAndBadges, FocusCoordinator, FocusRuntime, ContextMenu(s), ConfirmDialog,
                     FitText, BioDialog, ErrorPane, NavRequests, SharedArtwork,
-                    ConnectedActions, AuraLoadingIndicator, MotionArtwork/MotionWindow
+                    ConnectedActions, AuraLoadingIndicator, MotionArtwork/MotionWindow,
+                    UiText (text a ViewModel hands to the UI)
 ui/visualizer/      Visualizer (reusable live styles), VisualizerMotion (ballistics)
+ui/screensaver/     MusicDreamService (system screensaver), IdleScreensaver (the same over
+                    the app), ScreensaverScreen (what both draw)
 ui/theme/           Theme (static scheme), Dynamic (artwork seed), DynamicScheme (HCT),
                     Tokens (incl. AuraMotion)
 ui/AppIntents.kt    parses SEARCH and VIEW intents (aura://item, search results)
@@ -212,17 +215,17 @@ Consequences that are easy to break:
 - Saveable-state keys stay **byte-identical** to the pre-refactor format (`home`, `albums`,
   `col:<id>`, `artist:<id>`, `genre:<name>`); focus restore depends on them.
 - `ui/nav/NavActions.kt` defines `NavActions` (back, tab, search, settings, now playing,
-  queue, genres, genre, collection, artist) and `NavState`, which owns the stack,
-  `pendingFocus` (set on push so a new screen claims focus) and `focusTick` (bumped on pop
-  so the revealed screen pulls focus back into content). Screens receive individual
-  callbacks from `AppRoot`; nothing navigates by calling a global.
+  queue, genres, genre, collection, artist) and `NavState`, which owns the stack.
+  The active entry's focus scope owns content entry and restoration. A pop from
+  rail-opened Now Playing has an explicit one-shot return to the rail. Screens receive
+  individual callbacks from `AppRoot`; nothing navigates by calling a global.
 - The stack is a `SnapshotStateList<StackEntry>` hosted by `NavDisplay`. Each `StackEntry`
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
 - A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
-  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
-  `pendingFocus`, so its content claims focus once loaded.
+  `NavSpec.startScreen`. A restored stack wins. The active destination establishes
+  focus when its content is ready.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations
@@ -239,10 +242,9 @@ Consequences that are easy to break:
   its stack after process death, while a switch to another profile starts fresh.
 
 `ui/AppRoot.kt` is the shell: auth gate, the destination host, the side navigation rail
-and the overlay hosts. `NavigationRail.kt` replaces the top bar: it expands when focused,
-offers root destinations, Search and Now Playing, and shows the current track when one
-is available. It is hidden on Now Playing only; it stays pinned while overlays are up
-(their focus traps keep D-pad focus inside the overlay).
+and the overlay hosts. `NavigationRail.kt` offers root destinations, Search and Now Playing,
+and shows the current track when one is available. Its compact column stays visible behind
+in-app overlays and is hidden on Now Playing.
 The non-screen wiring sits beside it in
 `ui/shell/`: `MirrorWiring` (publish state, honour remote navigation), `DebugWiring` (the
 debug extras) and `SessionActions.endSession` (session teardown).
@@ -254,18 +256,41 @@ to content, pop, dismiss overlay, or go from a root tab to Home) or the default 
 
 Screen state survives BACK through the two `NavDisplay` entry decorators (per-entry
 saveable state and ViewModel store) plus the session-scoped `SaveableStateHolder` for tab
-roots, keyed by `NavSpec.key` (byte-identical to the old keys). Exact-focus restore is a
-second layer: `FocusKeeper`
-(`ui/common/FocusSupport.kt`) holds per-item `FocusRequester`s, each card/row reports the
-focused id via `onFocused`, and `RestoreFocusOnBack` waits until the active destination
-has focusable content. It requests the saved item on a frame, falling back to the container
-when the target is unavailable.
+roots, keyed by `NavSpec.key` (byte-identical to the old keys). The focus runtime restores
+the remembered leaf separately from navigation and scroll state.
 
-Overlays are the last child of a screen-root `Box`, trap focus with
-`FocusRequester.Cancel`, and request focus shortly after composition. The
-navigation rail stays drawn while overlays are up — the focus trap, not rail
-visibility, keeps D-pad focus inside the dialog (user decision: the rail only
-comes off on Now Playing).
+### Focus system
+
+`ui/common/FocusCoordinator.kt` is the platform-independent state machine. It resolves
+input for the current owner and tracks target eligibility, observed focus, and one pending
+handoff. `FocusRuntime.kt` is the Android/Compose bridge: the activity supplies key and
+window events; destinations, modals and the rail register scopes; placed Compose leaves
+report their actual focus via observers.
+
+An open modal owns focus ahead of the destination and rail; the topmost modal wins.
+Otherwise the active destination owns content focus unless the user explicitly activates
+the rail. The rail can own input until the user returns to content or changes destination,
+but it is never a recovery target. Expansion requires an authored LEFT or BACK action
+(including BACK returning to a rail-opened destination's rail item); missing or lost
+content focus never opens it.
+
+Each family defines its own entry, directional boundaries and return targets using stable
+scope, region and item IDs. This includes Home and login, Library and Genres, detail,
+Search, Settings, dialogs and other overlays, and playback surfaces. Families define
+targets for loading, empty and error states where applicable. The runtime can reveal a
+lazy item within a bounded handoff, then requests it; a successful request is not enough.
+The handoff completes only after the intended target is observed focused. Later input,
+ownership changes and inactive windows cancel stale work. Dismissing a modal or returning
+from the rail restores the original leaf when eligible, otherwise an authored content
+fallback.
+
+The coordinator and runtime replace the old navigation ticks and screen-local focus
+retry loops. New focusable UI should use the existing family contract or define one.
+
+Test the coordinator in isolation, then exercise feature contracts in Robolectric with
+paired D-pad events and assertions on the actual focused node. Use [scripts/focus](../scripts/focus/README.md)
+for reproducible TV fixture replays, debug `AuraFocus` traces and screenshots. See the
+[focus migration guide](focus-migration-guide.md) for API examples and verification steps.
 
 ## Motion and transitions
 
@@ -422,9 +447,23 @@ Activity recreation but are cleared on profile switch, sign-out, or final Activi
 destruction. Explicit keys such as `"library:$kind:$userId"` and `"collection:$id:$userId"`
 keep different tabs and items from reusing each other's state within that session.
 
-Failures reach the user as `UiError` state rendered by `ui/common/ErrorPane.kt` (message +
+Failures reach the user as `UiText` state rendered by `ui/common/ErrorPane.kt` (message +
 Retry) on Home, Library, Collection, Artist, Genres and Search. The logging stays: a screen
 that fails shows a retry affordance instead of an empty grid.
+
+## Strings and languages
+
+User-visible text lives in `res/values/strings.xml` (English) and `res/values-it/` (Italian),
+and the app follows the system language. ViewModels, enums and data classes hold a resource id
+or a `UiText`, never resolved text; composables resolve it. Identifiers stay in Kotlin and in
+English: library kinds (`"Albums"`), cache and state keys, log text, the mirror protocol.
+To add a language, translate `strings.xml` including `language_tag`, which drives dates and
+decimals inside sentences.
+
+English is the reference. A change adds or edits English only: a string the translation does
+not have yet shows in English, and the translation catches up in its own change (lint lists
+the missing ones as `MissingTranslation` warnings). Only a change to a string's format
+arguments must update or delete the translated string too, or the translation would break.
 
 ### Home layout and pins
 
@@ -509,6 +548,24 @@ reset or a replaced cover made elsewhere can take until the next full pass; sear
 look at `OriginalTitle` or ask server search plugins; "Most played" treats never-played items
 as one group; Random is drawn once per browse, so its pages never repeat or miss an item.
 
+### Smart playlists
+
+`SmartPlaylists` stores rule definitions as JSON in `Prefs`, per server + user. They are user
+data, not cache: sign-out, profile switch and a library refresh keep them. Until the first
+change a profile has four ready-made ones. Tracks are never stored; `LibraryIndex.smartTracks`
+turns the rules into SQL on every open, so the index must be on and synced.
+
+They surface as a `Playlist` whose id starts with `smart:`. `MediaRepository` answers for those
+ids (item, rows, browse by parent) and never sends one to the server, so the detail screen,
+menus and playback need no second path. They are not offered as "Add to playlist" targets.
+
+The server has no image for them, so `SmartCover` draws one: four covers from
+`LibraryIndex.smartCovers`, a single cover when fewer albums match, an icon when none has artwork.
+
+The rule editor (`ui/smart`) is its own destination with a row graph in `SmartEditorFocus`:
+UP/DOWN reach the first control of the next row, LEFT/RIGHT stay in the row, and its pickers
+(`ChoiceDialog`) and confirmations are overlays that hand focus back to their opener.
+
 Large lists use 60-item pages, mapping Jellyfin's `TotalRecordCount` to the domain
 `MediaPage.total`. `PagedLibrary` holds browse state in-process.
 
@@ -559,8 +616,47 @@ metadata.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and
   `ACTION_VIEW` (`aura://item/...`, search-result content URIs) into an item route.
   Channel programs and search results open through these.
+- **Screensaver** — `MusicDreamService`, see [below](#screensaver).
 - **Debug deep links** — debuggable builds accept `--es aura_debug_screen <alias>` plus
   the extras documented in `ui/DebugNav.kt`; aliases come from `ScreenMeta.debugAlias`.
+
+### Screensaver
+
+`ScreensaverScreen` draws the cover, the lyrics (`LyricsPane`) or the visualizer, and a clock
+when nothing plays. It has two hosts, because neither covers both cases:
+
+- **`MusicDreamService`** runs when the user selected Aura in the system's screensaver settings
+  and the TV is idle with another app or the launcher in front. A dream window has no
+  lifecycle, saved-state or ViewModel owner, so the service supplies one per window and
+  destroys it on detach. `adb logcat -s AURA_DREAM` shows both hosts coming and going.
+- **`IdleScreensaver`** (Settings > Screensaver > Also inside Aura, off by default) draws over
+  the app after 5 minutes without a key while music plays. `KeepScreenOnWhilePlaying` sets
+  `FLAG_KEEP_SCREEN_ON`, and Android starts no dream while a visible window holds it. The flag
+  stays on purpose: a dreaming device still goes to sleep after its sleep timeout, whatever
+  wake locks are held, and that would end the music. Now Playing sets `lyricsOnScreen`, which
+  keeps it away while the current track's lyrics are up, unless it would show lyrics itself.
+
+Rules:
+
+- It reads `AppContainer.player`, the connection `AppRoot` published. It never constructs a
+  `PlayerConnection`: that would start `PlaybackService`, and its `AutoplayPolicy` would continue
+  an ended queue a second time. `endSession` and `switchSession` both empty the holder.
+- Without a player or a session there is only the clock: no covers, no requests.
+- While either screensaver is up, Play/Pause, Play, Pause, Next and Previous act on that player
+  and are kept, press and release, because some devices never pass a key the window returned to
+  the media session. They behave as the media session would: Play/Pause and Pause follow
+  `playWhenReady`, so they also cancel a start pending while a track buffers, and Previous
+  restarts a track past the restart threshold (`seekToPrevious`). Volume keys, and every media
+  key when there is no player, return `false` from `dispatchKeyEvent` for the platform. Any
+  other key only closes the screensaver. `MainActivity` asks `IdleScreensaver` before
+  `FocusRuntime.dispatch`, so neither the press that closes it nor its release moves the focus
+  underneath.
+- `BehindScreensaver` stops drawing the covered app and caps its lifecycle at `CREATED`. Anything
+  that animates per frame should follow `LocalLifecycleOwner`, as `Visualizer` and
+  `rememberPlaybackPosition` do. The context menu host sits inside it too, so that BACK
+  handlers register again in their original order.
+- Everything static drifts. A step changes a layer translation ten times a second, without
+  recomposition or layout.
 
 ## Lyrics, search, discovery
 
@@ -577,9 +673,10 @@ translation segments. Cue-only/inline-only Jellyfin lines without `Start` do not
 `LyricLine.endMs` / `TimedLyricLine.endMs` carry explicit line ends from TTML,
 Jellyfin cues or enhanced LRC; `foldBlankLines` folds blank synced rows into the
 previous line's end. `lyricBreaks` requires a gap of at least 4 seconds after all
-earlier vocals (including timed adlibs) end. `LyricsPane` gives the active break's
-non-focusable dots the current-line scroll anchor and removes current-line styling
-from the ended lyric. See [lyrics formats and timing](LYRICS.md) for edge cases.
+earlier vocals (including timed adlibs) end. `LyricsPane` anchors the non-focusable
+countdown during the gap and starts scrolling the next lyric before it lights up.
+Focus stays on a lyric rather than moving to the countdown. See
+[lyrics formats and timing](LYRICS.md) for edge cases.
 
 Search runs one query with `IncludeItemTypes=Audio,MusicAlbum,MusicArtist,Playlist` and splits
 results client-side into three stacked shelves — no tabs. The field auto-focuses on entry,
@@ -612,6 +709,8 @@ picking any other sort or filter clears the letter first.
 - `gradle/libs.versions.toml` — every dependency coordinate; no versions in the module file.
 - `app/lint-baseline.xml` + `abortOnError = true` — existing findings are frozen, a **new**
   lint error fails the build. Shrink the baseline over time rather than fixing 200 findings.
+  A string missing from a translation is only a warning; plurals and format arguments that do
+  not match English are errors, and `TranslationsTest` compares the format arguments too.
 - `scripts/check.sh` — the one command that must be green before anything lands:
   `:app:compileDebugKotlin --rerun-tasks` (without `--rerun-tasks` Gradle can report
   UP-TO-DATE and not compile the edit at all), then `:app:lintDebug`, then

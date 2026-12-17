@@ -31,32 +31,7 @@ internal data class StackEntry(
     val openedFromRail: Boolean = false
 ) : NavKey
 
-/**
- * The navigation surface screens get. Implemented over a back stack today
- * ([NavState]); screens only ever call these, so the stack can change shape
- * without touching screen signatures again.
- */
-internal interface NavActions {
-    fun onBack()
-    fun onSwitchLibraryCategory(target: Screen)
-    fun onOpenSearch()
-    fun onOpenNowPlaying()
-    fun onOpenQueue()
-    fun onOpenGenre(name: String)
-    fun onOpenCollection(item: CollectionItem)
-    fun onOpenArtist(item: MediaArtist)
-}
-
-/**
- * Back stack + focus bookkeeping for the whole app.
- *
- *  - [pendingFocus] is set when a screen is PUSHED, or when the initial stack
- *    (restored, or a configured start screen) is anything but Home alone, so
- *    the top entry claims focus on entry (TV has no automatic initial focus
- *    for new content).
- *  - [focusTick] is bumped on BACK so the revealed screen pulls focus back into
- *    its content.
- */
+/** Back stack for the whole app. */
 @Stable
 internal class NavState(
     /**
@@ -87,18 +62,8 @@ internal class NavState(
 
     val top: Screen get() = topEntry.screen
 
-    var pendingFocus by mutableStateOf(false)
+    var railReturnFrom by mutableStateOf<StackEntry?>(null)
         private set
-
-    var focusTick by mutableStateOf(0)
-        private set
-
-    var railFocusTick by mutableStateOf(0)
-        private set
-
-    private var restoreContentFocus by mutableStateOf(true)
-
-    val contentFocusTick: Int get() = if (restoreContentFocus) focusTick else 0
 
     var shareRailArtwork by mutableStateOf(false)
         private set
@@ -113,11 +78,6 @@ internal class NavState(
         lastLibraryTab = backing.asReversed()
             .map { (it as StackEntry).screen }
             .firstOrNull(NavSpec::isLibraryScreen) ?: Screen.Albums
-        // A restored stack deeper than Home was a pushed screen, so its top
-        // entry claims content focus like a fresh push would, and so does a
-        // start screen other than Home. A single-entry Home stack keeps
-        // cold-start behavior.
-        pendingFocus = backing.size > 1 || top != Screen.Home
     }
 
     private fun newEntry(screen: Screen, openedFromRail: Boolean = false) =
@@ -126,6 +86,7 @@ internal class NavState(
     private fun replaceStack(vararg screens: Screen) {
         require(screens.isNotEmpty())
         Snapshot.withMutableSnapshot {
+            railReturnFrom = null
             shareRailArtwork = false
             backing.clear()
             screens.forEach { backing.add(newEntry(it)) }
@@ -133,8 +94,8 @@ internal class NavState(
     }
 
     fun push(screen: Screen) {
+        railReturnFrom = null
         shareRailArtwork = false
-        pendingFocus = true
         backing.add(newEntry(screen))
     }
 
@@ -142,11 +103,12 @@ internal class NavState(
         if (backing.size > 1) {
             val popped = backing.removeAt(backing.lastIndex) as StackEntry
             shareRailArtwork = popped.openedFromRail
-            // A re-created destination must not replay the previous content handoff.
-            restoreContentFocus = !popped.openedFromRail
-            if (popped.openedFromRail) railFocusTick++ else focusTick++
-            pendingFocus = false
+            railReturnFrom = popped.takeIf { it.openedFromRail }
         }
+    }
+
+    fun consumeRailReturn(entry: StackEntry) {
+        if (railReturnFrom == entry) railReturnFrom = null
     }
 
     fun back() {
@@ -157,7 +119,6 @@ internal class NavState(
     fun selectTab(tab: Screen) {
         val target = if (tab == Screen.Albums) lastLibraryTab else tab
         if (target::class != top::class) {
-            pendingFocus = false
             replaceStack(target)
         }
     }
@@ -167,7 +128,6 @@ internal class NavState(
         if (NavSpec.isLibraryScreen(target)) {
             lastLibraryTab = target
             if (target::class != top::class) {
-                pendingFocus = false
                 replaceStack(target)
             }
         }
@@ -175,14 +135,13 @@ internal class NavState(
 
     fun openSearch() {
         if (top != Screen.Search) {
-            pendingFocus = true
             replaceStack(Screen.Search)
         }
     }
 
     fun openNowPlaying(fromRail: Boolean = false) {
         if (top != Screen.NowPlaying) {
-            pendingFocus = true
+            railReturnFrom = null
             shareRailArtwork = fromRail
             backing.add(newEntry(Screen.NowPlaying, openedFromRail = fromRail))
         }
@@ -190,48 +149,40 @@ internal class NavState(
 
     /**
      * Replace the stack with a Home-rooted jump (remote route or debug deep
-     * link). [bumpFocus] additionally asks the new screen to re-grab focus,
-     * which remote-driven jumps do.
+     * link).
      */
-    fun jumpTo(screen: Screen, bumpFocus: Boolean = false) {
-        pendingFocus = true
+    fun jumpTo(screen: Screen) {
         if (screen == Screen.Home) replaceStack(screen) else replaceStack(Screen.Home, screen)
-        if (bumpFocus) {
-            restoreContentFocus = true
-            focusTick++
-        }
     }
 
     /** BACK on a root tab other than Home: go Home instead of exiting. */
     fun resetToHome() {
-        pendingFocus = false
         if (backing.size == 1 && top == Screen.Home) return
         replaceStack(Screen.Home)
     }
 
-    val actions: NavActions = object : NavActions {
-        override fun onBack() = back()
-        override fun onSwitchLibraryCategory(target: Screen) = switchLibraryCategory(target)
-        override fun onOpenSearch() = openSearch()
-        override fun onOpenNowPlaying() = openNowPlaying()
-        override fun onOpenQueue() = push(Screen.Queue)
-        override fun onOpenGenre(name: String) = push(Screen.Genre(name))
-        override fun onOpenCollection(item: CollectionItem) {
-            PerfTrace.beginScreenLoad(
-                when (item) {
-                    is Album -> "album"
-                    is Playlist -> "playlist"
-                    else -> "genre"
-                }
-            )
-            push(Screen.Collection(item))
-        }
+    fun openQueue() = push(Screen.Queue)
 
-        override fun onOpenArtist(item: MediaArtist) {
-            PerfTrace.beginScreenLoad("artist")
-            push(Screen.Artist(item))
-        }
+    fun openGenre(name: String) = push(Screen.Genre(name))
+
+    fun openCollection(item: CollectionItem) {
+        PerfTrace.beginScreenLoad(
+            when (item) {
+                is Album -> "album"
+                is Playlist -> "playlist"
+                else -> "genre"
+            }
+        )
+        push(Screen.Collection(item))
     }
+
+    fun openArtist(item: MediaArtist) {
+        PerfTrace.beginScreenLoad("artist")
+        push(Screen.Artist(item))
+    }
+
+    /** A blank [id] starts a new smart playlist. */
+    fun editSmartPlaylist(id: String) = push(Screen.SmartPlaylistEditor(id))
 }
 
 /**

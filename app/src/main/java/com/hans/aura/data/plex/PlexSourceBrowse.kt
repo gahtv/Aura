@@ -435,8 +435,9 @@ internal suspend fun PlexSource.atmosTracksImpl(
     )
 }
 
-private suspend fun PlexSource.hydrateCatalogIds(ids: Set<String>): List<JellyfinItem> =
-    ids.chunked(METADATA_BATCH_SIZE).flatMap { chunk ->
+private suspend fun PlexSource.hydrateCatalogIds(ids: Set<String>): List<JellyfinItem> {
+    val missing = ids.filter { !metadataCache.containsKey(it) }
+    for (chunk in missing.chunked(METADATA_BATCH_SIZE)) {
         try {
             val container = client.api.metadata(chunk.joinToString(",")).mediaContainer
             recordAndMap(container.metadata)
@@ -444,20 +445,19 @@ private suspend fun PlexSource.hydrateCatalogIds(ids: Set<String>): List<Jellyfi
             throw c
         } catch (_: Exception) {
             // Fall back per-id only if a chunk fails (e.g. a deleted item in the batch).
-            chunk.mapNotNull { id ->
+            for (id in chunk) {
                 try {
-                    client.api.metadata(id).mediaContainer.metadata.firstOrNull()?.let { meta ->
-                        recordMetadata(meta)
-                        meta.toJellyfinItem()
-                    }
+                    client.api.metadata(id).mediaContainer.metadata.firstOrNull()?.let(::recordMetadata)
                 } catch (c: CancellationException) {
                     throw c
                 } catch (_: Exception) {
-                    null
+                    // Skip missing/deleted item so remaining Atmos entries still render.
                 }
             }
         }
     }
+    return ids.mapNotNull { metadataCache[it]?.toJellyfinItem() }
+}
 
 private fun List<JellyfinItem>.sortAtmosItems(sortBy: String, desc: Boolean): List<JellyfinItem> {
     val primary = sortBy.split(',').lastOrNull {

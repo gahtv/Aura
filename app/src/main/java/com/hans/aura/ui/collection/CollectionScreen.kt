@@ -69,6 +69,7 @@ import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.common.rememberBioFocus
 import com.hans.aura.ui.common.sharedArtwork
+import com.hans.aura.ui.common.tryRequestFocus
 import com.hans.aura.ui.nowplaying.AtmosBadge
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraDynamicTheme
@@ -168,6 +169,7 @@ private fun CollectionContent(
     val actionRegion = RegionId("collection_actions")
     fun trackId(index: Int, track: Track) =
         TargetKey(trackRowFocusId(track.id, entryOccurrences?.getOrNull(index) ?: 0))
+    var removedRow by remember(collection.id) { mutableStateOf<Pair<Int, TargetKey>?>(null) }
 
     if (runtime != null && focusScope != null) {
         FocusMaterializer(runtime, focusScope, trackRegion) { key ->
@@ -175,6 +177,18 @@ private fun CollectionContent(
                 row is TracklistRow.Track && trackId(row.position, row.track) == key
             }
             if (index >= 0) listState.scrollToItem(index)
+        }
+        LaunchedEffect(tracks, state.editInFlight, removedRow) {
+            val (index, removed) = removedRow ?: return@LaunchedEffect
+            if (state.editInFlight || tracks == null) return@LaunchedEffect
+            removedRow = null
+            if (runtime.actualTarget() != null ||
+                shownTracks.orEmpty().withIndex().any { trackId(it.index, it.value) == removed }
+            ) return@LaunchedEffect
+            val remaining = shownTracks.orEmpty()
+            val next = index.coerceAtMost(remaining.lastIndex)
+            if (next >= 0) runtime.enter(FocusId(focusScope, trackRegion, trackId(next, remaining[next])))
+            else playButtonFocus.tryRequestFocus()
         }
     }
 
@@ -370,10 +384,10 @@ private fun CollectionContent(
                     ) {
                         itemsIndexed(
                             items = rows,
-                            key = { idx, row ->
+                            key = { _, row ->
                                 when (row) {
                                     is TracklistRow.Disc -> "disc_${row.number}"
-                                    is TracklistRow.Track -> "track_${row.track.id}_$idx"
+                                    is TracklistRow.Track -> "track_${trackId(row.position, row.track).value}"
                                 }
                             },
                             contentType = { _, row ->
@@ -394,6 +408,7 @@ private fun CollectionContent(
                             val removeFromPlaylist: (() -> Unit)? =
                                 if (shown is Playlist && !state.editInFlight) {
                                     {
+                                        if (runtime != null && focusScope != null) removedRow = i to trackId(i, track)
                                         viewModel.removeFromPlaylist(
                                             trackId = track.id,
                                             occurrence = occurrence

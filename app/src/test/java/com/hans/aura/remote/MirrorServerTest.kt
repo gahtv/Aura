@@ -70,6 +70,11 @@ class MirrorServerTest {
         assertEquals("""{"error":"unauthorized"}""", body(control))
         assertNoStore(control)
 
+        val smart = httpRequest("GET", "/smart-playlists")
+        assertEquals("HTTP/1.1 401 Unauthorized", statusLine(smart))
+        assertEquals("""{"error":"unauthorized"}""", body(smart))
+        assertNoStore(smart)
+
         val unknown = httpRequest("GET", "/does-not-exist")
         assertEquals("HTTP/1.1 401 Unauthorized", statusLine(unknown))
         assertEquals("""{"error":"unauthorized"}""", body(unknown))
@@ -102,6 +107,17 @@ class MirrorServerTest {
             val stateBody = Json.parseToJsonElement(body(state)).jsonObject
             assertEquals(deviceName, stateBody.getValue("deviceName").jsonPrimitive.content)
             assertEquals("home", stateBody.getValue("screen").jsonPrimitive.content)
+
+            // Paired, but no feed yet (the app container has not started): the route answers 503.
+            val feed = MirrorServer.smartPlaylists
+            MirrorServer.smartPlaylists = null
+            val smart = try {
+                httpRequest("GET", "/smart-playlists", token = token)
+            } finally {
+                MirrorServer.smartPlaylists = feed
+            }
+            assertEquals("HTTP/1.1 503 Service Unavailable", statusLine(smart))
+            assertNoStore(smart)
 
             val unknown = httpRequest("GET", "/unknown", token = token)
             assertEquals("HTTP/1.1 404 Not Found", statusLine(unknown))

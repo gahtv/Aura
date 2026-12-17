@@ -90,6 +90,23 @@ class FocusCoordinatorTest {
         assertEquals(destination, coordinator.owner)
     }
 
+    @Test fun activatingDestinationReleasesRailSoEnterSucceeds() {
+        val search = ScopeId(5)
+        val searchField = leaf(search, "field")
+        coordinator.registerScope(rail, "activity", contract(ScopeKind.Rail, listOf(railHome)), ContentState.Ready)
+        coordinator.registerTarget(railHome, true)
+        coordinator.activateRail(rail, coordinator.decide(FocusInput("activity", Dpad.Left)))
+        assertEquals(rail, coordinator.owner)
+
+        coordinator.registerScope(search, "activity", contract(ScopeKind.Destination, listOf(searchField)), ContentState.Ready)
+        coordinator.registerTarget(searchField, true)
+        coordinator.activateDestination(search)
+        assertEquals(search, coordinator.owner)
+
+        val entered = coordinator.begin(listOf(searchField), FocusCause.Enter, 2) as HandoffEffect.Request
+        assertEquals(searchField, entered.target)
+    }
+
     private fun request(target: FocusId) =
         coordinator.begin(listOf(target), FocusCause.UserMove, 0) as HandoffEffect.Request
 

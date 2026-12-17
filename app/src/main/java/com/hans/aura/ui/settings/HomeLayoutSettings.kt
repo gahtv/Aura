@@ -64,8 +64,8 @@ internal fun HomeLayoutSettings(layout: HomeLayout) {
 
     fun openMoveMenu(section: HomeSection) {
         val index = layout.order.indexOf(section)
-        fun move(label: Int, icon: Int, to: Int) = if (!layout.canMove(section, to)) null else {
-            ContextAction(resources.getString(label), icon) {
+        fun move(name: String, label: Int, icon: Int, to: Int) = if (!layout.canMove(section, to)) null else {
+            ContextAction(name, label, icon) {
                 moved = section
                 HomeLayouts.update(layout.moved(section, to))
             }
@@ -74,10 +74,10 @@ internal fun HomeLayoutSettings(layout: HomeLayout) {
             ContextMenuSpec(
                 title = resources.getString(title(section)),
                 actions = listOfNotNull(
-                    move(R.string.home_move_up, R.drawable.ic_arrow_upward, index - 1),
+                    move("Move up", R.string.home_move_up, R.drawable.ic_arrow_upward, index - 1),
                     // Index 0 is the hero, which is pinned above the rows.
-                    move(R.string.home_move_to_top, R.drawable.ic_vertical_align_top, 1),
-                    move(R.string.home_move_down, R.drawable.ic_arrow_downward, index + 1)
+                    move("Move to top", R.string.home_move_to_top, R.drawable.ic_vertical_align_top, 1),
+                    move("Move down", R.string.home_move_down, R.drawable.ic_arrow_downward, index + 1)
                 )
             )
         )

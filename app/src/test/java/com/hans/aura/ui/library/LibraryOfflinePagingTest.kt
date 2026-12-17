@@ -27,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import com.hans.aura.ui.common.UiText
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w960dp-h540dp-land")
@@ -62,7 +63,7 @@ class LibraryOfflinePagingTest {
             }
             compose.waitUntil(timeoutMillis = 10_000) { model.state.value.error != null }
 
-            assertTrue(model.state.value.error.orEmpty().contains("503"))
+            assertTrue((model.state.value.error as UiText.Raw).value.contains("503"))
             assertFalse(model.state.value.loading)
             compose.onNodeWithText(album.name).assertExists()
             compose.onNodeWithContentDescription("Loading more library items").assertDoesNotExist()

@@ -120,8 +120,11 @@ ui/home|library|genres|collection|search|nowplaying|queue|playlist|login|setting
                     screens; each heavy screen has a paired *ViewModel.kt
 ui/common/          Components, PillsAndBadges, FocusSupport, ContextMenu(s), ConfirmDialog,
                     FitText, BioDialog, ErrorPane, NavRequests, SharedArtwork,
-                    ConnectedActions, AuraLoadingIndicator, MotionArtwork/MotionWindow
+                    ConnectedActions, AuraLoadingIndicator, MotionArtwork/MotionWindow,
+                    UiText (text a ViewModel hands to the UI)
 ui/visualizer/      Visualizer (reusable live styles), VisualizerMotion (ballistics)
+ui/screensaver/     MusicDreamService (system screensaver), IdleScreensaver (the same over
+                    the app), ScreensaverScreen (what both draw)
 ui/theme/           Theme (static scheme), Dynamic (artwork seed), DynamicScheme (HCT),
                     Tokens (incl. AuraMotion)
 ui/AppIntents.kt    parses SEARCH and VIEW intents (aura://item, search results)
@@ -445,9 +448,23 @@ Activity recreation but are cleared on profile switch, sign-out, or final Activi
 destruction. Explicit keys such as `"library:$kind:$userId"` and `"collection:$id:$userId"`
 keep different tabs and items from reusing each other's state within that session.
 
-Failures reach the user as `UiError` state rendered by `ui/common/ErrorPane.kt` (message +
+Failures reach the user as `UiText` state rendered by `ui/common/ErrorPane.kt` (message +
 Retry) on Home, Library, Collection, Artist, Genres and Search. The logging stays: a screen
 that fails shows a retry affordance instead of an empty grid.
+
+## Strings and languages
+
+User-visible text lives in `res/values/strings.xml` (English) and `res/values-it/` (Italian),
+and the app follows the system language. ViewModels, enums and data classes hold a resource id
+or a `UiText`, never resolved text; composables resolve it. Identifiers stay in Kotlin and in
+English: library kinds (`"Albums"`), cache and state keys, log text, the mirror protocol.
+To add a language, translate `strings.xml` including `language_tag`, which drives dates and
+decimals inside sentences.
+
+English is the reference. A change adds or edits English only: a string the translation does
+not have yet shows in English, and the translation catches up in its own change (lint lists
+the missing ones as `MissingTranslation` warnings). Only a change to a string's format
+arguments must update or delete the translated string too, or the translation would break.
 
 ### Home layout and pins
 
@@ -600,8 +617,47 @@ metadata.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and
   `ACTION_VIEW` (`aura://item/...`, search-result content URIs) into an item route.
   Channel programs and search results open through these.
+- **Screensaver** — `MusicDreamService`, see [below](#screensaver).
 - **Debug deep links** — debuggable builds accept `--es aura_debug_screen <alias>` plus
   the extras documented in `ui/DebugNav.kt`; aliases come from `ScreenMeta.debugAlias`.
+
+### Screensaver
+
+`ScreensaverScreen` draws the cover, the lyrics (`LyricsPane`) or the visualizer, and a clock
+when nothing plays. It has two hosts, because neither covers both cases:
+
+- **`MusicDreamService`** runs when the user selected Aura in the system's screensaver settings
+  and the TV is idle with another app or the launcher in front. A dream window has no
+  lifecycle, saved-state or ViewModel owner, so the service supplies one per window and
+  destroys it on detach. `adb logcat -s AURA_DREAM` shows both hosts coming and going.
+- **`IdleScreensaver`** (Settings > Screensaver > Also inside Aura, off by default) draws over
+  the app after 5 minutes without a key while music plays. `KeepScreenOnWhilePlaying` sets
+  `FLAG_KEEP_SCREEN_ON`, and Android starts no dream while a visible window holds it. The flag
+  stays on purpose: a dreaming device still goes to sleep after its sleep timeout, whatever
+  wake locks are held, and that would end the music. Now Playing sets `lyricsOnScreen`, which
+  keeps it away while the current track's lyrics are up, unless it would show lyrics itself.
+
+Rules:
+
+- It reads `AppContainer.player`, the connection `AppRoot` published. It never constructs a
+  `PlayerConnection`: that would start `PlaybackService`, and its `AutoplayPolicy` would continue
+  an ended queue a second time. `endSession` and `switchSession` both empty the holder.
+- Without a player or a session there is only the clock: no covers, no requests.
+- While either screensaver is up, Play/Pause, Play, Pause, Next and Previous act on that player
+  and are kept, press and release, because some devices never pass a key the window returned to
+  the media session. They behave as the media session would: Play/Pause and Pause follow
+  `playWhenReady`, so they also cancel a start pending while a track buffers, and Previous
+  restarts a track past the restart threshold (`seekToPrevious`). Volume keys, and every media
+  key when there is no player, return `false` from `dispatchKeyEvent` for the platform. Any
+  other key only closes the screensaver. `MainActivity` asks `IdleScreensaver` before
+  `FocusRuntime.dispatch`, so neither the press that closes it nor its release moves the focus
+  underneath.
+- `BehindScreensaver` stops drawing the covered app and caps its lifecycle at `CREATED`. Anything
+  that animates per frame should follow `LocalLifecycleOwner`, as `Visualizer` and
+  `rememberPlaybackPosition` do. The context menu host sits inside it too, so that BACK
+  handlers register again in their original order.
+- Everything static drifts. A step changes a layer translation ten times a second, without
+  recomposition or layout.
 
 ## Lyrics, search, discovery
 
@@ -654,6 +710,8 @@ picking any other sort or filter clears the letter first.
 - `gradle/libs.versions.toml` — every dependency coordinate; no versions in the module file.
 - `app/lint-baseline.xml` + `abortOnError = true` — existing findings are frozen, a **new**
   lint error fails the build. Shrink the baseline over time rather than fixing 200 findings.
+  A string missing from a translation is only a warning; plurals and format arguments that do
+  not match English are errors, and `TranslationsTest` compares the format arguments too.
 - `scripts/check.sh` — the one command that must be green before anything lands:
   `:app:compileDebugKotlin --rerun-tasks` (without `--rerun-tasks` Gradle can report
   UP-TO-DATE and not compile the edit at all), then `:app:lintDebug`, then

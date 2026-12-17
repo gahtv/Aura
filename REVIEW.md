@@ -59,6 +59,8 @@ Report correctness bugs before style issues.
 - `PausedAudioOutput`: after a passthrough pause, the resume path has to prepare again
   from `STATE_IDLE`.
 - `AutoplayPolicy` must not check `playWhenReady`.
+- The screensaver (`ui/screensaver/`) reads `AppContainer.player`. Flag a `PlayerConnection`
+  constructed there: connecting starts the playback service.
 - `playQueue(...)` is the only entry point for starting a queue. Queue mutations run
   on main and keep `QueueRegistry` in sync.
 
@@ -180,7 +182,11 @@ Report correctness bugs before style issues.
   scale in `graphicsLayer`. Flag timer-driven focus hand-off and recomposition on every
   frame.
 - Heavy screens have a `ViewModel` exposing a `StateFlow` of a state data class.
-  Failures are shown with `UiError` and `ErrorPane`, never as an empty grid.
+  Failures are shown with `UiText` and `ErrorPane`, never as an empty grid.
+- User-visible text comes from `strings.xml`. Flag literals in composables, resolved text
+  in a `ViewModel`, and labels used as keys or in comparisons. A PR that adds English
+  strings without Italian ones is fine: do not flag the missing translation, which is
+  added later. Do flag an Italian string whose format arguments differ from the English.
 - `AuraTag` values in `util/AuraLog.kt` are a contract for the headless verification
   harness. Renaming or removing a tag is a breaking change.
 - Coil config (`RGB_565`, 20% memory cap, no crossfade) is set only in

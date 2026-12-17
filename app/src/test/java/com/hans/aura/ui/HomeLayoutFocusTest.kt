@@ -334,7 +334,7 @@ class HomeLayoutFocusTest {
         card.requestFocus()
         hold(compose.onNode(isFocused() and hasText("List 1")))
         settleFocus()
-        val pinIndex = requireNotNull(ContextMenuHost.current).actions.indexOfFirst { it.label == "Pin to Home" }
+        val pinIndex = requireNotNull(ContextMenuHost.current).actions.indexOfFirst { it.name == "Pin to Home" }
         repeat(pinIndex) { dispatchDpad(KeyEvent.KEYCODE_DPAD_DOWN) }
         compose.onNode(hasText("Pin to Home") and isFocusable()).assertIsFocused()
         choose("Pin to Home")

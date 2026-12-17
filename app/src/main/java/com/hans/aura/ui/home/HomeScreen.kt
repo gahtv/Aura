@@ -63,6 +63,9 @@ import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraSpacing
 import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
+import com.hans.aura.ui.common.resolve
 
 internal data class HomeRow(
     val key: String,
@@ -243,11 +246,11 @@ fun HomeScreen(
             val status = HomeRow("status", "status", null, control = true) { _, focus ->
                 val modifier = focus.modifier(focus.slots("status").single(), opensRail = !state.loading)
                 if (state.loading) {
-                    Text("Loading shelves…", modifier = modifier.focusable().padding(AuraSpacing.lg))
+                    Text(stringResource(R.string.home_loading_shelves), modifier = modifier.focusable().padding(AuraSpacing.lg))
                 } else {
                     ErrorPane(
-                        message = if (fullError) "Couldn't load from server" else "No music to show",
-                        detail = state.error,
+                        message = stringResource(if (fullError) R.string.error_load else R.string.home_no_music),
+                        detail = state.error?.resolve(),
                         onRetry = viewModel::retry,
                         modifier = Modifier.fillParentMaxSize(),
                         retryModifier = modifier,

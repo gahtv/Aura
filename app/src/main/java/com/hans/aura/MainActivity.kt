@@ -16,10 +16,12 @@ import com.hans.aura.ui.common.FocusTrace
 import com.hans.aura.ui.common.InstallFocusTrace
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.navigationKeyCode
+import com.hans.aura.ui.screensaver.IdleScreensaver
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
     private val focusRuntime = FocusRuntime()
+    private val screensaver = IdleScreensaver()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +42,7 @@ class MainActivity : ComponentActivity() {
             AuraTheme {
                 if (BuildConfig.DEBUG) InstallFocusTrace("activity")
                 CompositionLocalProvider(LocalFocusRuntime provides focusRuntime) {
-                    AppRoot()
+                    AppRoot(screensaver)
                 }
             }
         }
@@ -67,6 +69,9 @@ class MainActivity : ComponentActivity() {
      * while a focus group (menu bar, search results) is focused.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // First of all: the key that ends the screensaver does nothing else, so
+        // neither its press nor its release can move focus underneath.
+        screensaver.onKey(event, (application as AuraApp).container.player.value)?.let { return it }
         return if (BuildConfig.DEBUG) {
             FocusTrace.withKey(event) { focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) } }
         } else focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) }

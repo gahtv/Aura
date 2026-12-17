@@ -36,7 +36,8 @@ class GlobalSearchSuggestionTest {
             Playlist(id = "result-Playlist", name = "Hit")
         )
         val types = listOf("MusicAlbum", "MusicArtist", "Audio", "Playlist")
-        AuraSearchProvider.buildCursor(items, "").use { cursor ->
+        val resources = ApplicationProvider.getApplicationContext<AuraApp>().resources
+        AuraSearchProvider.buildCursor(resources, items, "").use { cursor ->
             items.forEachIndexed { index, item ->
                 check(cursor.moveToNext())
                 val action = cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_INTENT_ACTION))
@@ -54,7 +55,8 @@ class GlobalSearchSuggestionTest {
     @Test
     fun suggestionCarriesArtworkUrlWhenTheItemHasOne() {
         val album = Album(id = "a1", name = "Art album", artwork = Artwork("a1", "tag-1"))
-        AuraSearchProvider.buildCursor(listOf(album), "http://server:8096").use { cursor ->
+        val resources = ApplicationProvider.getApplicationContext<AuraApp>().resources
+        AuraSearchProvider.buildCursor(resources, listOf(album), "http://server:8096").use { cursor ->
             check(cursor.moveToNext())
             val image = cursor.getString(
                 cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_RESULT_CARD_IMAGE)
@@ -73,7 +75,8 @@ class GlobalSearchSuggestionTest {
         })
         try {
             val album = Album(id = "a2", name = "Art album", artwork = Artwork("a2", tag = null))
-            AuraSearchProvider.buildCursor(listOf(album), "").use { cursor ->
+            val resources = ApplicationProvider.getApplicationContext<AuraApp>().resources
+            AuraSearchProvider.buildCursor(resources, listOf(album), "").use { cursor ->
                 check(cursor.moveToNext())
                 val image = cursor.getString(
                     cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_RESULT_CARD_IMAGE)

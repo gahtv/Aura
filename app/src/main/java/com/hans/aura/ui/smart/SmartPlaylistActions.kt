@@ -65,8 +65,8 @@ internal fun smartPlaylistMenu(
     val confirmDelete = ContextMenuSpec(
         title = app.getString(R.string.smart_delete_title, playlist.name),
         actions = listOf(
-            ContextAction(app.getString(R.string.smart_cancel), R.drawable.ic_close) {},
-            ContextAction(app.getString(R.string.smart_delete), R.drawable.ic_delete) {
+            ContextAction("Cancel", R.string.smart_cancel, R.drawable.ic_close) {},
+            ContextAction("Delete", R.string.smart_delete, R.drawable.ic_delete) {
                 beforeDelete()
                 app.container.smartPlaylists.delete(playlist.id)
             }
@@ -76,17 +76,17 @@ internal fun smartPlaylistMenu(
         title = playlist.name,
         subtitle = app.getString(R.string.smart_label),
         actions = listOf(
-            ContextAction(app.getString(R.string.smart_play), R.drawable.ic_play_arrow) {
+            ContextAction("Play", R.string.smart_play, R.drawable.ic_play_arrow) {
                 withTracks { player.playQueue(it, 0, resume = false) }
             },
-            ContextAction(app.getString(R.string.smart_shuffle), R.drawable.ic_shuffle) {
+            ContextAction("Shuffle", R.string.smart_shuffle, R.drawable.ic_shuffle) {
                 withTracks { player.playQueue(it.shuffled(), 0, resume = false) }
             },
-            ContextAction(app.getString(R.string.smart_edit), R.drawable.ic_nav_settings) { onEdit(playlist.id) },
-            ContextAction(app.getString(R.string.smart_duplicate), R.drawable.ic_playlist_add) {
+            ContextAction("Edit", R.string.smart_edit, R.drawable.ic_nav_settings) { onEdit(playlist.id) },
+            ContextAction("Duplicate", R.string.smart_duplicate, R.drawable.ic_playlist_add) {
                 duplicateSmartPlaylist(app, playlist.id)?.let(onEdit)
             },
-            ContextAction(app.getString(R.string.smart_delete), R.drawable.ic_delete) {
+            ContextAction("Delete", R.string.smart_delete, R.drawable.ic_delete) {
                 // The first menu has already handed its invoker back.
                 ContextMenuHost.lastInvoker = invoker
                 ContextMenuHost.open(confirmDelete)

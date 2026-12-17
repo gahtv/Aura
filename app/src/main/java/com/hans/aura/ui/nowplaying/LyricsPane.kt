@@ -68,6 +68,8 @@ import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 
 internal fun lyricVoiceStyle(
     voice: LyricVoice?,
@@ -112,7 +114,11 @@ internal fun LyricsPane(
     headerReturn: FocusId? = null,
     enterOnCurrentLine: Boolean = false,
     onEntryDispatched: () -> Unit = {},
-    onTargets: ((FocusId?, FocusId?) -> Unit)? = null
+    onTargets: ((FocusId?, FocusId?) -> Unit)? = null,
+    // Whether those lyrics are timed; reported together with onAvailability.
+    onSynced: ((Boolean) -> Unit)? = null,
+    // Plain-text lyrics count as unavailable for a host that only follows along.
+    syncedOnly: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val item by player.current.collectAsState()
@@ -130,7 +136,8 @@ internal fun LyricsPane(
     // while a fetch is in flight.
     LaunchedEffect(lines) {
         val loaded = lines ?: return@LaunchedEffect
-        onAvailability?.invoke(loaded.isNotEmpty())
+        onAvailability?.invoke(loaded.isNotEmpty() && (!syncedOnly || loaded.first().isSynced))
+        onSynced?.invoke(loaded.isNotEmpty() && loaded.first().isSynced)
     }
 
     // +offset = the highlighted line is one step EARLIER than the audio clock.
@@ -280,7 +287,7 @@ internal fun LyricsPane(
             }
             loadedLines == null -> if (!ambient) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    AuraLoadingIndicator("Loading lyrics")
+                    AuraLoadingIndicator(stringResource(R.string.lyrics_loading))
                 }
             }
             loadedLines.isEmpty() -> if (!ambient) {
@@ -441,7 +448,7 @@ internal fun LyricsPane(
             ) {
                 listOf(false, true).forEach { increase ->
                     NpControlButton(
-                        label = if (increase) "Timing +0.5 s" else "Timing −0.5 s",
+                        label = stringResource(if (increase) R.string.lyrics_timing_later else R.string.lyrics_timing_earlier),
                         onClick = { lyrics.nudge(trackId, if (increase) 500L else -500L) },
                         modifier = Modifier.coordinatedFocusTarget(
                             checkNotNull(runtime), timingId(increase), ownsMovement = true

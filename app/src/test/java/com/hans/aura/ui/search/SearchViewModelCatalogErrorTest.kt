@@ -11,6 +11,7 @@ import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.PagedLibrary
+import com.hans.aura.ui.common.UiText
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -92,7 +93,7 @@ class SearchViewModelCatalogErrorTest {
         val failed = withTimeout(5_000) {
             vm.state.first { !it.searching && !it.catalog.loading && it.catalog.error != null }
         }
-        assertEquals("catalog offline", failed.catalog.error)
+        assertEquals(UiText.Raw("catalog offline"), failed.catalog.error)
         assertTrue(failed.catalog.hits.isEmpty())
 
         shouldFail = false

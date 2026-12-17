@@ -47,10 +47,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
@@ -74,6 +76,7 @@ import com.hans.aura.ui.common.railArtworkKey
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.screensaver.LocalIdleScreensaver
 import com.hans.aura.ui.theme.AuraDynamicTheme
 import com.hans.aura.ui.theme.artworkWash
 import com.hans.aura.ui.theme.AuraMotion
@@ -295,6 +298,24 @@ private fun NowPlayingContent(
             android.util.Log.d("AURA_NP", "ambient=on")
         }
     }
+    // Keeps the in-app screensaver off the words while they are being read.
+    var lyricsViewHasLyrics by remember(currentItem?.id) { mutableStateOf(false) }
+    var lyricsViewSynced by remember(currentItem?.id) { mutableStateOf(false) }
+    var ambientSynced by remember(currentItem?.id) { mutableStateOf(false) }
+    val screensaver = LocalIdleScreensaver.current
+    val lyricsOnScreen = if (showLyrics) lyricsViewHasLyrics else ambientHidden && ambientHasLyrics == true
+    val syncedOnScreen = lyricsOnScreen && if (showLyrics) lyricsViewSynced else ambientSynced
+    LaunchedEffect(screensaver, lyricsOnScreen, syncedOnScreen) {
+        screensaver?.lyricsOnScreen = lyricsOnScreen
+        screensaver?.syncedLyricsOnScreen = syncedOnScreen
+    }
+    DisposableEffect(screensaver) {
+        onDispose {
+            screensaver?.lyricsOnScreen = false
+            screensaver?.syncedLyricsOnScreen = false
+        }
+    }
+
     val hudAlpha by animateFloatAsState(
         targetValue = if (ambientHidden) 0f else 1f,
         animationSpec = AuraMotion.scheme.defaultEffectsSpec(),
@@ -419,7 +440,9 @@ private fun NowPlayingContent(
                                             lyricEntry = line
                                             timingEntry = timing
                                         }
-                                    }
+                                    },
+                                    onAvailability = { lyricsViewHasLyrics = it },
+                                    onSynced = { lyricsViewSynced = it }
                                 )
                             }
                             // Album art + song details, bottom-left, ALWAYS visible —
@@ -539,7 +562,7 @@ private fun NowPlayingContent(
                                     // comes from the row's weight(1f) column.
                                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                                         AutoFitMarqueeText(
-                                            text = currentItem?.name ?: "Nothing playing",
+                                            text = currentItem?.name ?: stringResource(R.string.np_nothing_playing),
                                             widthCap = maxWidth,
                                             sizes = AuraTypography.npTitleFit,
                                             color = colors.onSurface
@@ -547,13 +570,13 @@ private fun NowPlayingContent(
                                     }
                                     // Album / artist lines open their detail screens.
                                     albumItem?.let { ab ->
-                                        JumpText(tag = "album", text = ab.name.ifBlank { "Album" }, focusModifier("album")) {
+                                        JumpText(tag = "album", text = ab.name.ifBlank { stringResource(R.string.kind_album) }, focusModifier("album")) {
                                             resumeKey = "album"
                                             onOpenAlbum(ab)
                                         }
                                     }
                                     artistItem?.let { ar ->
-                                        JumpText(tag = "artist", text = ar.name.ifBlank { "Artist" }, focusModifier("artist")) {
+                                        JumpText(tag = "artist", text = ar.name.ifBlank { stringResource(R.string.kind_artist) }, focusModifier("artist")) {
                                             resumeKey = "artist"
                                             onOpenArtist(ar)
                                         }
@@ -626,7 +649,8 @@ private fun NowPlayingContent(
                             app,
                             player,
                             ambient = true,
-                            onAvailability = { ambientHasLyrics = it }
+                            onAvailability = { ambientHasLyrics = it },
+                            onSynced = { ambientSynced = it }
                         )
                     }
                 }

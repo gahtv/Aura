@@ -9,6 +9,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
@@ -16,6 +17,7 @@ import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.player.controller.PlaybackController
+import com.hans.aura.ui.common.UiText
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -35,24 +37,21 @@ class PlaybackErrorTest {
     @Test
     fun `network and IO errors are mapped to a connection message`() {
         val mapped = error(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
-        assertEquals(
-            "Can't reach the music server. Check the connection and try again.",
-            mapped.message
-        )
+        assertEquals(UiText.Res(R.string.playback_error_network), mapped.message)
         assertEquals("ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT", mapped.detail)
     }
 
     @Test
     fun `decoder and format errors are mapped to a device message`() {
         val mapped = error(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
-        assertEquals("This track can't be played on this device.", mapped.message)
+        assertEquals(UiText.Res(R.string.playback_error_unsupported), mapped.message)
         assertEquals("ERROR_CODE_DECODING_FORMAT_UNSUPPORTED", mapped.detail)
     }
 
     @Test
     fun `other errors are mapped to a generic message with the code name`() {
         val mapped = error(PlaybackException.ERROR_CODE_UNSPECIFIED)
-        assertEquals("Playback failed.", mapped.message)
+        assertEquals(UiText.Res(R.string.playback_error_generic), mapped.message)
         assertEquals("ERROR_CODE_UNSPECIFIED", mapped.detail)
     }
 
@@ -97,7 +96,7 @@ class PlaybackErrorTest {
         val connection = PlayerConnection(app) { account }
         val engine = ExoPlayer.Builder(app).build()
         val track = Track(id = "song", name = "Song")
-        engine.setMediaItem(PlayerConnection.toMediaItem(track, account.serverUrl))
+        engine.setMediaItem(connection.toMediaItem(track, account.serverUrl))
         var prepareCalls = 0
         var playCalls = 0
         val player = object : ForwardingPlayer(engine) {
@@ -146,7 +145,7 @@ class PlaybackErrorTest {
         val connection = PlayerConnection(app) { account }
         val engine = ExoPlayer.Builder(app).build()
         val track = Track(id = "missing-metadata", name = "Song")
-        engine.setMediaItem(PlayerConnection.toMediaItem(track, account.serverUrl))
+        engine.setMediaItem(connection.toMediaItem(track, account.serverUrl))
         var prepareCalls = 0
         var playCalls = 0
         val player = object : ForwardingPlayer(engine) {

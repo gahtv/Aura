@@ -49,7 +49,7 @@ internal fun homeRowList(
     if (!state.loading && state.error != null) {
         homeItem(key = "partialError", contentType = "error", control = true) { _, focus ->
             ErrorPane(
-                message = "Some shelves couldn't load",
+                message = stringResource(R.string.home_partial_error),
                 onRetry = retry,
                 modifier = Modifier.height(200.dp),
                 retryModifier = focus.modifier(focus.slots("partialError").single(), opensRail = true),

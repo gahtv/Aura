@@ -146,7 +146,7 @@ class PlaybackErrorBannerFocusTest {
         compose.runOnIdle { railSecond.requestFocus() }
         compose.onNodeWithTag("railSecond").assertIsFocused()
         compose.runOnIdle {
-            error = PlaybackError("Playback error.", "ERROR_CODE_IO_UNSPECIFIED")
+            error = PlaybackError(UiText.Raw("Playback error."), "ERROR_CODE_IO_UNSPECIFIED")
         }
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
@@ -160,7 +160,7 @@ class PlaybackErrorBannerFocusTest {
         compose.runOnIdle { destSecond.requestFocus() }
         compose.onNodeWithTag("destSecond").assertIsFocused()
         compose.runOnIdle {
-            error = PlaybackError("Playback error.", "ERROR_CODE_IO_UNSPECIFIED")
+            error = PlaybackError(UiText.Raw("Playback error."), "ERROR_CODE_IO_UNSPECIFIED")
         }
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
@@ -237,7 +237,7 @@ class PlaybackErrorBannerFocusTest {
 
         compose.runOnIdle {
             error = PlaybackError(
-                "Can't reach the music server. Check the connection and try again.",
+                UiText.Raw("Can't reach the music server. Check the connection and try again."),
                 "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"
             )
         }

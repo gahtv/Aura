@@ -33,19 +33,27 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.ScreensaverContent
 import com.hans.aura.data.VisualizerStyle
 import com.hans.aura.model.VolumeNormalization
 import com.hans.aura.ui.common.ConfirmDialog
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.resolve
+import com.hans.aura.ui.common.toUiText
 import com.hans.aura.ui.common.FocusMaterializer
 import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.common.LocalFocusRuntime
@@ -63,6 +71,7 @@ import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
 import com.hans.aura.util.runCatchingCancellable
+import com.hans.aura.ui.common.textLocale
 
 /**
  * Settings: server/session info and the three ways out of a session (sign in
@@ -114,7 +123,7 @@ fun SettingsScreen(
     // ---- Libraries shown in Aura -------------------------------------------
     var libraries by remember { mutableStateOf<List<LibraryRef>?>(null) }
     var libsLoading by remember { mutableStateOf(true) }
-    var libsError by remember { mutableStateOf<String?>(null) }
+    var libsError by remember { mutableStateOf<UiText?>(null) }
     var hidden by remember { mutableStateOf(Prefs.hiddenLibraries) }
     var libsTick by remember { mutableStateOf(0) }
 
@@ -128,7 +137,7 @@ fun SettingsScreen(
             hidden = Prefs.hiddenLibraries
         }.onFailure { e ->
             libraries = Prefs.knownLibraries.ifEmpty { null }
-            libsError = e.message ?: "could not load libraries"
+            libsError = e.toUiText(R.string.settings_libraries_error_unknown)
         }
         libsLoading = false
     }
@@ -174,6 +183,7 @@ fun SettingsScreen(
             if (player != null) add(listOf("sleep"))
         })
         add(listOf(VisualizerStyle.entries.map { "visualizer:${it.name}" }))
+        add(listOf(ScreensaverContent.entries.map { "screensaver:${it.name}" }, listOf("screensaver_in_app")))
         add(listOf(listOf("web_lyrics"), listOf("lyrics_timing")))
         add(listOf(profiles.map { "profile:${it.userId}" } + "add"))
         add(listOf(listOf("signout")))
@@ -194,14 +204,14 @@ fun SettingsScreen(
             state = listState
         ) {
             item {
-                androidx.tv.material3.Text("Settings", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(24.dp))
 
-                androidx.tv.material3.Text("Server", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_server), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.tv.material3.Text(session.serverUrl, fontSize = 14.sp, color = TextSecondary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                 androidx.tv.material3.Text(
-                    "Signed in as ${session.userName}",
+                    stringResource(R.string.settings_signed_in_as, session.userName),
                     fontSize = 14.sp, color = TextSecondary
                 )
                 androidx.tv.material3.Text(
@@ -215,7 +225,7 @@ fun SettingsScreen(
                         onClick = { confirm = "again" },
                         modifier = Modifier.settingsTarget("again")
                     ) {
-                        androidx.tv.material3.Text("Sign in again")
+                        androidx.tv.material3.Text(stringResource(R.string.settings_sign_in_again))
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
                     // Different server: forgets the address too.
@@ -223,31 +233,36 @@ fun SettingsScreen(
                         onClick = { confirm = "server" },
                         modifier = Modifier.settingsTarget("server")
                     ) {
-                        androidx.tv.material3.Text("Change server")
+                        androidx.tv.material3.Text(stringResource(R.string.settings_change_server))
                     }
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                 androidx.tv.material3.Text(
-                    "Sign in again keeps this server and the URL filled in. " +
-                        "Change server clears the address so you can enter a different one.",
+                    stringResource(R.string.settings_server_note),
                     fontSize = 13.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
 
-                androidx.tv.material3.Text("Library", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_library), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.tv.material3.Text(
-                    "Home screens and library lists refresh automatically every 24 hours.",
+                    stringResource(R.string.settings_library_note),
                     fontSize = 13.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
                 val lastManual = remember(refreshTick) { app.container.session.libraryCache.lastManualRefreshAtMs }
                 val lastLoaded = remember(refreshTick) { app.container.session.libraryCache.lastLoadedAtMs }
                 androidx.tv.material3.Text(
-                    "Last manual refresh: " + com.hans.aura.ui.common.relativeTime(lastManual),
+                    stringResource(
+                        R.string.settings_last_refresh,
+                        com.hans.aura.ui.common.relativeTime(LocalResources.current, lastManual)
+                    ),
                     fontSize = 14.sp, color = TextPrimary
                 )
                 androidx.tv.material3.Text(
-                    "Data loaded: " + com.hans.aura.ui.common.relativeTime(lastLoaded),
+                    stringResource(
+                        R.string.settings_data_loaded,
+                        com.hans.aura.ui.common.relativeTime(LocalResources.current, lastLoaded)
+                    ),
                     fontSize = 14.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
@@ -259,17 +274,16 @@ fun SettingsScreen(
                             refreshTick++
                         }
                     ) {
-                        androidx.tv.material3.Text("Refresh library now")
+                        androidx.tv.material3.Text(stringResource(R.string.settings_refresh_now))
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
                 }
                 LibraryIndexSetting(app)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
 
-                androidx.tv.material3.Text("Libraries shown in Aura", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_libraries), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.tv.material3.Text(
-                    "Switch a library off and Aura stops querying it — its music disappears " +
-                        "from Home, the library tabs and search.",
+                    stringResource(R.string.settings_libraries_note),
                     fontSize = 13.sp, color = TextSecondary
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
@@ -278,26 +292,27 @@ fun SettingsScreen(
             when {
                 libsLoading && libraries == null -> item {
                     androidx.tv.material3.Text(
-                        "Loading libraries\u2026", fontSize = 14.sp, color = TextSecondary
+                        stringResource(R.string.settings_libraries_loading), fontSize = 14.sp, color = TextSecondary
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
                 }
                 libsError != null && libraries == null -> item {
                     androidx.tv.material3.Text(
-                        "Could not load libraries: $libsError", fontSize = 14.sp, color = TextPrimary
+                        stringResource(R.string.settings_libraries_failed, libsError?.resolve().orEmpty()),
+                        fontSize = 14.sp, color = TextPrimary
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
                     androidx.tv.material3.Button(
                         onClick = { libsTick++ },
                         modifier = Modifier.settingsTarget("retry_libraries")
                     ) {
-                        androidx.tv.material3.Text("Retry")
+                        androidx.tv.material3.Text(stringResource(R.string.action_retry))
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
                 }
                 libraries.isNullOrEmpty() -> item {
                     androidx.tv.material3.Text(
-                        "No libraries returned by the server.", fontSize = 14.sp, color = TextSecondary
+                        stringResource(R.string.settings_libraries_empty), fontSize = 14.sp, color = TextSecondary
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
                 }
@@ -317,15 +332,20 @@ fun SettingsScreen(
                         )
                     }
                     item {
-                        if (libsError != null) {
+                        val shownCount = libs.size - hidden.count { id -> libs.any { it.id == id } }
+                        libsError?.let { error ->
                             androidx.tv.material3.Text(
-                                "Showing the last known list \u2014 $libsError",
+                                stringResource(R.string.settings_libraries_stale, error.resolve()),
                                 fontSize = 12.sp, color = TextSecondary
                             )
                         }
                         androidx.tv.material3.Text(
-                            (libs.size - hidden.count { id -> libs.any { it.id == id } }).toString() +
-                                " of ${libs.size} shown",
+                            pluralStringResource(
+                                R.plurals.settings_libraries_shown,
+                                shownCount,
+                                shownCount,
+                                libs.size
+                            ),
                             fontSize = 12.sp, color = TextSecondary
                         )
                         androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
@@ -341,14 +361,12 @@ fun SettingsScreen(
             }
 
             item {
-                androidx.tv.material3.Text("Playback", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_playback), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                 var atmosOnly by remember { mutableStateOf(Prefs.atmosOnly) }
                 SettingsToggleRow(
-                    title = "Only show Atmos content",
-                    subtitle = "Hides anything that is not Dolby Atmos from the music views, " +
-                        "including the standard copy of an album you also have in Atmos. Use it " +
-                        "when one library holds both versions.",
+                    title = stringResource(R.string.settings_atmos_only_title),
+                    subtitle = stringResource(R.string.settings_atmos_only_note),
                     checked = atmosOnly,
                     focusKey = "atmos",
                     onToggle = {
@@ -359,9 +377,8 @@ fun SettingsScreen(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
                 var autoplay by remember { mutableStateOf(Prefs.autoplayMusic) }
                 SettingsToggleRow(
-                    title = "Keep the music going",
-                    subtitle = "When the queue reaches its last track, add an instant mix " +
-                        "based on it instead of stopping.",
+                    title = stringResource(R.string.settings_autoplay_title),
+                    subtitle = stringResource(R.string.settings_autoplay_note),
                     checked = autoplay,
                     focusKey = "autoplay",
                     onToggle = {
@@ -373,8 +390,8 @@ fun SettingsScreen(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
                 var ambientNp by remember { mutableStateOf(Prefs.ambientNowPlaying) }
                 SettingsToggleRow(
-                    title = "Ambient mode in Now Playing",
-                    subtitle = "Fade out controls after 6 seconds of inactivity while playing.",
+                    title = stringResource(R.string.settings_ambient_title),
+                    subtitle = stringResource(R.string.settings_ambient_note),
                     checked = ambientNp,
                     focusKey = "ambient",
                     onToggle = {
@@ -391,14 +408,15 @@ fun SettingsScreen(
 
             item { VisualizerSettings() }
 
+            item { ScreensaverSettings() }
+
             item {
-                androidx.tv.material3.Text("Lyrics", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_lyrics), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                 var webLyrics by remember { mutableStateOf(Prefs.lyricsWebFallback) }
                 SettingsToggleRow(
-                    title = "Look up lyrics online",
-                    subtitle = "When the server has no lyrics for a track, search LRCLIB. " +
-                        "${appName()} sends the track, artist, album and length \u2014 nothing else.",
+                    title = stringResource(R.string.settings_web_lyrics_title),
+                    subtitle = stringResource(R.string.settings_web_lyrics_note, appName()),
                     checked = webLyrics,
                     focusKey = "web_lyrics",
                     onToggle = {
@@ -413,7 +431,7 @@ fun SettingsScreen(
             }
 
             item {
-                androidx.tv.material3.Text("Profiles", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_profiles), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -434,21 +452,21 @@ fun SettingsScreen(
                         onClick = { confirm = "add" },
                         modifier = Modifier.settingsTarget("add")
                     ) {
-                        androidx.tv.material3.Text("Add account")
+                        androidx.tv.material3.Text(stringResource(R.string.settings_add_account))
                     }
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(32.dp))
             }
 
             item {
-                androidx.tv.material3.Text("Session", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                androidx.tv.material3.Text(stringResource(R.string.settings_session), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
                 // AppRoot owns the teardown + auth clearing for every exit path.
                 androidx.tv.material3.Button(
                     onClick = { confirm = "signout" },
                     modifier = Modifier.settingsTarget("signout")
                 ) {
-                    androidx.tv.material3.Text("Sign out")
+                    androidx.tv.material3.Text(stringResource(R.string.settings_sign_out))
                 }
 
                 androidx.compose.foundation.layout.Spacer(Modifier.height(120.dp))
@@ -458,11 +476,9 @@ fun SettingsScreen(
         val confirmationOrigin = focusScope?.let { scope -> confirm?.let { settingsId(scope, it) } }
         when (confirm) {
             "again" -> ConfirmDialog(
-                title = "Sign in again?",
-                message = "Playback stops and the cached library is cleared. " +
-                    "You'll come back to the login screen with ${session.serverUrl} " +
-                    "filled in — you only need to enter your username and password again.",
-                confirmLabel = "Sign in again",
+                title = stringResource(R.string.settings_sign_in_again_title),
+                message = stringResource(R.string.settings_sign_in_again_message, session.serverUrl),
+                confirmLabel = stringResource(R.string.settings_sign_in_again),
                 onConfirm = {
                     confirm = null
                     onSignInAgain()
@@ -472,11 +488,9 @@ fun SettingsScreen(
             )
 
             "add" -> ConfirmDialog(
-                title = "Add account?",
-                message = "Playback stops and the cached library is cleared. " +
-                    "You'll come back to the login screen with ${session.serverUrl} " +
-                    "filled in, ready to sign in as another account. Your saved profiles stay.",
-                confirmLabel = "Add account",
+                title = stringResource(R.string.settings_add_account_title),
+                message = stringResource(R.string.settings_add_account_message, session.serverUrl),
+                confirmLabel = stringResource(R.string.settings_add_account),
                 onConfirm = {
                     confirm = null
                     onSignInAgain()
@@ -486,11 +500,9 @@ fun SettingsScreen(
             )
 
             "server" -> ConfirmDialog(
-                title = "Change server?",
-                message = "Playback stops, the cached library is cleared and this " +
-                    "server's address is forgotten. You'll return to the login screen " +
-                    "and have to type the new server's URL.",
-                confirmLabel = "Change server",
+                title = stringResource(R.string.settings_change_server_title),
+                message = stringResource(R.string.settings_change_server_message),
+                confirmLabel = stringResource(R.string.settings_change_server),
                 onConfirm = {
                     confirm = null
                     onChangeServer()
@@ -500,11 +512,9 @@ fun SettingsScreen(
             )
 
             "signout" -> ConfirmDialog(
-                title = "Sign out?",
-                message = "Playback stops and the cached library is cleared. " +
-                    "You'll return to the login screen with ${session.serverUrl} " +
-                    "filled in. Your other saved profiles stay on this TV.",
-                confirmLabel = "Sign out",
+                title = stringResource(R.string.settings_sign_out_title),
+                message = stringResource(R.string.settings_sign_out_message, session.serverUrl),
+                confirmLabel = stringResource(R.string.settings_sign_out),
                 onConfirm = {
                     confirm = null
                     onSignOut()
@@ -521,9 +531,9 @@ fun SettingsScreen(
 @Composable
 internal fun StartScreenSection() {
     var selected by remember { mutableStateOf(NavSpec.startScreen(Prefs.startScreen)) }
-    androidx.tv.material3.Text("Start screen", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+    androidx.tv.material3.Text(stringResource(R.string.settings_start_screen), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
     androidx.tv.material3.Text(
-        "The screen Aura opens on. Applies the next time you start the app.",
+        stringResource(R.string.settings_start_screen_help),
         style = MaterialTheme.typography.bodySmall, color = TextSecondary
     )
     androidx.compose.foundation.layout.Spacer(Modifier.height(AuraSpacing.sm))
@@ -542,12 +552,19 @@ internal fun StartScreenSection() {
     }
 }
 
-private fun startScreenLabel(screen: Screen): String =
-    NavSpec.libraryKind(screen).takeIf { screen != Screen.Liked }
-        ?: RailDestination.forStack(listOf(screen)).label
+@Composable
+private fun startScreenLabel(screen: Screen): String = stringResource(
+    when (screen) {
+        Screen.Playlists -> R.string.kinds_playlists
+        Screen.Albums -> R.string.kinds_albums
+        Screen.Artists -> R.string.kinds_artists
+        Screen.Tracks -> R.string.kinds_tracks
+        else -> RailDestination.forStack(listOf(screen)).label
+    }
+)
 
 /**
- * Generic on/off row for the Playback section. Focus flag wired BEFORE
+ * Generic on/off row. Focus flag wired BEFORE
  * .clickable (the app-wide rule) so the focused border actually renders.
  */
 @Composable
@@ -617,14 +634,15 @@ private fun SleepTimerRow(player: com.hans.aura.ui.player.PlayerConnection) {
     val presets = listOf(15, 30, 45, 60)
     LaunchedEffect(remaining != null) { if (remaining == null) step = 0 }
     val leftMs = remaining
-    val value = when {
-        leftMs != null -> com.hans.aura.ui.common.formatDuration(leftMs) + " left"
-        step in 1..4 -> "${presets[step - 1]} min"
-        else -> "Off"
+    val note = when {
+        leftMs != null ->
+            stringResource(R.string.settings_sleep_note_left, com.hans.aura.ui.common.formatDuration(leftMs))
+        step in 1..4 -> stringResource(R.string.settings_sleep_note_minutes, presets[step - 1])
+        else -> stringResource(R.string.settings_sleep_note_off)
     }
     SettingsToggleRow(
-        title = "Sleep timer",
-        subtitle = "Pauses playback after $value — the queue stays where it is.",
+        title = stringResource(R.string.settings_sleep_title),
+        subtitle = note,
         checked = remaining != null,
         focusKey = "sleep",
         onToggle = {
@@ -647,9 +665,15 @@ private fun LyricsTimingRow() {
         offsetMs = Prefs.lyricsGlobalOffsetMs
         android.util.Log.i("AURA_LYRICS", "global offset ms=$offsetMs")
     }
-    val value = if (offsetMs == 0L) "In sync" else when {
-        offsetMs > 0 -> String.format(java.util.Locale.US, "%.2f s earlier", offsetMs / 1000.0)
-        else -> String.format(java.util.Locale.US, "%.2f s later", -offsetMs / 1000.0)
+    val locale = LocalResources.current.textLocale()
+    val value = when {
+        offsetMs == 0L -> stringResource(R.string.settings_lyrics_timing_in_sync)
+        offsetMs > 0 -> stringResource(
+            R.string.settings_lyrics_timing_earlier, String.format(locale, "%.2f", offsetMs / 1000.0)
+        )
+        else -> stringResource(
+            R.string.settings_lyrics_timing_later, String.format(locale, "%.2f", -offsetMs / 1000.0)
+        )
     }
     Box(
         Modifier.onPreviewKeyEvent { event ->
@@ -663,9 +687,8 @@ private fun LyricsTimingRow() {
         }
     ) {
         SettingsValueRow(
-            title = "Lyrics timing: $value",
-            subtitle = "For every track. LEFT shows the lyrics later, RIGHT earlier, OK resets. " +
-                "Use it when the sound system delays the audio.",
+            title = stringResource(R.string.settings_lyrics_timing, value),
+            subtitle = stringResource(R.string.settings_lyrics_timing_help),
             onClick = { set(0L) }
         )
     }
@@ -703,4 +726,4 @@ private fun SettingsValueRow(title: String, subtitle: String, onClick: () -> Uni
  */
 @Composable
 private fun appName(): String =
-    androidx.compose.ui.res.stringResource(com.hans.aura.R.string.app_name)
+    stringResource(R.string.app_name)

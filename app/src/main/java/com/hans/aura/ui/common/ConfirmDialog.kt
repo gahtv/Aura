@@ -84,18 +84,43 @@ fun ConfirmDialog(
             Spacer(Modifier.height(AuraSpacing.sm))
             androidx.tv.material3.Text(message, fontSize = AuraTypography.bodySmall, color = TextSecondary)
             Spacer(Modifier.height(AuraSpacing.lg))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)
-            ) {
-                androidx.tv.material3.Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.focusRequester(cancelFocus)
+            ShadowFocusScope(cancelFocus, ScopeKind.Modal) {
+                val shadow = if (com.hans.aura.BuildConfig.DEBUG) LocalFocusShadow.current else null
+                val scope = if (shadow != null) LocalShadowScope.current else null
+                val cancel = scope?.let { FocusId(it, RegionId("confirm"), TargetKey("cancel")) }
+                val confirm = scope?.let { FocusId(it, RegionId("confirm"), TargetKey("confirm")) }
+                val cancelModifier = if (shadow != null && cancel != null && confirm != null) {
+                    Modifier.observeShadowFocus(shadow, cancel) {
+                        when (it) {
+                            Dpad.Right -> Edge.Move(confirm)
+                            Dpad.Ok, Dpad.Back -> Edge.Run("dismiss")
+                            else -> Edge.Stay
+                        }
+                    }
+                } else Modifier
+                val confirmModifier = if (shadow != null && cancel != null && confirm != null) {
+                    Modifier.observeShadowFocus(shadow, confirm) {
+                        when (it) {
+                            Dpad.Left -> Edge.Move(cancel)
+                            Dpad.Ok -> Edge.Run("confirm")
+                            Dpad.Back -> Edge.Run("dismiss")
+                            else -> Edge.Stay
+                        }
+                    }
+                } else Modifier
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)
                 ) {
-                    androidx.tv.material3.Text(cancelLabel)
-                }
-                androidx.tv.material3.Button(onClick = onConfirm) {
-                    androidx.tv.material3.Text(confirmLabel)
+                    androidx.tv.material3.Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.focusRequester(cancelFocus).then(cancelModifier)
+                    ) {
+                        androidx.tv.material3.Text(cancelLabel)
+                    }
+                    androidx.tv.material3.Button(onClick = onConfirm, modifier = confirmModifier) {
+                        androidx.tv.material3.Text(confirmLabel)
+                    }
                 }
             }
         }

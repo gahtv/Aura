@@ -505,6 +505,11 @@ fun ItemShelf(
     // "Only Atmos" (Settings) filters shelves without a second request.
     val shown = items?.filter { com.hans.aura.data.AtmosFilter.keep(it) }
     val listState = rememberLazyListState()
+    val shadow = if (com.hans.aura.BuildConfig.DEBUG) LocalFocusShadow.current else null
+    val scope = if (shadow != null) LocalShadowScope.current else null
+    val region = if (shadow != null && scope != null) {
+        remember(shadow, scope) { RegionId("shelf${shadow.nextId()}") }
+    } else null
     when {
         items == null -> {
             if (showLoading) {
@@ -551,6 +556,24 @@ fun ItemShelf(
                     key = { _, item -> item.id },
                     contentType = { _, item -> item::class }
                 ) { idx, item ->
+                    val cardModifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
+                        Modifier.focusProperties { right = FocusRequester.Cancel }
+                    } else Modifier
+                    val observedCard = if (shadow != null && scope != null && region != null) {
+                        cardModifier.observeShadowFocus(shadow, FocusId(scope, region, TargetKey(item.id))) { key ->
+                            val neighbor = when (key) {
+                                Dpad.Left -> idx - 1
+                                Dpad.Right -> idx + 1
+                                else -> return@observeShadowFocus Edge.Unmapped
+                            }
+                            val next = shown.getOrNull(neighbor)
+                            when {
+                                next != null -> Edge.Move(FocusId(scope, region, TargetKey(next.id)))
+                                key == Dpad.Right -> Edge.Stay
+                                else -> Edge.Unmapped
+                            }
+                        }
+                    } else cardModifier
                     ArtworkCard(
                         item = item,
                         serverUrl = serverUrl,
@@ -562,9 +585,7 @@ fun ItemShelf(
                         // Earlier cards outrank later ones, so the budget keeps
                         // the left edge of the visible row moving.
                         motionPriority = -idx,
-                        modifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
-                            Modifier.focusProperties { right = FocusRequester.Cancel }
-                        } else Modifier,
+                        modifier = observedCard,
                         onLongPress = onLongPress?.let { cb -> { cb(item) } }
                     ) {
                         onOpen(item, idx)

@@ -58,6 +58,8 @@ import com.hans.aura.ui.common.LocalArtworkSource
 import com.hans.aura.ui.common.LocalArtworkCorners
 import com.hans.aura.ui.common.ArtworkCorners
 import com.hans.aura.ui.common.DestinationFocusGate
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.ShadowFocusScope
 import com.hans.aura.ui.genres.GenreScreen
 import com.hans.aura.ui.genres.GenresScreen
 import com.hans.aura.ui.home.HomeScreen
@@ -365,14 +367,16 @@ fun AppRoot() {
                                     }
                                 }
                             }
-                            if (isTabRoot) {
-                                tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
-                                    CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
-                                        renderDestination()
+                            ShadowFocusScope(entry, ScopeKind.Destination, active) {
+                                if (isTabRoot) {
+                                    tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
+                                        CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
+                                            renderDestination()
+                                        }
                                     }
+                                } else {
+                                    renderDestination()
                                 }
-                            } else {
-                                renderDestination()
                             }
                         }
                     }

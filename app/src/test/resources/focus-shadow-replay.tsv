@@ -1,0 +1,6 @@
+# Normalized AuraFocus excerpts: timestamps, process IDs, bounds, and runtime target IDs omitted.
+# Trace alias / key seq | semantic source | key | semantic observed target
+04-album-right:38|album/radio|Right|album/track08
+45-home-recent-edges:3810|home/card03|Right|home/card04
+45-home-recent-edges:3812|home/card04|Right|home/quick_access
+39-mirror-allow-left:3475|mirror/allow|Left|mirror/deny

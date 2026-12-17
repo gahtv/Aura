@@ -56,4 +56,13 @@ for album, artist, count, genre, hue in albums:
             for number, seconds in enumerate(range(2, 90, 4), start=1)
         ) + "\n", encoding="utf-8")
 
-print(f"Generated {sum(album[2] for album in albums)} tracks in {root}")
+instrumental = root / "The Beatles" / "Magical Mystery Tour"
+instrumental.mkdir(parents=True, exist_ok=True)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                "sine=frequency=220:sample_rate=22050:duration=136",
+                "-c:a", "libmp3lame", "-b:a", "32k", "-metadata", "title=Flying",
+                "-metadata", "album=Magical Mystery Tour", "-metadata", "artist=The Beatles",
+                "-metadata", "album_artist=The Beatles", "-metadata", "track=1/1",
+                str(instrumental / "01 - Flying.mp3")], check=True)
+
+print(f"Generated {sum(album[2] for album in albums) + 1} tracks in {root}")

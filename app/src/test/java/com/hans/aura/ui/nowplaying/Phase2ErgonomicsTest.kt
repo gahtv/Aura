@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -90,13 +89,10 @@ class Phase2ErgonomicsTest {
         compose.setContent {
             AuraTheme {
                 var dim by remember { mutableStateOf(false) }
-                TransportBar(
+                LiveTransportBar(
                     player = player,
-                    position = 0,
-                    duration = 0,
                     isPlaying = false,
-                    playPauseFocus = remember { FocusRequester() },
-                    onOpenPeek = { false },
+                    focusModifier = { Modifier },
                     dimMode = dim,
                     onToggleDimMode = {
                         dim = !dim

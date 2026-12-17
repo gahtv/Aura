@@ -361,7 +361,8 @@ fun AppRoot() {
                                         DestinationFocusGate(
                                             active,
                                             restoreFocus = screen != Screen.Home && !screen.usesBrowseFocus() &&
-                                                screen !is Screen.Collection && screen !is Screen.Artist,
+                                                screen !is Screen.Collection && screen !is Screen.Artist &&
+                                                screen != Screen.NowPlaying && screen != Screen.Queue,
                                             focusRequester = if (active) destFocus else null
                                         ) {
                                             DestinationHost(
@@ -592,7 +593,7 @@ private fun DestinationHost(
             fromRail = nowPlayingFromRail
         )
 
-        Screen.Queue -> QueueScreen(player = player, onBack = actions::onBack, initialFocus = pendingFocus)
+        Screen.Queue -> QueueScreen(player = player, onBack = actions::onBack)
 
         Screen.Genres -> GenresScreen(
             app = app,

@@ -37,7 +37,8 @@ internal class FocusRuntime(
     private data class Target(
         val resolve: (Dpad) -> Edge,
         val ownsMovement: Boolean,
-        val request: () -> Boolean
+        val request: () -> Boolean,
+        val runAction: ((String) -> Unit)?
     )
 
     private data class ModalReturn(
@@ -57,6 +58,7 @@ internal class FocusRuntime(
     private var initialOwner: ScopeId? = null
     private val observed = mutableSetOf<FocusId>()
     private val destinationReturns = mutableMapOf<ScopeId, (FocusId?) -> List<FocusId>>()
+    private val keyInterceptors = mutableMapOf<ScopeId, (KeyEvent) -> Boolean>()
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var handoff: Job? = null
     private var requesting: HandoffEffect.Request? = null
@@ -65,6 +67,7 @@ internal class FocusRuntime(
     private val modalEntries = mutableMapOf<ScopeId, FocusId>()
     private val modalReturns = mutableMapOf<ScopeId, ModalReturn>()
     private val modalOwners = mutableStateOf<List<ScopeId>>(emptyList())
+    private val interceptedKeys = mutableSetOf<Int>()
     var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
     var inputEpoch: Long = 0
@@ -87,6 +90,7 @@ internal class FocusRuntime(
         if (model.owner == id) cancelHandoff()
         if (destination == id) destination = null
         if (initialOwner == id) initialOwner = null
+        keyInterceptors.remove(id)
         model.removeScope(id)
         scheduleRecovery()
     }
@@ -211,11 +215,15 @@ internal class FocusRuntime(
 
     fun hasAuthoredDestinationReturn(): Boolean = destination in destinationReturns
 
-    fun restoreFromModal(origin: FocusId) {
-        val candidates = restoreCandidates(origin)
+    fun restoreFromModal(origin: FocusId, vararg fallback: FocusId) {
+        val candidates = restoreCandidates(origin) + fallback
         if (actualTarget() != candidates.firstOrNull()) {
             startHandoff(candidates, FocusCause.ModalRestore)
         }
+    }
+
+    fun interceptKeys(scope: ScopeId, intercept: ((KeyEvent) -> Boolean)?) {
+        if (intercept == null) keyInterceptors.remove(scope) else keyInterceptors[scope] = intercept
     }
 
     fun actualTarget(): FocusId? = model.observation(ActivityWindow)
@@ -255,10 +263,11 @@ internal class FocusRuntime(
         id: FocusId,
         ownsMovement: Boolean,
         request: () -> Boolean,
+        runAction: ((String) -> Unit)? = null,
         resolve: (Dpad) -> Edge
     ) {
         model.registerTarget(id, eligible = false)
-        targets[id] = Target(resolve, ownsMovement, request)
+        targets[id] = Target(resolve, ownsMovement, request, runAction)
     }
 
     fun unregisterTarget(id: FocusId) {
@@ -297,6 +306,7 @@ internal class FocusRuntime(
         else {
             cancelHandoff()
             claimedKeys.clear()
+            interceptedKeys.clear()
         }
     }
 
@@ -315,7 +325,16 @@ internal class FocusRuntime(
     }
 
     fun dispatch(event: KeyEvent, legacy: () -> Boolean): Boolean {
-        if (event.action == KeyEvent.ACTION_UP && claimedKeys.remove(event.keyCode)) return true
+        if (event.action == KeyEvent.ACTION_UP &&
+            (interceptedKeys.remove(event.keyCode) || claimedKeys.remove(event.keyCode))
+        ) return true
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in interceptedKeys) return true
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            keyInterceptors[model.owner]?.invoke(event) == true
+        ) {
+            interceptedKeys.add(event.keyCode)
+            return true
+        }
         val decision = decide(event)
         val handled = decision != null && route(event, decision)
         if (handled) return true
@@ -370,6 +389,10 @@ internal class FocusRuntime(
             is Edge.Move, is Edge.EnterRegion -> {
                 if (!startHandoff(model.candidates(decision), FocusCause.UserMove)) return false
             }
+            is Edge.Run -> {
+                val action = targets[decision.source]?.runAction ?: return false
+                if (event.repeatCount == 0) action(decision.edge.action)
+            }
             else -> return false
         }
         claimedKeys.add(event.keyCode)
@@ -386,11 +409,11 @@ internal class FocusRuntime(
         cancelHandoff()
         val start = model.begin(candidates, cause, uptimeMillis()) ?: return false
         if (cause != FocusCause.Recovery) explicitHandoffEpoch++
-        handoff = coroutineScope.launch { execute(start, onExhausted) }
+        handoff = coroutineScope.launch { execute(start, cause, onExhausted) }
         return true
     }
 
-    private suspend fun execute(start: HandoffEffect, onExhausted: () -> Unit) {
+    private suspend fun execute(start: HandoffEffect, cause: FocusCause, onExhausted: () -> Unit) {
         val generation = when (start) {
             is HandoffEffect.Request -> start.generation
             is HandoffEffect.Reveal -> start.generation
@@ -398,12 +421,19 @@ internal class FocusRuntime(
         }
         var effect: HandoffEffect? = start
         var revealing: Job? = null
+        var candidate: FocusId? = null
+        var requestAt = 0L
+        var resultAt = 0L
+        var requestReturned = false
+        var focusedAtResult = false
         try {
             while (model.isPending(generation) || effect != null) {
                 when (val step = effect) {
                     is HandoffEffect.Request -> {
+                        candidate = step.target
                         revealing?.cancel()
                         requesting = step
+                        requestAt = SystemClock.uptimeMillis()
                         val requested = try {
                             if (actualTarget() == step.target) {
                                 model.observe(step.target, true, uptimeMillis(), generation)
@@ -412,13 +442,17 @@ internal class FocusRuntime(
                         } catch (_: IllegalStateException) {
                             false
                         }
-                        if (requested && step.target in observed) {
-                            model.observe(step.target, true, uptimeMillis(), generation)
+                        requestReturned = requested
+                        focusedAtResult = step.target in observed && actualTarget() == step.target
+                        resultAt = uptimeMillis()
+                        if (requested && focusedAtResult) {
+                            model.observe(step.target, true, resultAt, step.generation)
                         }
-                        effect = model.requestResult(generation, step.target, requested, uptimeMillis())
+                        effect = model.requestResult(generation, step.target, requested, resultAt)
                         if (effect != null) continue
                     }
                     is HandoffEffect.Reveal -> {
+                        candidate = step.target
                         requesting = null
                         revealing?.cancel()
                         val reveal = materializers[step.target.scope to step.target.region]
@@ -429,7 +463,15 @@ internal class FocusRuntime(
                         return
                     }
                     is HandoffEffect.Exhausted -> {
-                        if (BuildConfig.DEBUG) FocusTrace.shadow("handoff result=exhausted")
+                        if (BuildConfig.DEBUG) {
+                            val stage = if (requesting == null) "phase=reveal" else
+                                "phase=request returned=$requestReturned focused_at_result=$focusedAtResult " +
+                                    "request_ms=${resultAt - requestAt} elapsed_ms=${SystemClock.uptimeMillis() - requestAt}"
+                            FocusTrace.shadow(
+                                "handoff result=exhausted cause=$cause target=${label(candidate)} " +
+                                    "$stage actual=${label(actualTarget())}"
+                            )
+                        }
                         onExhausted()
                         return
                     }
@@ -513,15 +555,19 @@ internal fun Modifier.coordinatedFocusTarget(
     runtime: FocusRuntime,
     id: FocusId,
     ownsMovement: Boolean = false,
+    runAction: ((String) -> Unit)? = null,
     resolve: (Dpad) -> Edge
 ): Modifier {
     val latest = rememberUpdatedState(resolve)
+    val latestAction = rememberUpdatedState(runAction)
     val requester = remember(runtime, id) { FocusRequester() }
     val registration = remember(runtime, id, ownsMovement) { TargetRegistration() }
     DisposableEffect(runtime, id, ownsMovement) {
         runtime.registerTarget(id, ownsMovement, request = {
             requester.requestFocus()
-        }) { latest.value(it) }
+        }, runAction = if (runAction != null) ({ latestAction.value?.invoke(it) }) else null) {
+            latest.value(it)
+        }
         registration.registered = true
         runtime.placed(id, registration.placed)
         runtime.focused(id, registration.focused)

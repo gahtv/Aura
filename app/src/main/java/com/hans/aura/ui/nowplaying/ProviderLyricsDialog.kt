@@ -20,16 +20,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hans.aura.BuildConfig
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusMaterializer
 import com.hans.aura.ui.common.InstallFocusTrace
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.common.focusTraceRegion
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -86,27 +87,36 @@ internal fun ProviderLyricsDialog(
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)
     ) {
         if (BuildConfig.DEBUG) InstallFocusTrace("provider_lyrics_dialog")
-        val backFocus = remember { FocusRequester() }
-        val matchFocus = remember { FocusRequester() }
-        val webFocus = remember { FocusRequester() }
-        LaunchedEffect(search, preview, saving) {
-            if (!saving) {
-                if (askWeb) {
-                    webFocus.requestFocus()
-                    return@LaunchedEffect
-                }
-                if (preview == null && results.isNotEmpty()) {
-                    withFrameNanos { }
-                    if (runCatching { matchFocus.requestFocus() }.isSuccess) {
-                        return@LaunchedEffect
-                    }
-                }
-                backFocus.requestFocus()
+        PlayerFocusWindow(ScopeKind.Modal, platformDialog = true) { dispatch ->
+        val focus = playerFocus("provider_lyrics")
+        val runtime = checkNotNull(focus.runtime)
+        val focusScope = checkNotNull(focus.scope)
+        val keys = remember(results) {
+            val occurrences = mutableMapOf<String, Int>()
+            results.map {
+                val occurrence = occurrences.getOrDefault(it.id, 0) + 1
+                occurrences[it.id] = occurrence
+                "match:${it.id}:$occurrence"
+            }
+        }
+        val entry = when {
+            preview != null -> "close"
+            askWeb -> "web"
+            else -> keys.getOrNull(selectedIndex) ?: "close"
+        }
+        val windowActive = runtime.isWindowActive
+        LaunchedEffect(windowActive, search, preview) {
+            if (windowActive) focus.enter(entry)
+        }
+        FocusMaterializer(runtime, focusScope, focus.region) { key ->
+            val index = keys.indexOf(key.value)
+            if (index >= 0 && preview == null && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                listState.scrollToItem(index)
             }
         }
 
         Column(
-            Modifier
+            dispatch
                 .focusTraceRegion("NowPlaying/provider_lyrics")
                 .widthIn(max = AuraSizes.dialogWidth)
                 .fillMaxWidth()
@@ -158,7 +168,7 @@ internal fun ProviderLyricsDialog(
                 ) {
                     itemsIndexed(
                         items = results,
-                        key = { index, match -> "${match.id}_$index" },
+                        key = { index, _ -> keys[index] },
                         contentType = { _, _ -> "lyric_match" }
                     ) { index, match ->
                         Button(
@@ -167,9 +177,13 @@ internal fun ProviderLyricsDialog(
                                 previewOpen = true
                             },
                             scale = ButtonDefaults.scale(focusedScale = 1f),
-                            modifier = Modifier.fillMaxWidth().then(
-                                if (index == selectedIndex) Modifier.focusRequester(matchFocus) else Modifier
-                            )
+                            modifier = focus.leaf(keys[index]) {
+                                when (it) {
+                                    Dpad.Up -> focus.move(keys.getOrNull(index - 1))
+                                    Dpad.Down -> focus.move(keys.getOrNull(index + 1) ?: "close")
+                                    else -> Edge.Stay
+                                }
+                            }.fillMaxWidth()
                         ) {
                             Column {
                                 Text(match.label(track.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -187,19 +201,33 @@ internal fun ProviderLyricsDialog(
                 Button(
                     onClick = back,
                     enabled = !saving,
-                    modifier = Modifier.focusRequester(backFocus)
+                    modifier = if (saving) Modifier else focus.leaf("close") {
+                        when (it) {
+                            Dpad.Up -> if (preview == null) focus.move(keys.lastOrNull()) else Edge.Stay
+                            Dpad.Right -> focus.move(when {
+                                askWeb -> "web"
+                                preview != null -> "save"
+                                else -> null
+                            })
+                            else -> Edge.Stay
+                        }
+                    }
                 ) { Text(if (preview == null) "Close" else "Back") }
 
                 if (askWeb) {
                     Button(
                         onClick = { searchWeb = true },
-                        modifier = Modifier.focusRequester(webFocus)
+                        modifier = focus.leaf("web") {
+                            if (it == Dpad.Left) focus.move("close") else Edge.Stay
+                        }
                     ) { Text("Search LRCLIB") }
                 }
 
                 if (preview != null) {
                     Button(
-                        enabled = !saving,
+                        modifier = focus.leaf("save") {
+                            if (!saving && it == Dpad.Left) focus.move("close") else Edge.Stay
+                        },
                         onClick = {
                             if (!saving) {
                                 saving = true
@@ -218,9 +246,10 @@ internal fun ProviderLyricsDialog(
                                 }
                             }
                         }
-                    ) { Text("Save to server") }
+                    ) { Text(if (saving) "Saving…" else "Save to server") }
                 }
             }
+        }
         }
     }
 }

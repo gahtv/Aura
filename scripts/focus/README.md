@@ -11,9 +11,11 @@ docker run -d --name aura-focus-jellyfin -p 127.0.0.1:8096:8096 \
     -v "$HOME/focus-fixture/Music:/music:ro" jellyfin/jellyfin:10.11.6
 ```
 
-Open `http://127.0.0.1:8096` on the host. Complete the startup wizard with a new local-only account. Add a Music library pointed at `/music` and scan it. There should be 49 tracks across eight albums and seven artists; **Long D-pad Record** has 26 tracks. For an existing fixture, rerun the generator and rescan before testing. Create two playlists in the web UI: **Focus Queue Mix** with at least seven tracks, and **Focus Long Playlist** with the long album's 26 tracks. For biography tests, use Edit metadata in Jellyfin to give **Long D-pad Record** and **Amber Ensemble** long, multiline overviews. Artwork and synced lyrics are seeded by the generator. Don't enable port mapping on the router.
+Open `http://127.0.0.1:8096` on the host. Complete the startup wizard with a new local-only account. Add a Music library pointed at `/music` and scan it. There should be 50 tracks across nine albums and eight artists; **Long D-pad Record** has 26 tracks. For an existing fixture, rerun the generator and rescan before testing. Create two playlists in the web UI: **Focus Queue Mix** with at least seven tracks, and **Focus Long Playlist** with the long album's 26 tracks. For biography tests, use Edit metadata in Jellyfin to give **Long D-pad Record** and **Amber Ensemble** long, multiline overviews. Artwork and synced lyrics are seeded by the generator. Don't enable port mapping on the router.
 
 For Similar Artists tests, check the genre on the **artist** metadata for Amber Ensemble, Indigo Quartet, Juniper Trio, Ochre Quintet, and Sienna Collective. If Jellyfin did not copy the Jazz genre from the audio tags, use Edit metadata to set it on those artists. Amber Ensemble's Similar Artists tab should then show the four other artists.
+
+For the instrumental Lyrics state, enable **Look up lyrics online** and play **Flying** on **Magical Mystery Tour**. The file is a synthetic tone with no local lyrics. Its 136-second length and tags match LRCLIB recording 235031, which marks the track instrumental. This case requires LRCLIB network access.
 
 Start the Android TV AVD, build and install:
 

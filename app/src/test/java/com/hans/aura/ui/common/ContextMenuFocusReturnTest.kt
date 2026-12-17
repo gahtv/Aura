@@ -63,7 +63,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Rule
@@ -230,7 +230,7 @@ class ContextMenuFocusReturnTest {
             secondA.performKeyInput { pressKey(key) }
         }
         compose.onNodeWithText("Move up").assertIsFocused()
-        compose.runOnIdle { assertNotNull(ContextMenuHost.lastInvoker) }
+        compose.runOnIdle { assertNull(ContextMenuHost.lastInvoker) }
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Move up").assertDoesNotExist()
         compose.onAllNodesWithText("Song A")[1].assertIsFocused()

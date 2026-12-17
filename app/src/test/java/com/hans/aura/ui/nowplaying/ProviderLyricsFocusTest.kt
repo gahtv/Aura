@@ -2,15 +2,22 @@ package com.hans.aura.ui.nowplaying
 
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performSemanticsAction
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.JellyfinItem
@@ -35,6 +42,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w960dp-h540dp-land")
+@OptIn(ExperimentalTestApi::class)
 class ProviderLyricsFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(
         ComposeUiTestConfig(inputMode = InputMode.Keyboard)
@@ -90,6 +98,116 @@ class ProviderLyricsFocusTest {
         compose.onNodeWithText("LRCLIB · Synced").assertIsFocused()
         compose.onNodeWithText("Search LRCLIB").assertDoesNotExist()
         assertEquals(listOf(true), searches)
+    }
+
+    @Test
+    fun consentResultsPreviewSaveAndErrorCanBeOperatedWithTheRemote() {
+        Prefs.init(compose.activity.applicationContext)
+        Prefs.lyricsWebFallback = false
+        val client = JellyfinClient(compose.activity.applicationContext)
+        val jellyfin = JellyfinSource(client, MediaRepository(client, { client.auth.session }))
+        val source = object : MusicSource by jellyfin {
+            var fail = false
+            var saved: String? = null
+            override suspend fun searchProviderLyrics(
+                itemId: String, searchWeb: Boolean
+            ): ProviderLyricsResult<List<ProviderLyricMatch>> =
+                if (fail) ProviderLyricsResult.Failed else ProviderLyricsResult.Success(
+                    if (searchWeb) List(12) { i ->
+                        ProviderLyricMatch("$i", "Match $i", true, listOf("Line $i"))
+                    } else emptyList()
+                )
+
+            override suspend fun saveProviderLyrics(itemId: String, matchId: String): ProviderLyricsResult<Unit> {
+                saved = matchId
+                return ProviderLyricsResult.Success(Unit)
+            }
+        }
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            AuraTheme {
+                if (visible.value) ProviderLyricsDialog(
+                    source, com.hans.aura.model.Track("track", "Test track"),
+                    { visible.value = false }, { visible.value = false }
+                )
+            }
+        }
+        fun reopen() {
+            compose.runOnIdle { visible.value = true }
+            activateDialogWindow()
+        }
+        fun press(label: String, key: Key) {
+            compose.waitUntilAtLeastOneExists(hasText(label) and isFocused(), 3_000)
+            compose.onNodeWithText(label).assertIsFocused().performKeyInput { pressKey(key) }
+        }
+        fun back() = compose.runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
+        fun dismiss() = compose.onNodeWithText("Find lyrics").assertDoesNotExist()
+        fun results() = press("Search LRCLIB", Key.DirectionCenter)
+        fun result(index: Int) = "Match $index · Synced"
+        fun focusResult(index: Int) {
+            compose.onNode(hasScrollAction()).performScrollToIndex(index)
+            compose.onNodeWithText(result(index)).performSemanticsAction(SemanticsActions.RequestFocus)
+        }
+
+        activateDialogWindow()
+        press("Search LRCLIB", Key.DirectionUp)
+        press("Search LRCLIB", Key.DirectionLeft)
+        for (key in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft)) press("Close", key)
+        press("Close", Key.DirectionRight)
+        press("Search LRCLIB", Key.DirectionLeft)
+        press("Close", Key.DirectionCenter)
+        dismiss()
+        reopen()
+        press("Search LRCLIB", Key.DirectionLeft)
+        compose.onNodeWithText("Close").assertIsFocused()
+        back()
+        dismiss()
+
+        for (index in 0..11) {
+            reopen()
+            results()
+            focusResult(index)
+            press(result(index), Key.DirectionCenter)
+            compose.onNodeWithText("Preview lyrics").assertExists()
+            compose.onNodeWithText("Line $index").assertExists()
+            press("Back", Key.DirectionRight)
+            compose.onNodeWithText("Save to server").assertIsFocused()
+            back()
+            press(result(index), Key.DirectionCenter)
+            press("Back", Key.DirectionCenter)
+            compose.onNodeWithText(result(index)).assertIsFocused()
+            back()
+            dismiss()
+        }
+        for (ok in listOf(true, false)) {
+            reopen()
+            results()
+            press(result(0), Key.DirectionUp)
+            press(result(0), Key.DirectionDown)
+            compose.onNodeWithText(result(1)).assertIsFocused()
+            focusResult(11)
+            press(result(11), Key.DirectionLeft)
+            press(result(11), Key.DirectionRight)
+            press(result(11), Key.DirectionDown)
+            if (ok) press("Close", Key.DirectionCenter) else {
+                compose.onNodeWithText("Close").assertIsFocused()
+                back()
+            }
+            dismiss()
+        }
+        reopen()
+        results()
+        press(result(0), Key.DirectionCenter)
+        press("Back", Key.DirectionRight)
+        press("Save to server", Key.DirectionCenter)
+        dismiss()
+        assertEquals("0", source.saved)
+
+        source.fail = true
+        reopen()
+        compose.onNodeWithText("Couldn't search for lyrics. Close and try again.").assertExists()
+        press("Close", Key.DirectionCenter)
+        dismiss()
     }
 
     private fun showDialogWithEmptyServer(onlineLookup: Boolean): List<Boolean> {

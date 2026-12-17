@@ -17,11 +17,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.PlayerFocusSession
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraTheme
@@ -122,6 +124,63 @@ class TransportBarFocusTest {
             }
         }
         compose.mainClock.advanceTimeBy(500)
+    }
+
+    @Test
+    fun centerKeyOnTransportAndTogglesDrivesPlaybackAndCallbacks() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = newPlayer(app)
+        val tracks = List(3) { Fixtures.domainTrack("Transport track $it") }
+        val actions = mutableListOf<String>()
+        PlayerFocusSession(app, player, tracks).use { session ->
+            compose.runOnIdle { session.engine.seekTo(1, 0) }
+            compose.setContent {
+                AuraTheme {
+                    PlayerFocusWindow(ScopeKind.Destination) { dispatch ->
+                        val focus = playerFocus("player")
+                        val graph = NowPlayingFocus(focus, true, false, false, false, false, false, null, null)
+                        Box(dispatch) {
+                            LiveTransportBar(
+                                player = player,
+                                isPlaying = false,
+                                focusModifier = { key -> focus.leaf(key) { graph.edge(key, it) } },
+                                onToggleFavorite = { actions += "favorite" },
+                                onRadio = { actions += "radio" },
+                                onToggleDimMode = { actions += "dim" }
+                            )
+                        }
+                    }
+                }
+            }
+            fun activate(label: String) {
+                val target = if (label == "Radio") compose.onNodeWithText(label)
+                    else compose.onNodeWithContentDescription(label)
+                target.performSemanticsAction(SemanticsActions.RequestFocus)
+                    .assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            }
+            activate("Previous")
+            compose.runOnIdle { assertEquals(0, session.engine.currentMediaItemIndex) }
+            activate("Next")
+            compose.runOnIdle {
+                assertEquals(1, session.engine.currentMediaItemIndex)
+                session.setPosition(20_000)
+                assertEquals(20_000, player.currentPositionMs())
+                assertEquals(90_000, player.durationMs.value)
+            }
+            activate("Back 10 seconds")
+            compose.runOnIdle { assertEquals(10_000L, session.engine.currentPosition) }
+            compose.runOnIdle { session.setPosition(10_000) }
+            activate("Forward 10 seconds")
+            compose.runOnIdle { assertEquals(20_000L, session.engine.currentPosition) }
+            activate("Play")
+            compose.runOnIdle { assertEquals(true, session.engine.playWhenReady) }
+            activate("Shuffle")
+            compose.runOnIdle { assertEquals(true, session.engine.shuffleModeEnabled) }
+            activate("Repeat off")
+            compose.runOnIdle { assertEquals(Player.REPEAT_MODE_ALL, session.engine.repeatMode) }
+            for (label in listOf("Add to favorites", "Radio", "Dim mode")) activate(label)
+            assertEquals(listOf("favorite", "radio", "dim"), actions)
+        }
     }
 
     private fun dismissQueueAndAssertFocus(label: String) {

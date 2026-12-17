@@ -191,15 +191,20 @@ class MediaRepository(
     )
 
     suspend fun createPlaylist(userId: String, name: String, trackIds: List<String>): Playlist {
+        val altSource = MusicSources.current?.takeIf { it.ownsSessionData }
         val created = withContext(Dispatchers.IO) {
-            api().createPlaylist(
+            if (altSource != null) {
+                return@withContext altSource.createPlaylist(userId, name, trackIds)
+            }
+            val raw = api().createPlaylist(
                 name = name,
                 ids = trackIds.joinToString(","),
                 userId = userId,
                 body = PlaylistRequest(name = name, ids = trackIds, userId = userId)
             )
+            if (userId == userId()) index()?.playlistCreated(raw.id, name, trackIds)
+            raw.toDomainItem() as? Playlist ?: Playlist(id = raw.id, name = raw.name)
         }
-        if (userId == userId()) index()?.playlistCreated(created.id, name, trackIds)
         // Serialize invalidation with LibraryViewModel's page writes on Main.
         withContext(Dispatchers.Main.immediate) {
             libraryCache.evict("home_playlists:$userId")
@@ -209,8 +214,7 @@ class MediaRepository(
             libraryCache.clearDiskLists()
             _playlistRevisions.update { it + (userId to ((it[userId] ?: 0L) + 1)) }
         }
-        return created.toDomainItem() as? Playlist
-            ?: Playlist(id = created.id, name = created.name)
+        return created
     }
 
     /** Smart playlists exist only here: their ids must never reach the server. */
@@ -225,6 +229,7 @@ class MediaRepository(
         smartPlaylists?.find(id)?.let { JellyfinItem(id = it.id, name = it.name, type = "Playlist") }
 
     internal suspend fun rawPlaylistItems(playlistId: String): List<JellyfinItem> = withContext(Dispatchers.IO) {
+        MusicSources.current?.takeIf { it.ownsSessionData }?.let { return@withContext it.playlistItems(playlistId) }
         val uid = checkNotNull(userId()) { "Not signed in" }
         if (SmartPlaylists.isSmart(playlistId)) return@withContext smartTracks(playlistId)
         index()?.playlistItems(playlistId)?.also { rows -> indexedOrders[playlistId] = rows.map { it.id } }
@@ -235,11 +240,16 @@ class MediaRepository(
 
     suspend fun addToPlaylist(playlistId: String, trackIds: List<String>) = withContext(Dispatchers.IO) {
         val uid = checkNotNull(userId()) { "Not signed in" }
+        val altSource = MusicSources.current?.takeIf { it.ownsSessionData }
         // Queued behind a duplicate removal's read-modify-write so the rewrite
         // cannot erase this add.
         playlistWrites.withPlaylist(playlistId) {
-            val resp = api().addToPlaylist(playlistId, trackIds.joinToString(","), uid)
-            if (!resp.isSuccessful) throw HttpException(resp)
+            if (altSource != null) {
+                altSource.addToPlaylist(playlistId, trackIds)
+            } else {
+                val resp = api().addToPlaylist(playlistId, trackIds.joinToString(","), uid)
+                if (!resp.isSuccessful) throw HttpException(resp)
+            }
             libraryCache.evict("col:$playlistId")
             libraryCache.evict("home_playlists:$uid")
             libraryCache.evictWhere { it.startsWith("home_pinned:$uid:") }
@@ -269,9 +279,18 @@ class MediaRepository(
         itemId: String,
         visibleIndex: Int
     ) = withContext(Dispatchers.IO) {
+        val altSource = MusicSources.current?.takeIf { it.ownsSessionData }
         playlistWrites.withPlaylist(playlistId) {
             require(itemId.isNotBlank()) { "Missing playlist item id" }
             require(visibleIndex >= 0) { "Invalid playlist row" }
+            if (altSource != null) {
+                try {
+                    altSource.movePlaylistItem(playlistId, itemId, visibleIndex)
+                } finally {
+                    evictPlaylistLists(playlistId)
+                }
+                return@withPlaylist
+            }
             val items = api().getPlaylistItems(playlistId, checkNotNull(userId()) { "Not signed in" }).items
             checkShownOrder(playlistId, items)
             val serverIndex = checkNotNull(
@@ -297,7 +316,14 @@ class MediaRepository(
         // A smart playlist lives on the device only; the server knows no such id.
         if (SmartPlaylists.isSmart(item.id)) return@withContext null
         val uid = userId() ?: return@withContext null
+        val altSource = MusicSources.current?.takeIf { it.ownsSessionData }
         favoriteLocks.getOrPut(item.id) { Mutex() }.withLock {
+            if (altSource != null) {
+                if (!altSource.supportsFavorites) return@withLock null
+                return@withLock favorites.toggleWith(uid, item, persist = { now ->
+                    altSource.setFavorite(item.id, now)
+                })
+            }
             suspend fun store(favorite: Boolean) { if (uid == userId()) index()?.setFavorite(item.id, favorite) }
             favorites.toggle(api(), uid, item, ::store).also {
                 // A sync may have stored the optimistic value meanwhile.
@@ -314,16 +340,25 @@ class MediaRepository(
 
     internal suspend fun rawInstantMix(itemId: String, limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext emptyList()
+        MusicSources.current?.takeIf { it.ownsSessionData }?.let {
+            return@withContext it.instantMix(itemId, uid, limit)
+        }
         api().instantMix(itemId, userId = uid, limit = limit).items
     }
 
     internal suspend fun rawArtistInstantMix(artistId: String, limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext emptyList()
+        MusicSources.current?.takeIf { it.ownsSessionData }?.let {
+            return@withContext it.artistInstantMix(artistId, uid, limit)
+        }
         api().artistInstantMix(artistId, userId = uid, limit = limit).items
     }
 
     internal suspend fun rawGenreInstantMix(name: String, limit: Int): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = userId() ?: return@withContext emptyList()
+        MusicSources.current?.takeIf { it.ownsSessionData }?.let {
+            return@withContext it.genreInstantMix(name, uid, limit)
+        }
         api().genreInstantMix(name, userId = uid, limit = limit).items
     }
 
@@ -344,7 +379,7 @@ class MediaRepository(
 
     /** Re-reads /UserViews and remembers the list (Settings > Libraries). */
     suspend fun refreshLibraryList(): List<LibraryRef> = withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.refreshLibraryList() }
+        MusicSources.current?.takeIf { it.ownsSessionData }?.let { return@withContext it.refreshLibraryList() }
         val uid = userId() ?: return@withContext emptyList()
         LibraryFilter.refreshLibraryList(api(), uid)
     }

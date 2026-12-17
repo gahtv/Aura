@@ -6,7 +6,8 @@ data class SourceSessionSnapshot(
     val userId: String,
     val accessToken: String,
     val deviceId: String,
-    val userName: String = ""
+    val userName: String = "",
+    val backend: String = ServerBackend.JELLYFIN.id
 )
 
 /** A playable resource: where to fetch it, and what to send with the request. */

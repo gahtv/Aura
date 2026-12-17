@@ -16,6 +16,7 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.PlaylistEditOutcome
 import com.hans.aura.data.PlaylistWrites
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.SmartPlaylists
 import com.hans.aura.playback.AudioTap
 import com.hans.aura.playback.TrackWaveforms
@@ -194,14 +195,15 @@ class AppContainer(context: Context) {
     val mutations = SessionMutations()
 
     /**
-     * The library backend this build browses and streams from.
+     * The library backend currently active for browsing and streaming.
      *
-     * Selected at build time by the active product flavor via [BackendFactory] and
-     * exposed here so a different backend can be swapped in without touching a
-     * single caller: screens keep reading [media], and the player asks this for
-     * stream URLs.
+     * Selected at runtime when signing in or switching profiles via [activateBackend]
+     * and mirrored into [MusicSources] so callers outside this container read the
+     * active backend.
      */
-    val source: MusicSource
+    @Volatile
+    var source: MusicSource
+        private set
 
     /** Read-only PCM channel from the playback service to the visualizer. */
     val audioTap = AudioTap()
@@ -247,12 +249,14 @@ class AppContainer(context: Context) {
             sessionScope = session,
             smartPlaylists = smartPlaylists
         )
-        source = BackendFactory.create(jellyfin, media, session.lrclib)
+        val initialBackend = jellyfin.auth.session?.backend?.let(ServerBackend::fromId)
+            ?: jellyfin.auth.lastBackend
+        source = BackendFactory.create(initialBackend, appContext, jellyfin, media, session.lrclib)
         // Hand the same instance to the call sites that live outside this graph
         // (the queue builder and the playback service).
         MusicSources.install(source)
-        waveforms = TrackWaveforms(File(appContext.cacheDir, "waveforms"), source) {
-            jellyfin.auth.session?.let { "${it.serverUrl}|${it.userId}" }
+        waveforms = TrackWaveforms(File(appContext.cacheDir, "waveforms"), sourceProvider = { source }) {
+            jellyfin.auth.session?.let { "${it.backend}|${it.serverUrl}|${it.userId}" }
         }
         android.util.Log.i("AURA_SRC", "source=${source.id} backend=${BuildConfig.MUSIC_SOURCE}")
         // Proof for a device session that the gate is where it should be: the
@@ -261,5 +265,16 @@ class AppContainer(context: Context) {
             "AURA_REPORT",
             "play-state reporting ${if (source.reportsPlayState) "on" else "off"} (source=${source.id})"
         )
+    }
+
+    /** Switches the active [MusicSource] to [backend] and installs it in [MusicSources]. */
+    @Synchronized
+    fun activateBackend(backend: ServerBackend): MusicSource {
+        if (source.id == backend.id) return source
+        val next = BackendFactory.create(backend, appContext, jellyfin, media, session.lrclib)
+        source = next
+        MusicSources.install(next)
+        android.util.Log.i("AURA_SRC", "activated source=${next.id}")
+        return next
     }
 }

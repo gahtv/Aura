@@ -124,6 +124,9 @@ class TrackWaveforms internal constructor(
     constructor(directory: File, source: MusicSource, sessionKey: () -> String?) :
         this(directory, sessionKey, decode = { decodeWaveform(source, it, File(directory, "stream.tmp")) })
 
+    constructor(directory: File, sourceProvider: () -> MusicSource, sessionKey: () -> String?) :
+        this(directory, sessionKey, decode = { decodeWaveform(sourceProvider(), it, File(directory, "stream.tmp")) })
+
     private val worker = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)

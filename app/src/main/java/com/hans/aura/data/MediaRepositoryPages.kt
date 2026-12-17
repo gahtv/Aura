@@ -145,6 +145,9 @@ internal suspend fun MediaRepository.rawBrowseLiked(
     startIndex: Int,
     limit: Int
 ): ItemsResponse {
+    MusicSources.current?.takeIf { it.ownsSessionData }?.let {
+        return it.browseLiked(sortBy, sortOrder, startIndex, limit)
+    }
     val uid = userId() ?: return ItemsResponse()
     return favorites.browseLiked(api(), uid, sortBy, sortOrder, startIndex, limit)
 }
@@ -155,6 +158,16 @@ internal suspend fun MediaRepository.rawLetterPage(
     startIndex: Int,
     limit: Int
 ): ItemsResponse {
+    MusicSources.current?.takeIf { it.ownsSessionData }?.let {
+        return it.browse(
+            LibraryFilter.ItemsQuery(
+                includeItemTypes = if (kind == "Artists") "MusicArtist" else "MusicAlbum",
+                limit = limit,
+                startIndex = startIndex,
+                nameStartsWithOrGreater = letter
+            )
+        )
+    }
     val uid = userId() ?: return ItemsResponse()
     return if (kind == "Artists") {
         LibraryFilter.queryAlbumArtists(

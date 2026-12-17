@@ -208,4 +208,28 @@ class AuthStoreTest {
         assertEquals(first, second)
         assertTrue(first.isNotBlank())
     }
+
+    @Test
+    fun `saved sessions and lastBackend are scoped by backend`() {
+        val jf = session.copy(backend = ServerBackend.JELLYFIN.id)
+        val nd = session.copy(userName = "navi", backend = ServerBackend.NAVIDROME.id)
+        val px = session.copy(userName = "plex-user", backend = ServerBackend.PLEX.id)
+
+        store.save(jf)
+        store.save(nd)
+        store.save(px)
+
+        assertEquals(ServerBackend.PLEX, store.lastBackend)
+        assertEquals(listOf("hans"), store.profilesForServer(session.serverUrl, ServerBackend.JELLYFIN).map { it.userName })
+        assertEquals(listOf("navi"), store.profilesForServer(session.serverUrl, ServerBackend.NAVIDROME).map { it.userName })
+        assertEquals(listOf("plex-user"), store.profilesForServer(session.serverUrl, ServerBackend.PLEX).map { it.userName })
+
+        store.removeProfile(session.serverUrl, session.userId, ServerBackend.NAVIDROME)
+        assertTrue(store.profilesForServer(session.serverUrl, ServerBackend.NAVIDROME).isEmpty())
+        assertEquals(1, store.profilesForServer(session.serverUrl, ServerBackend.JELLYFIN).size)
+        assertEquals(1, store.profilesForServer(session.serverUrl, ServerBackend.PLEX).size)
+
+        store.clearServer()
+        assertEquals(ServerBackend.JELLYFIN, store.lastBackend)
+    }
 }

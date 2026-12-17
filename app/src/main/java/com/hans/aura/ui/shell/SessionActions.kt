@@ -2,6 +2,7 @@ package com.hans.aura.ui.shell
 
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AuthStore
+import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.Session
 import com.hans.aura.tvchannel.HomeChannelPublisher
 import com.hans.aura.ui.common.ContextMenuHost
@@ -57,7 +58,11 @@ internal fun endSession(
         // Signing out drops only this profile's saved session; the server
         // address and every other saved profile stay on the TV.
         if (exit.forgetProfile && oldSession != null) {
-            app.jellyfin.auth.removeProfile(oldSession.serverUrl, oldSession.userId)
+            app.jellyfin.auth.removeProfile(
+                oldSession.serverUrl,
+                oldSession.userId,
+                ServerBackend.fromId(oldSession.backend)
+            )
         }
         app.jellyfin.auth.clearSession()
     }
@@ -91,9 +96,10 @@ internal fun switchSession(
     app.container.libraryIndex.reset()
     app.container.waveforms.clear()
     app.jellyfin.auth.save(target)
+    app.container.activateBackend(ServerBackend.fromId(target.backend))
     android.util.Log.i(
         "AURA_AUTH",
-        "switch profile: server=${AuthStore.host(target.serverUrl)} user=${target.userName}"
+        "switch profile: backend=${target.backend} server=${AuthStore.host(target.serverUrl)} user=${target.userName}"
     )
     onSwitched()
 }

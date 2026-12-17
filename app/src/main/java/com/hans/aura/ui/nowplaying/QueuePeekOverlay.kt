@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.InitialFocusOnPush
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.common.formatDuration
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
@@ -102,6 +103,7 @@ internal fun QueuePeekOverlay(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("queue_peek")
             .onPreviewKeyEvent { e ->
                 val stillHeld = android.os.SystemClock.uptimeMillis() < graceUntil
                 when {

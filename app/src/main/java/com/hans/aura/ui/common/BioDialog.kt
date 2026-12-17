@@ -127,6 +127,7 @@ fun BioDialog(title: String, subtitle: String?, text: String, onDismiss: () -> U
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("bio_dialog")
             .background(AuraColors.Scrim)
     ) {
         Column(

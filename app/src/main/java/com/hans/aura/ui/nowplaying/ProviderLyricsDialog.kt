@@ -28,6 +28,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.hans.aura.BuildConfig
+import com.hans.aura.ui.common.InstallFocusTrace
+import com.hans.aura.ui.common.focusTraceRegion
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
@@ -82,6 +85,7 @@ internal fun ProviderLyricsDialog(
         onDismissRequest = { if (!saving) back() },
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)
     ) {
+        if (BuildConfig.DEBUG) InstallFocusTrace("provider_lyrics_dialog")
         val backFocus = remember { FocusRequester() }
         val matchFocus = remember { FocusRequester() }
         val webFocus = remember { FocusRequester() }
@@ -103,6 +107,7 @@ internal fun ProviderLyricsDialog(
 
         Column(
             Modifier
+                .focusTraceRegion("NowPlaying/provider_lyrics")
                 .widthIn(max = AuraSizes.dialogWidth)
                 .fillMaxWidth()
                 .background(Surface, AuraShapes.dialog)

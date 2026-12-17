@@ -48,6 +48,7 @@ import com.hans.aura.ui.collection.ArtistScreen
 import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.FocusHandoffHost
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.ui.common.PlaybackErrorBanner
 import com.hans.aura.ui.common.LocalArtworkTransition
@@ -334,7 +335,14 @@ fun AppRoot() {
                                     LocalArtworkSource provides artworkSource,
                                     LocalArtworkCorners provides artworkCorners
                                 ) {
-                                    Box(Modifier.fillMaxSize().padding(start = destinationInset(screen))) {
+                                    Box(
+                                        Modifier.fillMaxSize().padding(start = destinationInset(screen))
+                                            .let {
+                                                if (com.hans.aura.BuildConfig.DEBUG) {
+                                                    it.focusTraceRegion(screen::class.simpleName ?: "destination")
+                                                } else it
+                                            }
+                                    ) {
                                         DestinationFocusGate(
                                             active,
                                             restoreFocus = screen != Screen.Home,
@@ -444,7 +452,7 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
     // Quick Connect panel with a fake code (no network) so the layout can
     // be checked without a second Jellyfin client.
     val debugLink by DebugNav.request.collectAsState()
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().focusTraceRegion("login")) {
         // "Sign in again" leaves the server address behind, so the login
         // screen comes back with the URL already filled in; "change server"
         // clears it and this is null.

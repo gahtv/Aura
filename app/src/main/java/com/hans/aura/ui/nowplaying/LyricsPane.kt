@@ -26,6 +26,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import com.hans.aura.ui.common.focusTraceItem
+import com.hans.aura.ui.common.focusTraceRegion
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -153,6 +155,7 @@ fun LyricsPane(
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion(if (ambient) "ambient_lyrics" else "lyrics")
             .onPreviewKeyEvent { event ->
                 onUserInteraction()
                 // DOWN/UP scroll (and pause auto-follow) and LEFT/RIGHT nudge
@@ -270,6 +273,7 @@ fun LyricsPane(
                             // Ambient is view-only: a line must not be a
                             // focus/click target there, or a wake fade leaves a
                             // trap on a node that is about to decompose.
+                            .focusTraceItem("lyric_line")
                             .clickable(enabled = line.isSynced && !ambient) {
                                 player.seekTo(line.startMs)
                                 lyrics.followPaused = false

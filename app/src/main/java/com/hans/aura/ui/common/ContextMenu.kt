@@ -203,7 +203,7 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
         firstFocus.requestFocusOnFrame()
     }
 
-    Box(Modifier.fillMaxSize().background(AuraColors.Scrim).then(swallowOk)) {
+    Box(Modifier.fillMaxSize().focusTraceRegion("context_menu").background(AuraColors.Scrim).then(swallowOk)) {
         Column(
             Modifier
                 .align(Alignment.Center)

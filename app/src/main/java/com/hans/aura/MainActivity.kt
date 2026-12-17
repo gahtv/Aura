@@ -11,14 +11,14 @@ import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.AppIntents
 import com.hans.aura.ui.AppRoot
 import com.hans.aura.ui.DebugNav
+import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.FocusTrace
-import com.hans.aura.ui.common.FocusShadow
 import com.hans.aura.ui.common.InstallFocusTrace
-import com.hans.aura.ui.common.LocalFocusShadow
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
-    private val focusShadow = if (BuildConfig.DEBUG) FocusShadow() else null
+    private val focusRuntime = FocusRuntime()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,12 +37,10 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             AuraTheme {
-                if (BuildConfig.DEBUG) {
-                    InstallFocusTrace("activity")
-                    CompositionLocalProvider(LocalFocusShadow provides focusShadow) {
-                        AppRoot()
-                    }
-                } else AppRoot()
+                if (BuildConfig.DEBUG) InstallFocusTrace("activity")
+                CompositionLocalProvider(LocalFocusRuntime provides focusRuntime) {
+                    AppRoot()
+                }
             }
         }
     }
@@ -69,24 +67,22 @@ class MainActivity : ComponentActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         return if (BuildConfig.DEBUG) {
-            FocusTrace.withKey(event) {
-                val decision = focusShadow?.beforeKey(event)
-                val handled = dispatchAuraKeyEvent(event)
-                focusShadow?.afterKey(decision)
-                handled
-            }
-        } else dispatchAuraKeyEvent(event)
+            FocusTrace.withKey(event) { focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) } }
+        } else focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (BuildConfig.DEBUG) {
-            FocusTrace.window(hasFocus)
-            focusShadow?.windowActive(hasFocus)
-        }
+        if (BuildConfig.DEBUG) FocusTrace.window(hasFocus)
+        focusRuntime.windowActive(hasFocus)
     }
 
-    private fun dispatchAuraKeyEvent(event: KeyEvent): Boolean {
+    override fun onDestroy() {
+        focusRuntime.close()
+        super.onDestroy()
+    }
+
+    private fun dispatchLegacyFocusEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK &&
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0

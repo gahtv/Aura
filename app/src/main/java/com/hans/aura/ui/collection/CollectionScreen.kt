@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,11 +53,20 @@ import com.hans.aura.data.Mixes
 import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.ErrorPane
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusMaterializer
 import com.hans.aura.ui.common.LocalArtworkTransition
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.common.MotionArtwork
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.TargetKey
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.nowplaying.AtmosBadge
@@ -150,6 +160,38 @@ private fun CollectionContent(
     val atmosFiltered = shown is Album && com.hans.aura.data.AtmosFilter.on
     val shownTracks = if (atmosFiltered) tracks?.let { it.filter { track -> com.hans.aura.data.AtmosFilter.keep(track) } } else tracks
     val entryOccurrences = remember(shownTracks) { shownTracks?.let(::entryOccurrences) }
+    val listState = rememberLazyListState()
+    val multiDisc = shown is Album && tracks.orEmpty().spansSeveralDiscs()
+    val rows = remember(shownTracks, multiDisc) { tracklistRows(shownTracks.orEmpty(), multiDisc) }
+    val runtime = LocalFocusRuntime.current
+    val focusScope = LocalFocusScope.current
+    val trackRegion = RegionId("collection_tracks")
+    val actionRegion = RegionId("collection_actions")
+    fun trackId(index: Int, track: Track) =
+        TargetKey(trackRowFocusId(track.id, entryOccurrences?.getOrNull(index) ?: 0))
+
+    if (runtime != null && focusScope != null) {
+        FocusMaterializer(runtime, focusScope, trackRegion) { key ->
+            val index = rows.indexOfFirst { row ->
+                row is TracklistRow.Track && trackId(row.position, row.track) == key
+            }
+            if (index >= 0) listState.scrollToItem(index)
+        }
+    }
+
+    @Composable
+    fun Modifier.enterTracks(action: String): Modifier {
+        if (runtime == null || focusScope == null) return this
+        return coordinatedFocusTarget(runtime, FocusId(focusScope, actionRegion, TargetKey(action)), ownsMovement = true) {
+            if (it != Dpad.Right) Edge.Unmapped
+            else {
+                val first = shownTracks?.firstOrNull()
+                if (first == null) Edge.Stay
+                else Edge.Move(FocusId(focusScope, trackRegion, trackId(0, first)))
+            }
+        }
+    }
+
     com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedTrackId, focusKeeper,
         ready = !shownTracks.isNullOrEmpty(),
         cancelled = shownTracks.isNullOrEmpty() && (shownTracks != null || state.error != null))
@@ -245,10 +287,11 @@ private fun CollectionContent(
                         ))
                         add(ConnectedAction(
                             label = "Shuffle",
+                            modifier = if (shown is Playlist) Modifier.enterTracks("shuffle") else Modifier,
                             onClick = { tracks?.let { player.playQueue(it.shuffled(), 0, resume = false) } }
                         ))
                         if (shown !is Playlist) {
-                            add(ConnectedAction(label = "Radio", onClick = {
+                            add(ConnectedAction(label = "Radio", modifier = Modifier.enterTracks("radio"), onClick = {
                                 scope.launch {
                                     Mixes.playMix(
                                         media = app.container.media,
@@ -261,7 +304,7 @@ private fun CollectionContent(
                         }
                     })
                     androidx.tv.material3.Button(
-                        modifier = Modifier.focusProperties { right = contentFocus },
+                        modifier = Modifier.focusProperties { right = contentFocus }.enterTracks("back"),
                         onClick = onBack
                     ) { androidx.tv.material3.Text("Back") }
                 }
@@ -318,6 +361,7 @@ private fun CollectionContent(
                         )
                     }
                     else -> LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRequester(contentFocus)
@@ -325,8 +369,6 @@ private fun CollectionContent(
                             .focusProperties { left = playButtonFocus },
                         contentPadding = PaddingValues(bottom = AuraSizes.bottomBarClearance)
                     ) {
-                        val multiDisc = shown is Album && tracks.orEmpty().spansSeveralDiscs()
-                        val rows = tracklistRows(shownTracks, multiDisc)
                         itemsIndexed(
                             items = rows,
                             key = { idx, row ->
@@ -368,6 +410,11 @@ private fun CollectionContent(
                                 focusKeeper = focusKeeper,
                                 onFocused = { focusedTrackId = it },
                                 focusId = trackRowFocusId(track.id, occurrence),
+                                contentModifier = if (runtime != null && focusScope != null) {
+                                    Modifier.coordinatedFocusTarget(
+                                        runtime, FocusId(focusScope, trackRegion, trackId(i, track))
+                                    ) { Edge.Unmapped }
+                                } else Modifier,
                                 onRemove = removeFromPlaylist,
                                 onLongPress = {
                                     com.hans.aura.ui.common.ContextMenuHost.open(

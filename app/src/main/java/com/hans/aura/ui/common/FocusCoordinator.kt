@@ -242,6 +242,8 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
         }
     }
 
+    fun isPending(generation: Long): Boolean = pending?.generation == generation
+
     fun requestResult(generation: Long, target: FocusId, requested: Boolean, now: Long): HandoffEffect? {
         val attempt = pending?.takeIf {
             it.generation == generation && it.target == target && it.phase != Phase.Revealing

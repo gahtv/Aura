@@ -374,12 +374,15 @@ class NavidromeSourceTest {
 
     @Test
     fun `refreshLibraryList and clearCaches work cleanly`() = runBlocking {
+        Prefs.hiddenLibraries = setOf("stale-jellyfin-id")
         server.enqueue(okJson("""{"musicFolders":{"musicFolder":[{"id":1,"name":"Main Music"}]}}"""))
         val libs = source.refreshLibraryList()
         assertEquals(1, libs.size)
         assertEquals("1", libs.first().id)
         assertEquals("Main Music", libs.first().name)
         assertEquals(libs, source.knownLibraries())
+        assertEquals(libs, Prefs.knownLibraries)
+        assertTrue(Prefs.hiddenLibraries.isEmpty())
 
         source.clearCaches()
         assertTrue(source.knownLibraries().isEmpty())

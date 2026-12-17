@@ -11,6 +11,7 @@ import com.hans.aura.data.LyricLine
 import com.hans.aura.data.MediaRepository
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.PagedLibrary
+import com.hans.aura.data.Prefs
 import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.SourceSessionSnapshot
 import com.hans.aura.data.TimedLyricLine
@@ -306,10 +307,15 @@ class NavidromeSource(
     override suspend fun atmosCatalog(): AtmosCatalog.Catalog = AtmosCatalog.Catalog()
 
     override suspend fun refreshLibraryList(): List<LibraryRef> = withContext(Dispatchers.IO) {
-        NavidromeClient.requireOk(client.api.getMusicFolders()).musicFolders?.musicFolder.orEmpty()
+        val libs = NavidromeClient.requireOk(client.api.getMusicFolders()).musicFolders?.musicFolder.orEmpty()
             .filter { it.idString.isNotBlank() }
             .map { LibraryRef(id = it.idString, name = it.name, collectionType = "music") }
-            .also { librariesCache = it }
+        librariesCache = libs
+        Prefs.knownLibraries = libs
+        val liveIds = libs.map { it.id }.toSet()
+        val hidden = Prefs.hiddenLibraries
+        if (hidden.any { it !in liveIds }) Prefs.hiddenLibraries = hidden.filter { it in liveIds }.toSet()
+        libs
     }
 
     override fun knownLibraries(): List<LibraryRef> = librariesCache

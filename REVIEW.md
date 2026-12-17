@@ -94,9 +94,10 @@ Report correctness bugs before style issues.
 ### Jellyfin API and serialization (`data/`)
 - Retrofit/kotlinx serialization uses the shared `JellyfinClient` `Json`, which sets
   `encodeDefaults = true`. A second `Json` instance, or one that drops that setting,
-  silently omits defaulted fields. That is how remote seek broke before. The hand-built
-  capabilities body in `PlaybackRemote.postCapabilities` is a deliberate exception,
-  because the Retrofit path didn't register capabilities reliably.
+  silently omits defaulted fields. That is how remote seek broke before.
+  `PlaybackRemote.postCapabilities` still uses a raw OkHttp POST (because the
+  Retrofit path didn't register capabilities reliably), encoding its `@Serializable`
+  DTO with `jellyfinJson`.
 - Retrofit `Response<T>` doesn't throw on 4xx/5xx. A mutation needs an `isSuccessful`
   check before it's treated as done.
 - Server mutations (playlists, favourites) must evict the affected `LibraryCache` keys.

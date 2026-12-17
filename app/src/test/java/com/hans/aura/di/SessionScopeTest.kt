@@ -11,6 +11,7 @@ import com.hans.aura.data.LyricLine
 import com.hans.aura.data.LyricsResult
 import com.hans.aura.data.MediaSource
 import com.hans.aura.data.MediaStream
+import com.hans.aura.model.Album
 import com.hans.aura.model.Track
 import com.hans.aura.ui.library.SortMode
 import kotlinx.coroutines.test.runTest
@@ -106,8 +107,13 @@ class SessionScopeTest {
         assertFalse(scope.libraryViewPrefs.atmosOverride("Albums"))
         assertEquals(generationBefore + 1, LibraryFilter.sessionGenerationSnapshot)
         assertEquals(0, LibraryFilter.cursorStore.size)
-        assertTrue(AtmosFilter.albumIds().isEmpty())
-        assertTrue(AtmosFilter.trackIds().isEmpty())
+        AtmosFilter.setEnabled(true)
+        try {
+            assertFalse(AtmosFilter.keep(Album(id = "a1", name = "A1")))
+            assertFalse(AtmosFilter.keep(Track(id = "t1", name = "T1", durationMs = 1L)))
+        } finally {
+            AtmosFilter.setEnabled(false)
+        }
     }
 
     @Test

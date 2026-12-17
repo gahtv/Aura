@@ -36,10 +36,6 @@ class AtmosFilterTest {
         assertTrue(AtmosFilter.keep(flacAlbum.toDomainItem()!!))
         assertTrue(AtmosFilter.keep(atmosTrack.toDomainItem()!!))
         assertTrue(AtmosFilter.keep(flacTrack.toDomainItem()!!))
-        assertEqualsLists(
-            listOf(atmosTrack, flacTrack),
-            AtmosFilter.tracks(listOf(atmosTrack, flacTrack))
-        )
     }
 
     @Test
@@ -64,25 +60,11 @@ class AtmosFilterTest {
     }
 
     @Test
-    fun `albums and tracks helpers filter the list only when on`() {
-        val list = listOf(atmosAlbum, flacAlbum)
-        assertEqualsLists(list, AtmosFilter.albums(list))
-
-        AtmosFilter.setEnabled(true)
-        assertEqualsLists(listOf(atmosAlbum), AtmosFilter.albums(list))
-        assertEqualsLists(listOf(atmosTrack), AtmosFilter.tracks(listOf(atmosTrack, flacTrack)))
-    }
-
-    @Test
     fun `an empty catalog hides every album and track while on`() {
         AtmosFilter.adopt(AtmosCatalog.Catalog())
         AtmosFilter.setEnabled(true)
         assertFalse(AtmosFilter.keep(atmosAlbum.toDomainItem()!!))
         assertFalse(AtmosFilter.keep(atmosTrack.toDomainItem()!!))
         assertTrue(AtmosFilter.keep(artist.toDomainItem()!!))
-    }
-
-    private fun assertEqualsLists(expected: List<JellyfinItem>, actual: List<JellyfinItem>) {
-        org.junit.Assert.assertEquals(expected.map { it.id }, actual.map { it.id })
     }
 }

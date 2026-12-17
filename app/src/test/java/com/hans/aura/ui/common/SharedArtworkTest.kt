@@ -15,13 +15,12 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -186,45 +185,69 @@ class SharedArtworkTest {
 
     @Test
     fun activeDestinationPreservesNonFocusableContentGroup() {
-        compose.setContent {
-            val requester = remember { FocusRequester() }
-            Box(Modifier.focusRequester(requester).focusGroup()) {
+        withFocusRuntime({
+            val runtime = requireNotNull(LocalFocusRuntime.current)
+            CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                val card = FocusId(requireNotNull(LocalFocusScope.current), RegionId("test"), TargetKey("card"))
                 DestinationFocusGate(true) {
-                    Column(Modifier.focusGroup()) {
-                        Box(Modifier.size(40.dp).testTag("card").focusable())
+                    Box(Modifier.focusGroup()) {
+                        Column(Modifier.focusGroup()) {
+                            Box(Modifier.size(40.dp).testTag("card")
+                                .coordinatedFocusTarget(runtime, card) { Edge.DelegateToSystem }.focusable())
+                        }
                     }
                 }
+                val windowActive = runtime.isWindowActive
+                LaunchedEffect(card, windowActive) { if (windowActive) runtime.enter(card) }
             }
-            InitialFocusOnPush(true, requester)
+        }) {
+            compose.onNodeWithTag("card").assertIsFocused()
         }
-        compose.onNodeWithTag("card").assertIsFocused()
     }
 
     @Test
     fun outgoingDestinationCannotStealFocusWhenItsDataArrives() {
         val active = mutableStateOf(true)
         val ready = mutableStateOf(false)
-        compose.setContent {
-            Column {
-                CompositionLocalProvider(LocalDestinationActive provides active.value) {
-                    val requester = remember { FocusRequester() }
+        withFocusRuntime({
+            val runtime = requireNotNull(LocalFocusRuntime.current)
+            Box {
+                CoordinatedFocusScope("outgoing", ScopeKind.Destination, active = active.value) {
+                    val id = FocusId(requireNotNull(LocalFocusScope.current), RegionId("test"), TargetKey("outgoing"))
                     DestinationFocusGate(active.value) {
-                        Box(Modifier.size(40.dp).testTag("outgoing").focusRequester(requester).focusable())
+                        if (ready.value) Box(Modifier.size(40.dp).testTag("outgoing")
+                            .coordinatedFocusTarget(runtime, id) { Edge.DelegateToSystem }.focusable())
                     }
-                    InitialFocusOnPush(true, requester, ready.value)
-                    RestoreFocusOnBack(1, requester, ready = ready.value)
+                    LaunchedEffect(ready.value) { if (ready.value) runtime.enter(id) }
                 }
-                val incoming = remember { FocusRequester() }
-                Box(Modifier.size(40.dp).testTag("incoming").focusRequester(incoming).focusable())
-                InitialFocusOnPush(!active.value, incoming)
+                CoordinatedFocusScope("incoming", ScopeKind.Destination, active = !active.value) {
+                    val id = FocusId(requireNotNull(LocalFocusScope.current), RegionId("test"), TargetKey("incoming"))
+                    DestinationFocusGate(!active.value) {
+                        Box(Modifier.size(40.dp).testTag("incoming")
+                            .coordinatedFocusTarget(runtime, id) { Edge.DelegateToSystem }.focusable())
+                    }
+                    LaunchedEffect(active.value) { if (!active.value) runtime.enter(id) }
+                }
             }
+        }) {
+            compose.runOnIdle { active.value = false }
+            compose.waitForIdle()
+            compose.onNodeWithTag("incoming").assertIsFocused()
+            compose.runOnIdle { ready.value = true }
+            compose.waitForIdle()
+            compose.onNodeWithTag("incoming").assertIsFocused()
         }
-        compose.runOnIdle { active.value = false }
-        compose.waitForIdle()
-        compose.onNodeWithTag("incoming").assertIsFocused()
-        compose.runOnIdle { ready.value = true }
-        compose.waitForIdle()
-        compose.onNodeWithTag("incoming").assertIsFocused()
+    }
+
+    private fun withFocusRuntime(content: @Composable () -> Unit, verify: () -> Unit) {
+        val runtime = FocusRuntime()
+        compose.setContent { CompositionLocalProvider(LocalFocusRuntime provides runtime, content = content) }
+        compose.runOnIdle { runtime.windowActive(true) }
+        try {
+            verify()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
     }
 
     private fun checkMatch(

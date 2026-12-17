@@ -3,6 +3,7 @@ package com.hans.aura.ui.smart
 import android.content.ComponentName
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.BackHandler
@@ -36,7 +37,6 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.CoordinatedFocusScope
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.ScopeKind
@@ -106,7 +106,7 @@ class SmartPlaylistScreensTest {
         }
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost {
+                Box {
                     CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                         // Like the app's back stack: the covered screen leaves composition and
                         // keeps its saved state for the way back.

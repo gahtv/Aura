@@ -118,7 +118,7 @@ ui/shell/           NavigationRail.kt, MirrorWiring.kt, DebugWiring.kt, SessionA
 ui/player/          PlayerConnection.kt — the facade screens talk to
 ui/home|library|genres|collection|search|nowplaying|queue|playlist|login|settings|smart/
                     screens; each heavy screen has a paired *ViewModel.kt
-ui/common/          Components, PillsAndBadges, FocusSupport, ContextMenu(s), ConfirmDialog,
+ui/common/          Components, PillsAndBadges, FocusCoordinator, FocusRuntime, ContextMenu(s), ConfirmDialog,
                     FitText, BioDialog, ErrorPane, NavRequests, SharedArtwork,
                     ConnectedActions, AuraLoadingIndicator, MotionArtwork/MotionWindow,
                     UiText (text a ViewModel hands to the UI)
@@ -284,9 +284,8 @@ ownership changes and inactive windows cancel stale work. Dismissing a modal or 
 from the rail restores the original leaf when eligible, otherwise an authored content
 fallback.
 
-`FocusKeeper`, `RestoreFocusOnBack`, `InitialFocusOnPush`, `requestFocusOnFrame` and
-the old navigation tick adapter in `FocusSupport.kt` are compatibility-only, pending a
-separate removal change. Do not use them for new UI.
+The coordinator and runtime replace the old navigation ticks and screen-local focus
+retry loops. New focusable UI should use the existing family contract or define one.
 
 Test the coordinator in isolation, then exercise feature contracts in Robolectric with
 paired D-pad events and assertions on the actual focused node. Use [scripts/focus](../scripts/focus/README.md)

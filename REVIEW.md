@@ -133,7 +133,7 @@ Report correctness bugs before style issues.
 - Route per-family focus through the coordinator and runtime, using stable leaf IDs,
   authored directional edges, and content fallbacks. Flag rail entry without an explicit
   LEFT or BACK and handoffs that treat request success as proof of focus. Do not add
-  calls to the compatibility-only `FocusSupport.kt` helpers. See the
+  screen-local focus retry loops or navigation ticks. See the
   [focus migration guide](docs/focus-migration-guide.md) for tests and emulator tooling.
 - `.onFocusChanged {}` must come before `.clickable {}` / `.focusable()`.
 - A clickable control nested inside a focusable card or row can't be reached by D-pad.

@@ -2,6 +2,7 @@ package com.hans.aura.ui.collection
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,7 +36,6 @@ import com.hans.aura.model.Artist
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.DestinationFocusGate
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.ScopeKind
@@ -133,7 +133,7 @@ class BioFocusReturnTest {
         compose.setContent {
             AuraTheme {
                 CompositionLocalProvider(LocalFocusRuntime provides runtime) {
-                    FocusHandoffHost(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize()) {
                         NavigationRailLayout(showRail = true, selected = RailDestination.Home, playback = null, onSelect = {}) {
                             CoordinatedFocusScope(Unit, ScopeKind.Destination) {
                                 DestinationFocusGate(active = true, content = screen)

@@ -8,6 +8,8 @@ import com.hans.aura.data.MediaRepository
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.Session
+import com.hans.aura.data.plex.PlexClient
+import com.hans.aura.data.plex.PlexSource
 
 /**
  * Runtime [MusicSource] and authentication factory for the backends compiled into this build.
@@ -16,7 +18,7 @@ import com.hans.aura.data.Session
  */
 object BackendFactory {
 
-    fun availableBackends(): List<ServerBackend> = listOf(ServerBackend.JELLYFIN)
+    fun availableBackends(): List<ServerBackend> = listOf(ServerBackend.JELLYFIN, ServerBackend.PLEX)
 
     fun isSupported(backend: ServerBackend): Boolean = backend in availableBackends()
 
@@ -29,6 +31,7 @@ object BackendFactory {
         token: String = ""
     ): Session = when (backend) {
         ServerBackend.JELLYFIN -> jellyfin.signIn(serverUrl, username, password)
+        ServerBackend.PLEX -> PlexClient(jellyfin.auth, jellyfin.deviceId).signIn(serverUrl, token)
         else -> throw UnsupportedOperationException("${backend.displayName} backend is not enabled in this build")
     }
 
@@ -40,6 +43,12 @@ object BackendFactory {
         lrclib: Lrclib
     ): MusicSource = when (backend) {
         ServerBackend.JELLYFIN -> JellyfinSource(jellyfin, media, lrclib = lrclib)
+        ServerBackend.PLEX -> PlexSource(
+            client = PlexClient(jellyfin.auth, jellyfin.deviceId),
+            libraryCache = media.sessionScope.libraryCache,
+            pagedLibrary = media.sessionScope.pagedLibrary,
+            lrclib = lrclib
+        )
         else -> JellyfinSource(jellyfin, media, lrclib = lrclib)
     }
 

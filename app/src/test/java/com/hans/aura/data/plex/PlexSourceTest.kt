@@ -69,7 +69,7 @@ class PlexSourceTest {
         val session = client.signIn(baseUrl, "secret-plex-token")
 
         assertEquals(baseUrl, session.serverUrl)
-        assertEquals("machine-abc", session.userId)
+        assertEquals("machine-abc:hans", session.userId)
         assertEquals("hans", session.userName)
         assertEquals("secret-plex-token", session.accessToken)
         assertEquals(ServerBackend.PLEX.id, session.backend)
@@ -221,6 +221,35 @@ class PlexSourceTest {
         val cached = restartedSource.cached("col:200")
         assertNotNull(cached)
         assertEquals("$baseUrl/library/parts/9001/1700000/file.flac", restartedSource.streamUri("300"))
+    }
+
+    @Test
+    fun secondPlexAccountOnSameServerPreservesFirstSavedProfile() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val tok = request.getHeader("X-Plex-Token")
+                return when (request.path) {
+                    "/" -> jsonResponse(
+                        if (tok == "tok-user-a") {
+                            """{"MediaContainer":{"machineIdentifier":"machine-abc","friendlyName":"Home Plex","myPlexUsername":"alice"}}"""
+                        } else {
+                            """{"MediaContainer":{"machineIdentifier":"machine-abc","friendlyName":"Home Plex","myPlexUsername":"bob"}}"""
+                        }
+                    )
+                    "/library/sections" -> jsonResponse(
+                        """{"MediaContainer":{"Directory":[{"key":"7","title":"Music","type":"artist"}]}}"""
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val baseUrl = server.url("").toString().trimEnd('/')
+        client.signIn(baseUrl, "tok-user-a")
+        client.signIn(baseUrl, "tok-user-b")
+
+        val profiles = auth.profilesForServer(baseUrl, ServerBackend.PLEX)
+        assertEquals(listOf("alice", "bob"), profiles.map { it.userName })
+        assertEquals(2, profiles.map { it.userId }.distinct().size)
     }
 
     private fun plexDispatcher(): Dispatcher = object : Dispatcher() {

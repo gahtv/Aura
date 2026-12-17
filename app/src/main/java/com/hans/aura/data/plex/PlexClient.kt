@@ -8,6 +8,7 @@ import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.Session
 import com.hans.aura.data.jellyfinJson
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.security.MessageDigest
 import java.time.Duration
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -130,7 +131,9 @@ class PlexClient(
         val machineId = info.machineIdentifier?.takeIf { it.isNotBlank() }
         machineIdentifier = machineId
 
-        val userId = machineId ?: "plex-${serverUrl.hashCode().toUInt()}"
+        val serverKey = machineId ?: "plex-${serverUrl.hashCode().toUInt()}"
+        val accountKey = info.myPlexUsername?.takeIf { it.isNotBlank() } ?: tokenFingerprint(token)
+        val userId = "$serverKey:$accountKey"
         val userName = info.myPlexUsername?.takeIf { it.isNotBlank() }
             ?: info.friendlyName?.takeIf { it.isNotBlank() }
             ?: ServerBackend.PLEX.displayName
@@ -157,10 +160,15 @@ class PlexClient(
         machineIdentifier?.takeIf { it.isNotBlank() }?.let { return it }
         val info = api.serverInfo().mediaContainer
         val id = info.machineIdentifier?.takeIf { it.isNotBlank() }
-            ?: auth.session?.userId?.takeIf { it.isNotBlank() }
+            ?: auth.session?.userId?.substringBefore(':')?.takeIf { it.isNotBlank() }
             ?: "plex"
         machineIdentifier = id
         return id
+    }
+
+    private fun tokenFingerprint(token: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+        return digest.take(6).joinToString("") { "%02x".format(it) }
     }
 
     fun clearSessionState() {

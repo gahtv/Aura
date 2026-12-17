@@ -2,6 +2,7 @@ package com.hans.aura.ui
 
 import android.content.ComponentName
 import android.os.Looper
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
@@ -56,6 +57,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /** Where D-pad focus lands when the Home layout or the pins change, in the real shell. */
 @RunWith(RobolectricTestRunner::class)
@@ -123,6 +125,9 @@ class HomeLayoutFocusTest {
         }
         compose.runOnIdle { runtime.windowActive(true) }
         waitForText(waitFor)
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { runtime.actualTarget()?.key?.value?.let { it != "status" } == true }
+        }
         settleFocus()
     }
 
@@ -186,6 +191,49 @@ class HomeLayoutFocusTest {
     }
 
     @Test
+    fun launchKeepsFocusOnTheFirstQuickAccessTile() {
+        renderHome()
+        assertContentFocused("Album 1")
+        settleFocus()
+        assertContentFocused("Album 1")
+        assertNoExhaustedHandoffs()
+    }
+
+    @Test
+    fun launchWithQuickAccessHiddenFocusesTheFirstShelfCard() {
+        HomeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
+        renderHome()
+        assertContentFocused("Album 1")
+        settleFocus()
+        assertContentFocused("Album 1")
+        assertNoExhaustedHandoffs()
+    }
+
+    @Test
+    fun quickAccessLeftMoveCompletesBeforeTheLeftEdgeOpensRail() {
+        renderHome()
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertContentFocused("Album 2")
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertContentFocused("Album 1")
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_LEFT)
+        rail("Home").assertIsFocused()
+        assertNoExhaustedHandoffs()
+    }
+
+    private fun dispatchDpad(key: Int) {
+        compose.runOnIdle {
+            assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, key)) { false })
+            assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, key)) { false })
+        }
+        settleFocus()
+    }
+
+    private fun assertNoExhaustedHandoffs() {
+        assertTrue(ShadowLog.getLogsForTag("AuraFocus").none { "handoff result=exhausted" in it.msg })
+    }
+
+    @Test
     fun tabReturnKeepsTheFocusedRowInPlaceAfterAReorder() {
         renderHome()
         val before = focusArtist().getUnclippedBoundsInRoot().top
@@ -231,7 +279,8 @@ class HomeLayoutFocusTest {
     fun unpinningHandsFocusToTheNextCardThenToTheNextRow() {
         HomePins.toggle(session, "List1")
         HomePins.toggle(session, "List2")
-        renderHome("Pinned")
+        renderHome()
+        homeList.performScrollToNode(hasText("Pinned"))
         waitForText("List 2")
         // The Pinned row leads, so its cards come first in the tree.
         fun card(name: String) = compose.onAllNodes(hasText(name) and isFocusable()).onFirst()
@@ -259,6 +308,7 @@ class HomeLayoutFocusTest {
         choose("Pin to Home")
         assertEquals(listOf("List1"), HomePins.ids(session))
         assertContentFocused("List 1")
+        assertTrue(compose.runOnIdle { runtime.actualTarget()?.key?.value?.startsWith("shelf_pinned:List1:") == true })
         homeList.performScrollToNode(hasText("Pinned"))
         compose.onNodeWithText("Pinned").assertIsDisplayed()
     }

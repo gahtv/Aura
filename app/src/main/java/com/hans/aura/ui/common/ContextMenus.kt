@@ -169,7 +169,8 @@ object ContextMenus {
         album: CollectionItem,
         onOpenArtist: ((Artist) -> Unit)?,
         // Runs just before an unpin, while the pinned card still exists.
-        onUnpin: (() -> Unit)? = null
+        onUnpin: (() -> Unit)? = null,
+        onPin: (() -> Unit)? = null
     ): ContextMenuSpec {
         val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
@@ -193,7 +194,7 @@ object ContextMenus {
         )
         val artistId = (album as? Album)?.artists?.firstOrNull()?.id
         viewArtistAction(scope, artistId, onOpenArtist)?.let(actions::add)
-        if (album is Playlist) pinAction(app, album, onUnpin)?.let(actions::add)
+        if (album is Playlist) pinAction(app, album, onUnpin, onPin)?.let(actions::add)
         return ContextMenuSpec(
             title = album.name,
             subtitle = (album as? Album)?.let { it.albumArtist ?: it.artistNames.ifBlank { null } },
@@ -201,14 +202,19 @@ object ContextMenus {
         )
     }
 
-    private fun pinAction(app: AuraApp, playlist: Playlist, onUnpin: (() -> Unit)?): ContextAction? {
+    private fun pinAction(
+        app: AuraApp,
+        playlist: Playlist,
+        onUnpin: (() -> Unit)?,
+        onPin: (() -> Unit)?
+    ): ContextAction? {
         val session = SourceQueries.session() ?: return null
         val pinned = playlist.id in HomePins.ids(session.serverUrl, session.userId)
         return ContextAction(
             app.getString(if (pinned) R.string.home_unpin else R.string.home_pin),
             R.drawable.ic_push_pin
         ) {
-            if (pinned) onUnpin?.invoke()
+            if (pinned) onUnpin?.invoke() else onPin?.invoke()
             HomePins.toggle(session.serverUrl, session.userId, playlist.id)
         }
     }

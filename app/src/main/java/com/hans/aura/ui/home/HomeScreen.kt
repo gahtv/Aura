@@ -83,7 +83,8 @@ internal class HomeActions(
     private val scope: CoroutineScope,
     val onOpenCollection: (CollectionItem) -> Unit,
     val onOpenArtist: (Artist) -> Unit,
-    val onPlayTrack: (track: Track, queue: List<Track>, index: Int) -> Unit
+    val onPlayTrack: (track: Track, queue: List<Track>, index: Int) -> Unit,
+    private val onPin: (String) -> Unit
 ) {
     fun trackMenu(track: MediaItem) {
         if (track !is Track) return
@@ -99,7 +100,8 @@ internal class HomeActions(
         val collection = collectionMenuTarget(item) ?: return
         ContextMenuHost.open(
             ContextMenus.forAlbum(
-                app, player, scope, collection, onOpenArtist = onOpenArtist
+                app, player, scope, collection, onOpenArtist = onOpenArtist,
+                onPin = { onPin(collection.id) }
             )
         )
     }
@@ -178,7 +180,13 @@ fun HomeScreen(
     var savedOffset by rememberSaveable { mutableStateOf(0) }
     val layoutOrder = state.layout.rows.joinToString(",") { it.key }
     var savedLayoutOrder by rememberSaveable { mutableStateOf(layoutOrder) }
-    val actions = HomeActions(app, player, scope, onOpenCollection, onOpenArtist, onPlayTrack)
+    var pinnedFromMenu by remember { mutableStateOf<String?>(null) }
+    var contentReady by rememberSaveable { mutableStateOf(!state.loading) }
+    val awaitingContent = runtime != null && state.loading && !contentReady
+    SideEffect { if (!state.loading) contentReady = true }
+    val actions = HomeActions(app, player, scope, onOpenCollection, onOpenArtist, onPlayTrack) {
+        if (state.layout.shows(HomeSection.PINNED)) pinnedFromMenu = it
+    }
     // The hero belongs to the top row: quick access, unless the layout puts another first.
     val heroRow = state.layout.rows.firstOrNull { row ->
         row == HomeSection.QUICK_ACCESS || state.items(row).orEmpty().any(::keepForHome)
@@ -231,7 +239,7 @@ fun HomeScreen(
             state.layout.rows.mapNotNull { sections[it.key] } +
             available.filter { it.key == "bottomSpacer" }
         val fullError = !state.loading && state.error != null && state.allShelvesEmpty
-        val rows = if (fullError || homeFocusSlots(layoutRows).isEmpty()) {
+        val rows = if (awaitingContent || fullError || homeFocusSlots(layoutRows).isEmpty()) {
             val status = HomeRow("status", "status", null, control = true) { _, focus ->
                 val modifier = focus.modifier(focus.slots("status").single())
                 if (state.loading) {
@@ -247,7 +255,7 @@ fun HomeScreen(
                     )
                 }
             }
-            if (fullError) listOf(status) else listOf(status) + layoutRows
+            if (awaitingContent || fullError) listOf(status) else listOf(status) + layoutRows
         } else layoutRows
         SideEffect {
             if (active && savedLayoutOrder != layoutOrder) {
@@ -257,20 +265,35 @@ fun HomeScreen(
             }
         }
         val graph = HomeFocusGraph(homeFocusSlots(rows))
+        val entry = graph.slots.firstOrNull { it.row == HomeSection.QUICK_ACCESS.key }
+            ?: graph.slots.firstOrNull()
         val shelfStates = rows.filter { it.contentType == "shelf" }.associate { row ->
             row.key to key(row.key) { rememberLazyListState() }
         }
-        val focus = HomeFocusBindings(runtime, focusScope, graph, shelfStates) { slot ->
-            savedKey = slot.key
-            focusedCardId = slot.itemId
-            focusedShelfKey = slot.row
-            savedColumn = slot.itemIndex
+        val focus = HomeFocusBindings(
+            runtime, focusScope, graph, shelfStates, entry = entry?.takeIf { savedKey == null }
+        ) { slot ->
+            if (!awaitingContent && !focusSuspended) {
+                savedKey = slot.key
+                focusedCardId = slot.itemId
+                focusedShelfKey = slot.row
+                savedColumn = slot.itemIndex
+            }
         }
         if (runtime != null && focusScope != null) {
             FocusMaterializer(runtime, focusScope, HomeRegion) { focus.reveal(it, listState, savedKey, savedOffset) }
-            val candidates = graph.candidates(savedKey, focusedShelfKey, savedColumn)
+            val candidates = if (savedKey == null) listOfNotNull(entry)
+                else graph.candidates(savedKey, focusedShelfKey, savedColumn)
+            val recovery = candidates
                 .map { HomeFocusBindings.id(focusScope, it) }
-            FocusRecovery(runtime, focusScope, if (active && !focusSuspended) candidates else emptyList())
+            FocusRecovery(runtime, focusScope, if (active && !focusSuspended && !awaitingContent) recovery else emptyList())
+            val pinned = graph.slots.firstOrNull { it.row == HomeSection.PINNED.key && it.itemId == pinnedFromMenu }
+            LaunchedEffect(pinned, active, focusSuspended) {
+                if (pinned != null && active && !focusSuspended) {
+                    runtime.enter(HomeFocusBindings.id(focusScope, pinned))
+                    pinnedFromMenu = null
+                }
+            }
         }
         // Hero, pinned to the very top while quick access holds focus. A
         // structural pin, not scroll choreography: inside the LazyColumn it

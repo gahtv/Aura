@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import com.hans.aura.model.MediaItem
 import com.hans.aura.ui.common.Dpad
@@ -76,6 +77,7 @@ internal class HomeFocusBindings(
     private val scope: ScopeId?,
     private val graph: HomeFocusGraph,
     private val shelfStates: Map<String, LazyListState>,
+    private val entry: HomeFocusSlot? = null,
     private val save: (HomeFocusSlot) -> Unit
 ) {
     fun slots(row: String) = graph.slots.filter { it.row == row }
@@ -83,7 +85,9 @@ internal class HomeFocusBindings(
 
     @Composable
     fun modifier(slot: HomeFocusSlot): Modifier {
-        val modifier = Modifier.onFocusChanged { if (it.isFocused) save(slot) }
+        val modifier = Modifier
+            .then(if (entry != null && entry != slot) Modifier.focusProperties { canFocus = false } else Modifier)
+            .onFocusChanged { if (it.isFocused) save(slot) }
         if (runtime == null || scope == null) return modifier
         return modifier.coordinatedFocusTarget(runtime, id(scope, slot), ownsMovement = true) { direction ->
             val next = graph.edge(slot, direction)

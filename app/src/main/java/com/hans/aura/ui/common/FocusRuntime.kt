@@ -165,7 +165,9 @@ internal class FocusRuntime {
 
     fun placed(id: FocusId, eligible: Boolean) {
         model.setEligible(id, eligible)
-        if (eligible && id in observed) model.observe(id, true, SystemClock.uptimeMillis())
+        if (eligible && id in observed) {
+            model.observe(id, true, SystemClock.uptimeMillis(), requesting?.takeIf { it.target == id }?.generation)
+        }
     }
 
     fun focused(id: FocusId, focused: Boolean) {
@@ -282,6 +284,9 @@ internal class FocusRuntime {
                             targets[step.target]?.request?.invoke() ?: false
                         } catch (_: IllegalStateException) {
                             false
+                        }
+                        if (requested && step.target in observed) {
+                            model.observe(step.target, true, SystemClock.uptimeMillis(), generation)
                         }
                         effect = model.requestResult(generation, step.target, requested, SystemClock.uptimeMillis())
                         if (effect != null) continue

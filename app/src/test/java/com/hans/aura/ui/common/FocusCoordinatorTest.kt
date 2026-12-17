@@ -36,6 +36,12 @@ class FocusCoordinatorTest {
         assertEquals(HandoffEffect.Accepted(attempt.generation, next), coordinator.advance(attempt.generation, 4))
     }
 
+    @Test fun delayedFrameAcceptsObservedTargetRatherThanMovingToFallback() {
+        val attempt = coordinator.begin(listOf(next, first), FocusCause.Enter, 0) as HandoffEffect.Request
+        coordinator.observe(next, true, 49, attempt.generation)
+        assertEquals(HandoffEffect.Accepted(attempt.generation, next), coordinator.advance(attempt.generation, 52))
+    }
+
     @Test fun modalBeatsConcurrentPushAndCancelsPreviousHandoff() {
         val attempt = request(next)
         coordinator.registerScope(modal, "dialog", contract(ScopeKind.Modal), ContentState.Loading)

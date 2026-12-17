@@ -610,9 +610,15 @@ Rules:
   `PlayerConnection`: that would start `PlaybackService`, and its `AutoplayPolicy` would continue
   an ended queue a second time. `endSession` and `switchSession` both empty the holder.
 - Without a player or a session there is only the clock: no covers, no requests.
-- Media and volume keys return `false` from `dispatchKeyEvent`, so the platform handles them.
-  Any other key only closes the screensaver. `MainActivity` asks `IdleScreensaver` before
-  anything else, so the focus underneath never moves.
+- While either screensaver is up, Play/Pause, Play, Pause, Next and Previous act on that player
+  and are kept, press and release, because some devices never pass a key the window returned to
+  the media session. They behave as the media session would: Play/Pause and Pause follow
+  `playWhenReady`, so they also cancel a start pending while a track buffers, and Previous
+  restarts a track past the restart threshold (`seekToPrevious`). Volume keys, and every media
+  key when there is no player, return `false` from `dispatchKeyEvent` for the platform. Any
+  other key only closes the screensaver. `MainActivity` asks `IdleScreensaver` before
+  `FocusRuntime.dispatch`, so neither the press that closes it nor its release moves the focus
+  underneath.
 - `BehindScreensaver` stops drawing the covered app and caps its lifecycle at `CREATED`. Anything
   that animates per frame should follow `LocalLifecycleOwner`, as `Visualizer` and
   `rememberPlaybackPosition` do. The context menu host sits inside it too, so that BACK

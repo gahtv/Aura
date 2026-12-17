@@ -53,10 +53,11 @@ internal fun performTransportKey(event: KeyEvent, perform: ((Transport) -> Unit)
     return true
 }
 
-private fun PlayerConnection.perform(transport: Transport) = when (transport) {
-    Transport.TOGGLE -> playPause()
-    Transport.PLAY -> if (!isPlaying.value) playPause() else Unit
-    Transport.PAUSE -> if (isPlaying.value) playPause() else Unit
+/** As the media session would: on the playback intent, and Previous restarts a track well under way. */
+internal fun PlayerConnection.perform(transport: Transport) = when (transport) {
+    Transport.TOGGLE -> togglePlayWhenReady()
+    Transport.PLAY -> play()
+    Transport.PAUSE -> pause()
     Transport.NEXT -> next()
-    Transport.PREVIOUS -> previous()
+    Transport.PREVIOUS -> previousOrRestart()
 }

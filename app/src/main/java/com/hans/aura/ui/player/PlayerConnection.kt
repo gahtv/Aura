@@ -436,6 +436,16 @@ class PlayerConnection(
 
     fun playPause() { controller()?.let { if (it.isPlaying) it.pause() else it.play() } }
 
+    fun play() { controller()?.play() }
+    fun pause() { controller()?.pause() }
+
+    /**
+     * Play/Pause as a media button means it: on the playback intent, not on whether
+     * sound comes out right now. While a track buffers with playback pending,
+     * `isPlaying` is false but the press must still cancel the pending start.
+     */
+    fun togglePlayWhenReady() { controller()?.let { if (it.playWhenReady) it.pause() else it.play() } }
+
     fun clearPlaybackError() {
         _playbackError.value = null
     }
@@ -450,6 +460,13 @@ class PlayerConnection(
     }
     fun next() { controller()?.seekToNextMediaItem() }
     fun previous() { controller()?.seekToPreviousMediaItem() }
+
+    /**
+     * Previous as a media button means it, as the media session does: past the restart
+     * threshold, or on the first track, it restarts the current track; otherwise it goes
+     * to the one before. [previous] stays an explicit skip between queue items.
+     */
+    fun previousOrRestart() { controller()?.seekToPrevious() }
     fun seekTo(ms: Long) { controller()?.seekTo(ms) }
     fun seekBy(deltaMs: Long) = onMainThread {
         val c = controller() ?: return@onMainThread

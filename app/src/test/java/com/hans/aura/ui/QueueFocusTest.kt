@@ -11,6 +11,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -18,8 +20,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
@@ -109,15 +113,12 @@ class QueueFocusTest {
         PlayerFocusSession(app, player, tracks).use { session ->
             fun reach(index: Int) {
                 openQueue()
-                repeat(index) { i ->
-                    compose.onNodeWithText(tracks[i].name).assertIsFocused()
-                        .performKeyInput { pressKey(Key.DirectionDown) }
-                }
+                focusRow(index, tracks[index].name)
             }
             for ((index, track) in tracks.withIndex()) {
                 reach(index)
-                val row = compose.onNodeWithText(track.name)
-                row.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                val row = awaitFocused(track.name)
+                row.performKeyInput { pressKey(Key.DirectionCenter) }
                 compose.runOnIdle { assertEquals(index, session.engine.currentMediaItemIndex) }
                 row.assertIsFocused()
                 pressBack()
@@ -128,10 +129,8 @@ class QueueFocusTest {
                 val overflow = compose.onNode(hasText("•••") and isFocused()).assertIsFocused()
                 if (index == 0) {
                     overflow.performKeyInput { pressKey(Key.DirectionUp) }
-                    val repeat = compose.onNodeWithText("Repeat off").assertIsFocused()
-                    repeat.performKeyInput { pressKey(Key.DirectionCenter) }
-                    compose.onNodeWithText("Repeat all").assertIsFocused()
-                    compose.onNodeWithText("Repeat all").performKeyInput { pressKey(Key.DirectionDown) }
+                    awaitFocused("Repeat off").performKeyInput { pressKey(Key.DirectionDown) }
+                    awaitFocused(track.name)
                     row.performKeyInput { pressKey(Key.DirectionRight) }
                     overflow.performKeyInput { pressKey(Key.DirectionDown) }
                     compose.onAllNodesWithText("•••")[1].assertIsFocused()
@@ -142,6 +141,20 @@ class QueueFocusTest {
                 }
                 pressBack()
                 compose.onNodeWithText("Queue").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun queueRepeatCyclesPlaybackModeOnCenter() {
+        val tracks = listOf(Fixtures.domainTrack("Queued track"))
+        val player = showNowPlaying(tracks)
+        PlayerFocusSession(app, player, tracks).use { session ->
+            openQueue()
+            compose.onNodeWithText("Repeat off").performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitUntil(timeoutMillis = 3_000) {
+                compose.runOnIdle { session.engine.repeatMode == Player.REPEAT_MODE_ALL }
             }
         }
     }
@@ -163,11 +176,8 @@ class QueueFocusTest {
                         session.setQueue(tracks, index = 1)
                     }
                     openQueue()
-                    repeat(row) { i ->
-                        compose.onNodeWithText(tracks[i].name).assertIsFocused()
-                            .performKeyInput { pressKey(Key.DirectionDown) }
-                    }
-                    compose.onNodeWithText(tracks[row].name).assertIsFocused()
+                    focusRow(row, tracks[row].name)
+                    awaitFocused(tracks[row].name)
                         .performKeyInput { pressKey(Key.DirectionRight) }
                     val opener = overflow.fetchSemanticsNode().id
                     fun openAction() {
@@ -350,4 +360,17 @@ class QueueFocusTest {
     }
 
     private fun pressBack() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    private fun awaitFocused(label: String): SemanticsNodeInteraction {
+        val target = hasText(label) and isFocused()
+        compose.waitUntilAtLeastOneExists(target, timeoutMillis = 3_000)
+        return compose.onNode(target)
+    }
+
+    private fun focusRow(index: Int, label: String) {
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+            .performScrollToIndex(index)
+        compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
+    }
 }

@@ -278,7 +278,10 @@ class LyricsEmptyStateTest {
                 lyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
                 when {
                     loading -> compose.onNodeWithContentDescription("Loading lyrics").assertIsDisplayed()
-                    instrumental -> compose.onNodeWithText("Instrumental").assertIsDisplayed()
+                    instrumental -> {
+                        compose.waitUntilAtLeastOneExists(hasText("Instrumental"), 5_000)
+                        compose.onNodeWithText("Instrumental").assertIsDisplayed()
+                    }
                     else -> {
                         compose.waitUntilAtLeastOneExists(hasText("No synced lyrics for this track"), 5_000)
                         compose.onNodeWithText("No synced lyrics for this track").assertIsDisplayed()

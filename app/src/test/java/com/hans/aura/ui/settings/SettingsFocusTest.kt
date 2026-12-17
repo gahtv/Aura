@@ -1,5 +1,6 @@
 package com.hans.aura.ui.settings
 
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -20,8 +22,11 @@ import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.shell.NavigationRailLayout
+import com.hans.aura.ui.shell.RailDestination
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Rule
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,6 +75,50 @@ class SettingsFocusTest {
             signInAgain.performKeyInput { pressKey(Key.DirectionCenter) }
             cancel.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
             signInAgain.assertIsFocused()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            app.jellyfin.auth.clear()
+        }
+    }
+
+    @Test
+    fun directionalContractCrossesSectionsAndReturnsFromRailToSameRow() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.jellyfin.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
+        val runtime = FocusRuntime()
+        fun move(code: Int) = compose.runOnIdle {
+            assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })
+            assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, code)) { false })
+        }
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        NavigationRailLayout(true, RailDestination.Settings, null, onSelect = {}) {
+                            CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                                SettingsScreen(app, {}, {}, {}, {})
+                            }
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            val signIn = compose.onNodeWithText("Sign in again")
+            val changeServer = compose.onNodeWithText("Change server")
+            val refresh = compose.onNodeWithText("Refresh library now")
+            signIn.performSemanticsAction(SemanticsActions.RequestFocus)
+            move(KeyEvent.KEYCODE_DPAD_RIGHT)
+            changeServer.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_RIGHT)
+            changeServer.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            refresh.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_LEFT)
+            val rail = compose.onNodeWithContentDescription("Settings").assertIsFocused()
+            rail.performKeyInput { pressKey(Key.DirectionRight) }
+            refresh.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            signIn.assertIsFocused()
         } finally {
             compose.runOnIdle { runtime.close() }
             app.jellyfin.auth.clear()

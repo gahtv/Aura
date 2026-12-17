@@ -154,6 +154,12 @@ internal fun NavigationRailLayout(
     val focusManager = LocalFocusManager.current
     val runtime = LocalFocusRuntime.current
     val explicitRailEntry = runtime?.let { remember(it) { RailEntryPermission() } }
+    androidx.compose.runtime.DisposableEffect(runtime, showRail, explicitRailEntry) {
+        if (runtime != null && showRail && explicitRailEntry != null) {
+            runtime.openRail = { origin -> explicitRailEntry.allow(origin) { selectedFocus.requestFocus() } }
+        }
+        onDispose { runtime?.openRail = null }
+    }
     var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
     LaunchedEffect(nowPlayingFocusTick, showRail) {
         if (showRail && nowPlayingFocusTick != restoredFocusTick) {

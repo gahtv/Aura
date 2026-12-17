@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,19 +39,16 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.VisualizerStyle
+import com.hans.aura.model.VolumeNormalization
 import com.hans.aura.ui.common.ConfirmDialog
-import com.hans.aura.ui.common.Dpad
-import com.hans.aura.ui.common.Edge
-import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusMaterializer
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.LocalFocusScope
-import com.hans.aura.ui.common.RegionId
-import com.hans.aura.ui.common.ScopeId
-import com.hans.aura.ui.common.TargetKey
-import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.library.SortPill
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.Screen
@@ -106,7 +105,7 @@ fun SettingsScreen(
     }
     LaunchedEffect(dismissedConfirm) {
         val opener = dismissedConfirm ?: return@LaunchedEffect
-        if (focusScope != null) runtime?.restoreFromModal(settingsActionId(focusScope, opener))
+        if (focusScope != null) runtime?.restoreFromModal(settingsId(focusScope, opener))
         dismissedConfirm = null
     }
 
@@ -149,11 +148,48 @@ fun SettingsScreen(
         onLibrariesChanged()
     }
 
+    val layout by HomeLayouts.current.collectAsState()
+    val profiles = remember(session.serverUrl, session.userId) {
+        app.jellyfin.auth.profilesForServer(session.serverUrl)
+    }
+    val libraryRows = when {
+        libsLoading && libraries == null -> listOf(emptyList<List<String>>())
+        libsError != null && libraries == null -> listOf(listOf(listOf("retry_libraries")))
+        libraries.isNullOrEmpty() -> listOf(emptyList<List<String>>())
+        else -> libraries.orEmpty().map { listOf(listOf("library:${it.id}")) } + listOf(emptyList())
+    }
+    val rows = buildList {
+        add(listOf(listOf("again", "server"), listOf("refresh")) +
+            if (app.container.source.id == "jellyfin") listOf(listOf("library_index")) else emptyList())
+        addAll(libraryRows)
+        add(layout.order.map { listOf("home_layout:${it.key}") } + listOf(listOf("reset_home")))
+        add(listOf(NavSpec.startScreens.map { "start:${NavSpec.key(it)}" }))
+        add(buildList {
+            add(listOf("atmos"))
+            add(listOf("autoplay"))
+            add(listOf("ambient"))
+            add(VolumeNormalization.entries.map { "normalization:${it.name}" })
+            if (player != null) add(listOf("sleep"))
+        })
+        add(listOf(VisualizerStyle.entries.map { "visualizer:${it.name}" }))
+        add(listOf(listOf("web_lyrics"), listOf("lyrics_timing")))
+        add(listOf(profiles.map { "profile:${it.userId}" } + "add"))
+        add(listOf(listOf("signout")))
+    }
+    val listState = rememberLazyListState()
+    if (runtime != null && focusScope != null) {
+        FocusMaterializer(runtime, focusScope, SettingsRegion) { target ->
+            val item = rows.indexOfFirst { group -> group.any { target.value in it } }
+            if (item >= 0) listState.scrollToItem(item)
+        }
+    }
+    CompositionLocalProvider(LocalSettingsRows provides rows) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 56.dp, vertical = 8.dp)
+                .padding(horizontal = 56.dp, vertical = 8.dp),
+            state = listState
         ) {
             item {
                 androidx.tv.material3.Text("Settings", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
@@ -175,7 +211,7 @@ fun SettingsScreen(
                     // Same server, new token: keeps the URL on the login screen.
                     androidx.tv.material3.Button(
                         onClick = { confirm = "again" },
-                        modifier = Modifier.settingsConfirmTarget("again")
+                        modifier = Modifier.settingsTarget("again")
                     ) {
                         androidx.tv.material3.Text("Sign in again")
                     }
@@ -183,7 +219,7 @@ fun SettingsScreen(
                     // Different server: forgets the address too.
                     androidx.tv.material3.Button(
                         onClick = { confirm = "server" },
-                        modifier = Modifier.settingsConfirmTarget("server")
+                        modifier = Modifier.settingsTarget("server")
                     ) {
                         androidx.tv.material3.Text("Change server")
                     }
@@ -215,6 +251,7 @@ fun SettingsScreen(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
                 Row {
                     androidx.tv.material3.Button(
+                        modifier = Modifier.settingsTarget("refresh"),
                         onClick = {
                             onRefreshLibrary()
                             refreshTick++
@@ -248,7 +285,10 @@ fun SettingsScreen(
                         "Could not load libraries: $libsError", fontSize = 14.sp, color = TextPrimary
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-                    androidx.tv.material3.Button(onClick = { libsTick++ }) {
+                    androidx.tv.material3.Button(
+                        onClick = { libsTick++ },
+                        modifier = Modifier.settingsTarget("retry_libraries")
+                    ) {
                         androidx.tv.material3.Text("Retry")
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
@@ -291,7 +331,7 @@ fun SettingsScreen(
                 }
             }
 
-            item { HomeLayoutSettings() }
+            item { HomeLayoutSettings(layout) }
 
             item {
                 StartScreenSection()
@@ -308,6 +348,7 @@ fun SettingsScreen(
                         "including the standard copy of an album you also have in Atmos. Use it " +
                         "when one library holds both versions.",
                     checked = atmosOnly,
+                    focusKey = "atmos",
                     onToggle = {
                         atmosOnly = !atmosOnly
                         com.hans.aura.data.AtmosFilter.setEnabled(atmosOnly)
@@ -320,6 +361,7 @@ fun SettingsScreen(
                     subtitle = "When the queue reaches its last track, add an instant mix " +
                         "based on it instead of stopping.",
                     checked = autoplay,
+                    focusKey = "autoplay",
                     onToggle = {
                         autoplay = !autoplay
                         Prefs.autoplayMusic = autoplay
@@ -332,6 +374,7 @@ fun SettingsScreen(
                     title = "Ambient mode in Now Playing",
                     subtitle = "Fade out controls after 6 seconds of inactivity while playing.",
                     checked = ambientNp,
+                    focusKey = "ambient",
                     onToggle = {
                         ambientNp = !ambientNp
                         Prefs.ambientNowPlaying = ambientNp
@@ -355,6 +398,7 @@ fun SettingsScreen(
                     subtitle = "When the server has no lyrics for a track, search LRCLIB. " +
                         "${appName()} sends the track, artist, album and length \u2014 nothing else.",
                     checked = webLyrics,
+                    focusKey = "web_lyrics",
                     onToggle = {
                         webLyrics = !webLyrics
                         Prefs.lyricsWebFallback = webLyrics
@@ -369,9 +413,6 @@ fun SettingsScreen(
             item {
                 androidx.tv.material3.Text("Profiles", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-                val profiles = remember(session.serverUrl, session.userId) {
-                    app.jellyfin.auth.profilesForServer(session.serverUrl)
-                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -379,6 +420,7 @@ fun SettingsScreen(
                     profiles.forEach { profile ->
                         val active = profile.userId == session.userId
                         androidx.tv.material3.Button(
+                            modifier = Modifier.settingsTarget("profile:${profile.userId}"),
                             onClick = { if (!active) onSwitchProfile(profile) }
                         ) {
                             androidx.tv.material3.Text(
@@ -388,7 +430,7 @@ fun SettingsScreen(
                     }
                     androidx.tv.material3.Button(
                         onClick = { confirm = "add" },
-                        modifier = Modifier.settingsConfirmTarget("add")
+                        modifier = Modifier.settingsTarget("add")
                     ) {
                         androidx.tv.material3.Text("Add account")
                     }
@@ -402,7 +444,7 @@ fun SettingsScreen(
                 // AppRoot owns the teardown + auth clearing for every exit path.
                 androidx.tv.material3.Button(
                     onClick = { confirm = "signout" },
-                    modifier = Modifier.settingsConfirmTarget("signout")
+                    modifier = Modifier.settingsTarget("signout")
                 ) {
                     androidx.tv.material3.Text("Sign out")
                 }
@@ -465,22 +507,6 @@ fun SettingsScreen(
             )
         }
     }
-}
-
-private fun settingsActionId(scope: ScopeId, action: String) =
-    FocusId(scope, RegionId("settings_actions"), TargetKey(action))
-
-@Composable
-private fun Modifier.settingsConfirmTarget(action: String): Modifier {
-    val runtime = LocalFocusRuntime.current ?: return this
-    val scope = LocalFocusScope.current ?: return this
-    return coordinatedFocusTarget(runtime, settingsActionId(scope, action), ownsMovement = true) { key ->
-        when {
-            action == "again" && key == Dpad.Right -> Edge.Move(settingsActionId(scope, "server"))
-            action == "server" && key == Dpad.Left -> Edge.Move(settingsActionId(scope, "again"))
-            (action == "server" || action == "signout" || action == "add") && key == Dpad.Right -> Edge.Stay
-            else -> Edge.Unmapped
-        }
     }
 }
 
@@ -499,6 +525,7 @@ internal fun StartScreenSection() {
             SortPill(
                 label = startScreenLabel(screen),
                 selected = screen == selected,
+                modifier = Modifier.settingsTarget("start:${NavSpec.key(screen)}"),
                 onClick = {
                     selected = screen
                     Prefs.startScreen = NavSpec.key(screen)
@@ -531,7 +558,7 @@ internal fun SettingsToggleRow(
     val shape = AuraShapes.control
     Row(
         modifier
-            .settingsRowTarget(focusKey)
+            .settingsTarget(focusKey)
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (focused) SurfaceHigh else Color.Transparent, shape)
@@ -592,6 +619,7 @@ private fun SleepTimerRow(player: com.hans.aura.ui.player.PlayerConnection) {
         title = "Sleep timer",
         subtitle = "Pauses playback after $value — the queue stays where it is.",
         checked = remaining != null,
+        focusKey = "sleep",
         onToggle = {
             step = (step + 1) % (presets.size + 1)
             if (step == 0) player.cancelSleepTimer()
@@ -643,7 +671,7 @@ private fun SettingsValueRow(title: String, subtitle: String, onClick: () -> Uni
     val shape = AuraShapes.control
     Column(
         Modifier
-            .settingsRowTarget("lyrics_timing", holdRight = false)
+            .settingsTarget("lyrics_timing", adjustsValue = true)
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (focused) SurfaceHigh else Color.Transparent, shape)
@@ -658,17 +686,6 @@ private fun SettingsValueRow(title: String, subtitle: String, onClick: () -> Uni
     ) {
         androidx.tv.material3.Text(title, fontSize = 16.sp, color = TextPrimary)
         androidx.tv.material3.Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-    }
-}
-
-@Composable
-private fun Modifier.settingsRowTarget(key: String, holdRight: Boolean = true): Modifier {
-    val runtime = LocalFocusRuntime.current ?: return this
-    val scope = LocalFocusScope.current ?: return this
-    return coordinatedFocusTarget(runtime, FocusId(scope, RegionId("settings_rows"), TargetKey(key)),
-        ownsMovement = holdRight
-    ) {
-        if (holdRight && it == Dpad.Right) Edge.Stay else Edge.Unmapped
     }
 }
 

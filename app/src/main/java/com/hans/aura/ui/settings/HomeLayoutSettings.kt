@@ -8,7 +8,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
 import com.hans.aura.data.HomeLayouts
+import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeSection
 import com.hans.aura.ui.common.ContextAction
 import com.hans.aura.ui.common.ContextMenuHost
@@ -51,9 +51,8 @@ private fun title(section: HomeSection): Int = when (section) {
  * Move up / down / to top menu the queue uses. Focus stays on the moved row.
  */
 @Composable
-internal fun HomeLayoutSettings() {
+internal fun HomeLayoutSettings(layout: HomeLayout) {
     val resources = LocalResources.current
-    val layout by HomeLayouts.current.collectAsState()
     val focusKeeper = remember { FocusKeeper() }
     val bringers = remember { HomeSection.entries.associateWith { BringIntoViewRequester() } }
     var moved by remember { mutableStateOf<HomeSection?>(null) }
@@ -123,7 +122,10 @@ internal fun HomeLayoutSettings() {
             }
         }
         Spacer(Modifier.height(AuraSpacing.sm))
-        androidx.tv.material3.Button(onClick = { HomeLayouts.reset() }) {
+        androidx.tv.material3.Button(
+            onClick = { HomeLayouts.reset() },
+            modifier = Modifier.settingsTarget("reset_home")
+        ) {
             androidx.tv.material3.Text(stringResource(R.string.home_settings_reset))
         }
         Spacer(Modifier.height(AuraSpacing.xl))

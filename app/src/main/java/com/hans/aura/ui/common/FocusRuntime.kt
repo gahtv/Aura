@@ -41,6 +41,7 @@ internal class FocusRuntime {
     private var handoff: Job? = null
     private var requesting: HandoffEffect.Request? = null
     private val claimedKeys = mutableSetOf<Int>()
+    var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
 
     fun nextId(): Long = ++ids
@@ -158,6 +159,7 @@ internal class FocusRuntime {
         ) return false
         when (decision.edge) {
             Edge.Stay -> Unit
+            Edge.OpenRail -> decision.source?.let { openRail?.invoke(it) }
             is Edge.Move, is Edge.EnterRegion -> {
                 if (!startHandoff(model.candidates(decision), FocusCause.UserMove)) return false
             }

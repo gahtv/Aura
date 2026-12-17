@@ -38,4 +38,13 @@ python3 scripts/focus/focus-tv.py shot rewrite/album-right
 
 The default evidence folders are `~/focus-traces` and `~/focus-shots`; use `--output /path` before the subcommand to change their parent. `trace` sends Android key events, accepts `hold-ok` and e.g. `wait0.5`, and clears logcat on the chosen device so the output contains just the case's `AuraFocus` events.
 
+To hold an uncached detail pane in loading or error, run the local fixture proxy in a separate terminal. Replace the example IDs with IDs from the disposable Jellyfin server:
+
+```sh
+python3 scripts/focus/fixture-proxy.py "$HOME/focus-fixture/proxy-mode" \
+  'ParentId=ALBUM_ID|Playlists/PLAYLIST_ID/Items|AlbumArtistIds=ARTIST_ID|Artists/ARTIST_ID/Similar'
+```
+
+On the disposable TV emulator, set the proxy with `adb shell settings put global http_proxy 10.0.2.2:18096`. Write `stall` to the mode file before entering detail to hold matching requests for up to 45 seconds, or `error` to return HTTP 503 on new matching requests. Empty the file to resume normal requests, then Retry or reopen the detail. Use an uncached item or clear the disposable app's library cache first; a warm cache can hide both states. When done, restore the emulator's previous proxy setting (for a previously unset proxy: `adb shell settings put global http_proxy :0` and `adb shell settings delete global http_proxy`), then stop the proxy. The proxy is only for this local HTTP fixture, not a general internet proxy.
+
 For Mirror Link cases, forward the emulator's Mirror port with `adb forward tcp:8099 tcp:8099`, and from another terminal run `curl -sS -X POST 'http://127.0.0.1:8099/pair/request?name=Focus%20fixture' -o /dev/null`. Decide Allow/Deny on the emulator; do not log the response token. Stop only the disposable server if testing a backend outage; restart it afterward.

@@ -47,6 +47,7 @@ import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.ScreensaverContent
 import com.hans.aura.data.VisualizerStyle
 import com.hans.aura.model.VolumeNormalization
 import com.hans.aura.ui.common.ConfirmDialog
@@ -182,6 +183,7 @@ fun SettingsScreen(
             if (player != null) add(listOf("sleep"))
         })
         add(listOf(VisualizerStyle.entries.map { "visualizer:${it.name}" }))
+        add(listOf(ScreensaverContent.entries.map { "screensaver:${it.name}" }, listOf("screensaver_in_app")))
         add(listOf(listOf("web_lyrics"), listOf("lyrics_timing")))
         add(listOf(profiles.map { "profile:${it.userId}" } + "add"))
         add(listOf(listOf("signout")))
@@ -406,6 +408,8 @@ fun SettingsScreen(
 
             item { VisualizerSettings() }
 
+            item { ScreensaverSettings() }
+
             item {
                 androidx.tv.material3.Text(stringResource(R.string.settings_lyrics), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
@@ -560,7 +564,7 @@ private fun startScreenLabel(screen: Screen): String = stringResource(
 )
 
 /**
- * Generic on/off row for the Playback section. Focus flag wired BEFORE
+ * Generic on/off row. Focus flag wired BEFORE
  * .clickable (the app-wide rule) so the focused border actually renders.
  */
 @Composable

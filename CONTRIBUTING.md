@@ -19,10 +19,8 @@ Personal project, but PRs are welcome. Ground rules:
 - For lyric changes, preserve the [format and timing rules](docs/LYRICS.md).
   Parser coverage lives in `LyricsStoreTest`, `TtmlLyricsTest` and `LyricBreaksTest`;
   changes to lyric presentation also need device checks.
-- User-visible text goes in `res/values/strings.xml`. English alone is enough: a missing
-  Italian string is a lint warning, the app shows the English text, and the Italian
-  translation in `res/values-it/strings.xml` follows in a later change. Keep labels short
-  for the TV rows.
+- User-visible text goes in `app/src/main/res/values/strings.xml`. English alone is enough
+  for code PRs (see [Translations](#translations) below). Keep labels short for the TV rows.
 - Keep the user-visible UX rules: unmistakable focus outlines, ~120dp bottom spacer so
   the now-playing bar never covers the last row, BACK restores exact focus + scroll.
   Use the coordinator and runtime for focus handoffs and the
@@ -46,6 +44,16 @@ Personal project, but PRs are welcome. Ground rules:
 - **No hand-rolled protocols or security boundaries.** Never write raw TCP/HTTP parsers,
   custom auth schemes, or custom serialization from scratch when a small, standard library
   exists.
+
+### Translations
+
+Translations are managed on [Crowdin](https://crowdin.com/project/aura-music-player).
+Manual translation PRs are no longer needed: new English strings in
+`app/src/main/res/values/strings.xml` surface automatically in Crowdin, and completed
+translations (`app/src/main/res/values-<locale>/strings.xml`) come back as a single maintained PR.
+
+Code PRs only need to add or update English strings in `app/src/main/res/values/strings.xml`.
+Missing translations fall back to English at runtime.
 
 ### Regenerate the Baseline Profile
 

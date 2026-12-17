@@ -228,6 +228,10 @@ internal class FocusRuntime {
         var effect: HandoffEffect? = start
         var revealing: Job? = null
         var candidate: FocusId? = null
+        var requestAt = 0L
+        var resultAt = 0L
+        var requestReturned = false
+        var focusedAtResult = false
         try {
             while (model.isPending(generation) || effect != null) {
                 when (val step = effect) {
@@ -235,15 +239,19 @@ internal class FocusRuntime {
                         candidate = step.target
                         revealing?.cancel()
                         requesting = step
+                        requestAt = SystemClock.uptimeMillis()
                         val requested = try {
                             targets[step.target]?.request?.invoke() ?: false
                         } catch (_: IllegalStateException) {
                             false
                         }
-                        if (requested && step.target in observed && actualTarget() == step.target) {
-                            model.observe(step.target, true, SystemClock.uptimeMillis(), step.generation)
+                        requestReturned = requested
+                        focusedAtResult = step.target in observed && actualTarget() == step.target
+                        resultAt = SystemClock.uptimeMillis()
+                        if (requested && focusedAtResult) {
+                            model.observe(step.target, true, resultAt, step.generation)
                         }
-                        effect = model.requestResult(generation, step.target, requested, SystemClock.uptimeMillis())
+                        effect = model.requestResult(generation, step.target, requested, resultAt)
                         if (effect != null) continue
                     }
                     is HandoffEffect.Reveal -> {
@@ -258,10 +266,15 @@ internal class FocusRuntime {
                         return
                     }
                     is HandoffEffect.Exhausted -> {
-                        if (BuildConfig.DEBUG) FocusTrace.shadow(
-                            "handoff result=exhausted cause=$cause target=${label(candidate)} " +
-                                "phase=${if (requesting == null) "reveal" else "request"}"
-                        )
+                        if (BuildConfig.DEBUG) {
+                            val stage = if (requesting == null) "phase=reveal" else
+                                "phase=request returned=$requestReturned focused_at_result=$focusedAtResult " +
+                                    "request_ms=${resultAt - requestAt} elapsed_ms=${SystemClock.uptimeMillis() - requestAt}"
+                            FocusTrace.shadow(
+                                "handoff result=exhausted cause=$cause target=${label(candidate)} " +
+                                    "$stage actual=${label(actualTarget())}"
+                            )
+                        }
                         onExhausted()
                         return
                     }

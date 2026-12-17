@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -30,17 +31,22 @@ internal class FocusRuntime {
     private data class Target(
         val resolve: (Dpad) -> Edge,
         val ownsMovement: Boolean,
-        val request: () -> Boolean
+        val request: () -> Boolean,
+        val runAction: ((String) -> Unit)?
     )
 
     private val model = FocusCoordinator()
     private val targets = mutableMapOf<FocusId, Target>()
     private val materializers = mutableMapOf<Pair<ScopeId, RegionId>, suspend (TargetKey) -> Unit>()
     private val observed = mutableSetOf<FocusId>()
+    private val keyInterceptors = mutableMapOf<ScopeId, (KeyEvent) -> Boolean>()
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var handoff: Job? = null
     private var requesting: HandoffEffect.Request? = null
     private val claimedKeys = mutableSetOf<Int>()
+    private val interceptedKeys = mutableSetOf<Int>()
+    private val windowFocused = mutableStateOf(false)
+    val isWindowActive: Boolean get() = windowFocused.value
     var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
 
@@ -57,6 +63,7 @@ internal class FocusRuntime {
 
     fun unregisterScope(id: ScopeId) {
         if (model.owner == id) cancelHandoff()
+        keyInterceptors.remove(id)
         model.removeScope(id)
     }
 
@@ -66,8 +73,12 @@ internal class FocusRuntime {
         startHandoff(listOf(target), FocusCause.Enter)
     }
 
-    fun restoreFromModal(origin: FocusId) {
-        startHandoff(model.restoreCandidates(origin), FocusCause.ModalRestore)
+    fun restoreFromModal(origin: FocusId, vararg fallback: FocusId) {
+        startHandoff(model.restoreCandidates(origin) + fallback, FocusCause.ModalRestore)
+    }
+
+    fun interceptKeys(scope: ScopeId, intercept: ((KeyEvent) -> Boolean)?) {
+        if (intercept == null) keyInterceptors.remove(scope) else keyInterceptors[scope] = intercept
     }
 
     fun actualTarget(): FocusId? = model.observation(ActivityWindow)
@@ -89,10 +100,11 @@ internal class FocusRuntime {
         id: FocusId,
         ownsMovement: Boolean,
         request: () -> Boolean,
+        runAction: ((String) -> Unit)? = null,
         resolve: (Dpad) -> Edge
     ) {
         model.registerTarget(id, eligible = false)
-        targets[id] = Target(resolve, ownsMovement, request)
+        targets[id] = Target(resolve, ownsMovement, request, runAction)
     }
 
     fun unregisterTarget(id: FocusId) {
@@ -113,11 +125,13 @@ internal class FocusRuntime {
     }
 
     fun windowActive(active: Boolean) {
+        windowFocused.value = active
         model.windowActive(ActivityWindow, active)
         if (active) refreshObservation()
         else {
             cancelHandoff()
             claimedKeys.clear()
+            interceptedKeys.clear()
         }
     }
 
@@ -136,7 +150,16 @@ internal class FocusRuntime {
     }
 
     fun dispatch(event: KeyEvent, legacy: () -> Boolean): Boolean {
-        if (event.action == KeyEvent.ACTION_UP && claimedKeys.remove(event.keyCode)) return true
+        if (event.action == KeyEvent.ACTION_UP &&
+            (interceptedKeys.remove(event.keyCode) || claimedKeys.remove(event.keyCode))
+        ) return true
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in interceptedKeys) return true
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            keyInterceptors[model.owner]?.invoke(event) == true
+        ) {
+            interceptedKeys.add(event.keyCode)
+            return true
+        }
         val decision = decide(event)
         val handled = decision != null && route(event, decision)
         if (handled) return true
@@ -172,6 +195,10 @@ internal class FocusRuntime {
             Edge.OpenRail -> decision.source?.let { openRail?.invoke(it) }
             is Edge.Move, is Edge.EnterRegion -> {
                 if (!startHandoff(model.candidates(decision), FocusCause.UserMove)) return false
+            }
+            is Edge.Run -> {
+                val action = targets[decision.source]?.runAction ?: return false
+                if (event.repeatCount == 0) action(decision.edge.action)
             }
             else -> return false
         }
@@ -210,6 +237,9 @@ internal class FocusRuntime {
                             targets[step.target]?.request?.invoke() ?: false
                         } catch (_: IllegalStateException) {
                             false
+                        }
+                        if (requested && step.target in observed && actualTarget() == step.target) {
+                            model.observe(step.target, true, SystemClock.uptimeMillis(), step.generation)
                         }
                         effect = model.requestResult(generation, step.target, requested, SystemClock.uptimeMillis())
                         if (effect != null) continue
@@ -309,15 +339,19 @@ internal fun Modifier.coordinatedFocusTarget(
     runtime: FocusRuntime,
     id: FocusId,
     ownsMovement: Boolean = false,
+    runAction: ((String) -> Unit)? = null,
     resolve: (Dpad) -> Edge
 ): Modifier {
     val latest = rememberUpdatedState(resolve)
+    val latestAction = rememberUpdatedState(runAction)
     val requester = remember(runtime, id) { FocusRequester() }
     val registration = remember(runtime, id, ownsMovement) { TargetRegistration() }
     DisposableEffect(runtime, id, ownsMovement) {
         runtime.registerTarget(id, ownsMovement, request = {
             requester.requestFocus()
-        }) { latest.value(it) }
+        }, runAction = if (runAction != null) ({ latestAction.value?.invoke(it) }) else null) {
+            latest.value(it)
+        }
         registration.registered = true
         runtime.placed(id, registration.placed)
         runtime.focused(id, registration.focused)

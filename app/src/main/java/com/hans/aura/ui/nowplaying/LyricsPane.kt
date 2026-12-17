@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +94,7 @@ internal fun lyricVoiceStyle(
  * to nothing: the pane only ever draws actual lyric lines.
  */
 @Composable
-fun LyricsPane(
+internal fun LyricsPane(
     app: AuraApp,
     player: PlayerConnection,
     onUserInteraction: () -> Unit = {},
@@ -105,7 +106,9 @@ fun LyricsPane(
     // Companion signal for the ambient pane: whether the current track's lyrics
     // resolved to anything. Never called while loading — the host keeps its
     // previous layout until it knows for sure.
-    onAvailability: ((Boolean) -> Unit)? = null
+    onAvailability: ((Boolean) -> Unit)? = null,
+    headerReturn: FocusId? = null,
+    onTargets: ((FocusId?, FocusId?) -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val item by player.current.collectAsState()
@@ -156,10 +159,16 @@ fun LyricsPane(
     var browsing by remember(trackId) { mutableStateOf(false) }
     var focusedLine by remember(trackId) { mutableStateOf<Int?>(null) }
     fun lineId(index: Int) = FocusId(checkNotNull(focusScope), region, TargetKey("$trackId:$index"))
-    fun paneId() = FocusId(checkNotNull(focusScope), region, TargetKey("pane"))
     fun timingId(increase: Boolean) =
         FocusId(checkNotNull(focusScope), timingRegion, TargetKey(if (increase) "increase" else "decrease"))
     fun browseEntry() = Edge.Move(lineId(currentLineIndex.coerceIn(0, lines.orEmpty().lastIndex.coerceAtLeast(0))))
+    fun toHeader() = headerReturn?.let { Edge.Move(it) } ?: Edge.Stay
+    SideEffect {
+        onTargets?.invoke(
+            if (coordinated) browseEntry().to else null,
+            if (coordinated && synced) timingId(false) else null
+        )
+    }
 
     LaunchedEffect(focusedLine, browsing) {
         if (browsing && focusedLine == null) {
@@ -170,7 +179,8 @@ fun LyricsPane(
 
     if (coordinated) {
         FocusMaterializer(checkNotNull(runtime), checkNotNull(focusScope), region) { key ->
-            val line = key.value.substringAfterLast(':').toIntOrNull()
+            val line = key.value.takeIf { it.substringBeforeLast(':') == trackId }
+                ?.substringAfterLast(':')?.toIntOrNull()
             val row = rows.indexOfFirst { it is LyricRow.Line && it.index == line }
             if (row >= 0) listState.scrollToItem(index = row + 1, scrollOffset = -anchorOffsetPx)
         }
@@ -249,20 +259,11 @@ fun LyricsPane(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (coordinated && synced) Modifier.padding(top = AuraSizes.minTarget + AuraSpacing.sm) else Modifier)
-                    .then(if (coordinated) {
-                        Modifier.coordinatedFocusTarget(checkNotNull(runtime), paneId(), ownsMovement = true) {
-                            when (it) {
-                                Dpad.Down -> browseEntry()
-                                Dpad.Right -> if (synced) Edge.Move(timingId(false)) else Edge.Stay
-                                else -> Edge.Unmapped
-                            }
-                        }
-                    } else Modifier)
                     // Ambient is a view-only display: any key wakes the HUD at
                     // the screen root before it can reach this pane, and a
                     // non-focusable list keeps a fade-out window from trapping
                     // focus on a node that is about to disappear.
-                    .focusable(enabled = !ambient),
+                    .focusable(enabled = !ambient && !coordinated),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Small head spacer so the first line never glues to the top
@@ -325,9 +326,8 @@ fun LyricsPane(
                                     when {
                                         it == Dpad.Down && i < loadedLines.lastIndex -> Edge.Move(lineId(i + 1))
                                         it == Dpad.Up && i > 0 -> Edge.Move(lineId(i - 1))
-                                        it == Dpad.Up -> Edge.Move(if (synced) timingId(false) else paneId())
-                                        it == Dpad.Down || it == Dpad.Left || it == Dpad.Right -> Edge.Stay
-                                        else -> Edge.Unmapped
+                                        it == Dpad.Up -> if (synced) Edge.Move(timingId(false)) else toHeader()
+                                        else -> Edge.Stay
                                     }
                                 }.onFocusChanged {
                                     if (it.isFocused) {
@@ -340,7 +340,7 @@ fun LyricsPane(
                             .then(if (focusedLine == i) Modifier.border(AuraSizes.focusBorder, AuraColors.CursorRing)
                                 else Modifier)
                             .then(if (line.isSynced) Modifier.clickable(enabled = !ambient) {
-                                    player.seekTo(line.startMs)
+                                    player.seekTo((line.startMs - lyrics.offset.value - globalOffsetMs).coerceAtLeast(0L))
                                     lyrics.followPaused = false
                                     onUserInteraction()
                                 } else Modifier.focusable(enabled = coordinated))
@@ -403,7 +403,8 @@ fun LyricsPane(
                                 Dpad.Left -> if (increase) Edge.Move(timingId(false)) else Edge.Stay
                                 Dpad.Right -> if (increase) Edge.Stay else Edge.Move(timingId(true))
                                 Dpad.Down -> browseEntry()
-                                else -> Edge.Unmapped
+                                Dpad.Up -> toHeader()
+                                else -> Edge.Stay
                             }
                         }
                     )

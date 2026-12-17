@@ -36,21 +36,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -64,13 +60,16 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.VisualizerStyle
 import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.common.AutoFitMarqueeText
-import com.hans.aura.ui.common.InitialFocusOnPush
+import com.hans.aura.ui.common.ContextMenuHost
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.LocalDestinationActive
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.common.MotionArtwork
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.railArtworkKey
-import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.player.PlayerConnection
@@ -105,7 +104,13 @@ fun NowPlayingScreen(
     val item by player.current.collectAsState()
     val artUrl = item?.albumArtwork?.url(session.serverUrl, maxWidth = 480)
     AuraDynamicTheme(artUrl) {
-        NowPlayingContent(app, player, onBack, onOpenQueue, onOpenAlbum, onOpenArtist, item, fromRail)
+        if (LocalFocusRuntime.current == null) {
+            PlayerFocusWindow(ScopeKind.Destination) { dispatch ->
+                NowPlayingContent(app, player, onBack, onOpenQueue, onOpenAlbum, onOpenArtist, item, fromRail, dispatch)
+            }
+        } else {
+            NowPlayingContent(app, player, onBack, onOpenQueue, onOpenAlbum, onOpenArtist, item, fromRail, Modifier)
+        }
     }
 }
 
@@ -118,12 +123,21 @@ private fun NowPlayingContent(
     onOpenAlbum: (Album) -> Unit,
     onOpenArtist: (Artist) -> Unit,
     item: Track?,
-    fromRail: Boolean
+    fromRail: Boolean,
+    dispatch: Modifier
 ) {
     val session = com.hans.aura.data.SourceQueries.session() ?: return
     val isPlaying by player.isPlaying.collectAsState()
-    var lyricsOrigin by remember { mutableStateOf<FocusRequester?>(null) }
-    val showLyrics = lyricsOrigin != null
+    val focus = playerFocus("player")
+    val active = LocalDestinationActive.current
+    val windowActive = focus.runtime?.isWindowActive == true
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var lyricsExitKey by rememberSaveable { mutableStateOf("lyrics") }
+    var resumeKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var modalReturn by remember { mutableStateOf<String?>(null) }
+    var lyricEntry by remember { mutableStateOf<FocusId?>(null) }
+    var timingEntry by remember { mutableStateOf<FocusId?>(null) }
+    var enterLyrics by remember { mutableStateOf(false) }
     // Screen-local work; favourite writes run on the session mutation scope so
     // leaving this screen does not cancel them.
     val npScope = rememberCoroutineScope()
@@ -173,47 +187,76 @@ private fun NowPlayingContent(
     // ambient cycles for the same track; resets on track change.
     var ambientHasLyrics by remember(currentItem?.id) { mutableStateOf<Boolean?>(null) }
 
-    // BACK on the lyrics view returns to the regular now-playing view; only
-    // BACK on the track view continues up the stack (pop via onBack).
-    val playPauseFocus = remember { FocusRequester() }
-    val lyricsToggleFocus = remember { FocusRequester() }
-    val findLyricsFocus = remember { FocusRequester() }
-    BackHandler(enabled = showLyrics) {
-        val restoreFocus = if (providerSource != null && currentItem != null) {
-            lyricsOrigin ?: lyricsToggleFocus
-        } else {
-            lyricsToggleFocus
-        }
-        lyricsOrigin = null
-        npScope.launch { restoreFocus.requestFocusOnFrame() }
-    }
-    InitialFocusOnPush(true, playPauseFocus)
-
     // ---- Queue peek (B14) ---------------------------------------------------
     // 0 = closed, 3 = peek, 5 = extended peek.
     val queueIndexState by player.queueIndex.collectAsState()
     var peekSize by remember { mutableStateOf(0) }
     var peekFocusToken by remember { mutableStateOf(0) }
     var peekGraceUntil by remember { mutableStateOf(0L) }
-    var peekOrigin by remember { mutableStateOf<FocusRequester?>(null) }
+    var peekOrigin by remember { mutableStateOf<String?>(null) }
     // Everything queued after the playing track, in real play order (the
     // player's order, not the order the user tapped — shuffle included).
     val upcomingEntries by player.upcoming.collectAsState()
     val upcoming = upcomingEntries.map { it.value }
+    val playOrder by player.playOrder.collectAsState()
+    val pickerOpen = ContextMenuHost.pickerTracks != null
+    val graph = NowPlayingFocus(
+        focus, currentItem != null, providerSource != null && currentItem != null,
+        albumItem != null, artistItem != null, showLyrics, upcoming.isNotEmpty(),
+        lyricEntry, timingEntry
+    )
+    val entryKey = if (showLyrics) "lyrics" else "play"
+    var needsEntry by remember { mutableStateOf(true) }
+    LaunchedEffect(active, windowActive) {
+        if (!active) needsEntry = true
+        else if (windowActive && needsEntry) {
+            focus.enter(resumeKey?.takeIf(graph::eligible) ?: entryKey)
+            resumeKey = null
+            needsEntry = false
+        }
+    }
+    LaunchedEffect(currentItem?.id, showLyrics, lyricEntry == null) {
+        if (active && windowActive && !needsEntry && modalReturn == null && peekSize == 0 &&
+            focus.runtime?.actualTarget() == null
+        ) focus.enter(entryKey)
+    }
+
+    fun closeLyrics() {
+        showLyrics = false
+        enterLyrics = false
+        lyricEntry = null
+        timingEntry = null
+        focus.enter(lyricsExitKey.takeIf(graph::eligible) ?: "lyrics")
+        lyricsExitKey = "lyrics"
+    }
+
+    BackHandler(enabled = active) {
+        if (showLyrics) closeLyrics() else onBack()
+    }
+
+    LaunchedEffect(findLyricsOpen, pickerOpen, windowActive, active) {
+        val origin = modalReturn ?: return@LaunchedEffect
+        if (!findLyricsOpen && !pickerOpen && windowActive && active) {
+            focus.restore(origin.takeIf(graph::eligible) ?: entryKey, entryKey)
+            modalReturn = null
+        }
+    }
+    LaunchedEffect(showLyrics, lyricEntry, enterLyrics) {
+        val line = lyricEntry ?: return@LaunchedEffect
+        if (showLyrics && enterLyrics) {
+            if (focus.runtime?.actualTarget() == focus.id("lyrics")) focus.runtime?.enter(line)
+            enterLyrics = false
+        }
+    }
 
     fun closePeek(log: Boolean = true) {
         if (peekSize == 0) return
         peekSize = 0
-        val restoreFocus = peekOrigin ?: playPauseFocus
-        peekOrigin = null
         if (log) android.util.Log.d("AURA_PEEK", "closed")
-        npScope.launch {
-            restoreFocus.requestFocusOnFrame()
-        }
     }
 
-    fun openPeek(origin: FocusRequester): Boolean {
-        if (peekSize != 0 || upcoming.isEmpty()) return false
+    fun openPeek(origin: String) {
+        if (peekSize != 0 || upcoming.isEmpty()) return
         peekOrigin = origin
         peekSize = 3
         peekFocusToken++
@@ -222,7 +265,14 @@ private fun NowPlayingContent(
         // click the first row on the same press.
         peekGraceUntil = android.os.SystemClock.uptimeMillis() + 1000L
         android.util.Log.d("AURA_PEEK", "open=3 index=$queueIndexState")
-        return true
+    }
+
+    LaunchedEffect(peekSize == 0, windowActive, active) {
+        val origin = peekOrigin ?: return@LaunchedEffect
+        if (peekSize == 0 && windowActive && active) {
+            focus.restore(origin.takeIf(graph::eligible) ?: entryKey, entryKey)
+            peekOrigin = null
+        }
     }
 
     fun extendPeek() {
@@ -239,14 +289,14 @@ private fun NowPlayingContent(
 
     // BACK closes the peek instead of leaving the screen. Only one of the two
     // BACK handlers (lyrics / peek) can be enabled at a time.
-    BackHandler(enabled = peekSize > 0) { closePeek() }
+    BackHandler(enabled = active && peekSize > 0) { closePeek() }
 
     // The lyrics view has no transport row, so a peek cannot survive into it.
     LaunchedEffect(showLyrics) { if (showLyrics && peekSize > 0) closePeek() }
 
-    LaunchedEffect(ambientEnabled, isPlaying, showLyrics, peekSize, findLyricsOpen, hudInteractionTick) {
+    LaunchedEffect(ambientEnabled, isPlaying, showLyrics, peekSize, findLyricsOpen, pickerOpen, active, hudInteractionTick) {
         ambientHidden = false
-        if (ambientEnabled && isPlaying && !showLyrics && peekSize == 0 && !findLyricsOpen) {
+        if (active && ambientEnabled && isPlaying && !showLyrics && peekSize == 0 && !findLyricsOpen && !pickerOpen) {
             delay(6_000L)
             ambientHidden = true
             android.util.Log.d("AURA_NP", "ambient=on")
@@ -260,7 +310,25 @@ private fun NowPlayingContent(
     // Composition gate for the ambient extras: derived, so the enclosing scope
     // recomposes only when the boolean flips, not on every fade frame.
     val ambientExtrasVisible by remember { derivedStateOf { hudAlpha < 0.99f } }
-    val wakeKeys = remember { mutableSetOf<Key>() }
+    val intercept = rememberUpdatedState<(android.view.KeyEvent) -> Boolean> { event ->
+        hudInteractionTick++
+        if (!ambientHidden) false else {
+            ambientHidden = false
+            android.util.Log.d("AURA_NP", "ambient=off")
+            focus.enter("play")
+            !event.isSystem || event.keyCode == android.view.KeyEvent.KEYCODE_MENU ||
+                event.keyCode == android.view.KeyEvent.KEYCODE_BACK
+        }
+    }
+    DisposableEffect(focus.runtime, focus.scope, active) {
+        val scope = focus.scope
+        if (active && scope != null) focus.runtime?.interceptKeys(scope) { intercept.value(it) }
+        onDispose { if (scope != null) focus.runtime?.interceptKeys(scope, null) }
+    }
+
+    val focusModifier: @Composable (String) -> Modifier = { key ->
+        focus.leaf(key, action = { openPeek(key) }) { graph.edge(key, it) }
+    }
 
     val visualizerStyle = remember { Prefs.visualizerStyle }
     val waveform = rememberTrackWaveform(
@@ -275,31 +343,9 @@ private fun NowPlayingContent(
 
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier
+        dispatch
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(lerp(colors.artworkWash, colors.background, dimFraction), colors.surface)))
-            .onPreviewKeyEvent { event ->
-                if (event.key in wakeKeys) {
-                    if (event.type == KeyEventType.KeyUp) wakeKeys.remove(event.key)
-                    return@onPreviewKeyEvent true
-                }
-                if (event.type == KeyEventType.KeyDown) {
-                    hudInteractionTick++
-                    if (ambientHidden) {
-                        ambientHidden = false
-                        android.util.Log.d("AURA_NP", "ambient=off")
-                        // Best-effort focus restore after ambient wake; a missing target is safe to skip.
-                        runCatching { playPauseFocus.requestFocus() }
-                        // Back, media and volume keys do not depend on what is focused:
-                        // they must act on the first press, not only wake the controls.
-                        if (!event.nativeKeyEvent.isSystem || event.key == Key.Menu) {
-                            wakeKeys.add(event.key)
-                            return@onPreviewKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
     ) {
         // First child: behind the cover, the controls and the lyrics.
         Visualizer(
@@ -313,23 +359,6 @@ private fun NowPlayingContent(
             alpha = { nowPlayingVisualizerAlpha(hudAlpha, lyricsFraction, dimFraction) }
         )
         Column(Modifier.fillMaxSize()) {
-            // Top controls auto-hide after a pause on the lyrics view; any key press
-            // brings them back for another cycle. With no current track, keep them
-            // visible so Back / Track remain an obvious way out.
-            var controlsVisible by remember { mutableStateOf(true) }
-            LaunchedEffect(showLyrics, controlsVisible, findLyricsOpen, currentItem == null) {
-                if (showLyrics && currentItem == null) {
-                    if (!controlsVisible) {
-                        controlsVisible = true
-                        npScope.launch { lyricsToggleFocus.requestFocusOnFrame() }
-                    }
-                } else if (showLyrics && controlsVisible && !findLyricsOpen) {
-                    delay(6000)
-                    controlsVisible = false
-                }
-            }
-            if (!showLyrics) controlsVisible = true
-
             // Column, not Box: the top row emits its pills AND the spacer below
             // them. A Box stacks children — the spacer overlapped the pill row
             // and never took vertical space, so the bar sat on the album cover
@@ -344,17 +373,32 @@ private fun NowPlayingContent(
                     .graphicsLayer { alpha = if (showLyrics) 1f else hudAlpha }
             ) {
                 NowPlayingTopRow(
-                    visible = controlsVisible || !showLyrics,
+                    visible = true,
                     lyricsMode = showLyrics,
                     item = currentItem,
-                    onBack = onBack,
-                    onOpenQueue = onOpenQueue,
+                    onBack = { if (showLyrics) closeLyrics() else onBack() },
+                    onOpenQueue = {
+                        resumeKey = "queue"
+                        onOpenQueue()
+                    },
                     onFindLyrics = if (providerSource != null && currentItem != null) {
-                        { findLyricsOpen = true }
+                        {
+                            modalReturn = "provider"
+                            findLyricsOpen = true
+                        }
                     } else null,
-                    onToggleLyrics = { lyricsOrigin = if (showLyrics) null else lyricsToggleFocus },
-                    lyricsToggleFocus = lyricsToggleFocus,
-                    findLyricsFocus = findLyricsFocus
+                    onToggleLyrics = {
+                        if (showLyrics) closeLyrics() else {
+                            focus.enter("lyrics")
+                            enterLyrics = true
+                            showLyrics = true
+                        }
+                    },
+                    focusModifier = focusModifier,
+                    onAddToPlaylist = {
+                        modalReturn = "playlist"
+                        ContextMenuHost.openPicker(listOf(it))
+                    }
                 )
             }
 
@@ -375,7 +419,13 @@ private fun NowPlayingContent(
                                 LyricsPane(
                                     app,
                                     player,
-                                    onUserInteraction = { controlsVisible = true }
+                                    headerReturn = focus.id("lyrics"),
+                                    onTargets = { line, timing ->
+                                        if (showLyrics) {
+                                            lyricEntry = line
+                                            timingEntry = timing
+                                        }
+                                    }
                                 )
                             }
                             // Album art + song details, bottom-left, ALWAYS visible —
@@ -503,12 +553,14 @@ private fun NowPlayingContent(
                                     }
                                     // Album / artist lines open their detail screens.
                                     albumItem?.let { ab ->
-                                        JumpText(tag = "album", text = ab.name.ifBlank { "Album" }) {
+                                        JumpText(tag = "album", text = ab.name.ifBlank { "Album" }, focusModifier("album")) {
+                                            resumeKey = "album"
                                             onOpenAlbum(ab)
                                         }
                                     }
                                     artistItem?.let { ar ->
-                                        JumpText(tag = "artist", text = ar.name.ifBlank { "Artist" }) {
+                                        JumpText(tag = "artist", text = ar.name.ifBlank { "Artist" }, focusModifier("artist")) {
+                                            resumeKey = "artist"
                                             onOpenArtist(ar)
                                         }
                                     }
@@ -516,7 +568,7 @@ private fun NowPlayingContent(
                                     LiveTransportBar(
                                         player = player,
                                         isPlaying = isPlaying,
-                                        playPauseFocus = playPauseFocus,
+                                        focusModifier = focusModifier,
                                         favorite = currentItem?.let { app.container.session.favorites.isFavorite(it) } == true,
                                         onToggleFavorite = currentItem?.let { cur ->
                                             {
@@ -525,7 +577,6 @@ private fun NowPlayingContent(
                                                 }
                                             }
                                         },
-                                        onOpenPeek = ::openPeek,
                                         // Track radio: re-seed an Instant Mix from the
                                         // CURRENT track through the shared Mixes entry
                                         // point (the request itself is not reimplemented).
@@ -613,6 +664,10 @@ private fun NowPlayingContent(
                     android.util.Log.d("AURA_PEEK", "jump index=$qIndex")
                     closePeek(log = false)
                     player.skipToQueue(qIndex)
+                },
+                entryKeys = upcomingEntries.take(peekSize).map { queued ->
+                    playOrder.firstOrNull { it.queueIndex == queued.index }?.id?.toString()
+                        ?: "${queued.value.id}:${queued.index}"
                 }
             )
         }
@@ -624,7 +679,8 @@ private fun NowPlayingContent(
                 onSaved = {
                     findLyricsOpen = false
                     lyricsRevision++
-                    if (lyricsOrigin == null) lyricsOrigin = findLyricsFocus
+                    if (!showLyrics) lyricsExitKey = "provider"
+                    showLyrics = true
                 }
             )
         }
@@ -642,11 +698,11 @@ internal fun nowPlayingVisualizerAlpha(hudAlpha: Float, lyricsFraction: Float, d
 
 /** Clickable "jump to album/artist" line with a clear focus state. */
 @Composable
-private fun JumpText(tag: String, text: String, onClick: () -> Unit) {
+private fun JumpText(tag: String, text: String, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier
+        modifier
             // Pill padding hangs into the gutter so text aligns with the title.
             .offset(x = -AuraSpacing.sm)
             .padding(top = AuraSpacing.xs)

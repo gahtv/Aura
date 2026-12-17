@@ -21,8 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -43,9 +41,8 @@ import com.hans.aura.ui.theme.TextSecondary
  * Now Playing chrome above the fold: Back on the left, Atmos badge centred,
  * then Queue / Add to playlist / Lyrics(Track) on the right.
  *
- * [visible] is driven by the lyrics auto-hide. [lyricsMode] switches the
- * last button's label and insets the row itself (the lyrics branch has no
- * Column padding).
+ * [lyricsMode] switches the last button's label and insets the row itself
+ * (the lyrics branch has no Column padding).
  */
 @Composable
 internal fun NowPlayingTopRow(
@@ -56,8 +53,8 @@ internal fun NowPlayingTopRow(
     onOpenQueue: () -> Unit,
     onFindLyrics: (() -> Unit)?,
     onToggleLyrics: () -> Unit,
-    lyricsToggleFocus: FocusRequester? = null,
-    findLyricsFocus: FocusRequester? = null
+    focusModifier: @Composable (String) -> Modifier = { Modifier },
+    onAddToPlaylist: (Track) -> Unit = { ContextMenuHost.openPicker(listOf(it)) }
 ) {
     if (!visible) return
     Row(
@@ -75,29 +72,30 @@ internal fun NowPlayingTopRow(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        NpControlButton(label = "Back", onClick = onBack)
+        NpControlButton(label = "Back", modifier = focusModifier("back"), onClick = onBack)
         Spacer(Modifier.weight(1f))
         if (isAtmos(item)) AtmosBadge()
         Spacer(Modifier.weight(1f))
-        NpControlButton(label = "Queue", onClick = onOpenQueue)
+        NpControlButton(label = "Queue", modifier = focusModifier("queue"), onClick = onOpenQueue)
         Spacer(Modifier.width(AuraSpacing.sm))
         NpControlButton(
             label = "Add to playlist",
             enabled = item != null,
-            onClick = { item?.let { ContextMenuHost.openPicker(listOf(it)) } }
+            modifier = if (item != null) focusModifier("playlist") else Modifier,
+            onClick = { item?.let(onAddToPlaylist) }
         )
         Spacer(Modifier.width(AuraSpacing.sm))
         if (onFindLyrics != null) {
             NpControlButton(
                 label = "Find lyrics",
-                modifier = findLyricsFocus?.let { Modifier.focusRequester(it) } ?: Modifier,
+                modifier = focusModifier("provider"),
                 onClick = onFindLyrics
             )
             Spacer(Modifier.width(AuraSpacing.sm))
         }
         NpControlButton(
             label = if (lyricsMode) "Track" else "Lyrics",
-            modifier = lyricsToggleFocus?.let { Modifier.focusRequester(it) } ?: Modifier,
+            modifier = focusModifier("lyrics"),
             onClick = onToggleLyrics
         )
         Spacer(Modifier.width(AuraSpacing.sm))

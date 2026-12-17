@@ -288,7 +288,8 @@ fun TrackRow(
     // Focus identity for the keeper, BACK-restore and menu return. Defaults to
     // the track id; lists that can repeat a track pass a per-entry id.
     focusId: String = track.id,
-    contentModifier: Modifier = Modifier
+    contentModifier: Modifier = Modifier,
+    overflowModifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     // Either focus slot highlights the row as a whole.
@@ -406,7 +407,7 @@ fun TrackRow(
                 )
             }
             if (onLongPress != null) {
-                TrackRowOverflowButton(onClick = onLongPress)
+                TrackRowOverflowButton(onClick = onLongPress, modifier = overflowModifier)
             }
             if (onRemove != null) {
                 TrackRowRemoveButton(onClick = onRemove)
@@ -420,13 +421,13 @@ fun TrackRow(
  * as the row's long-press. A real focus target in the app's cursor language.
  */
 @Composable
-private fun TrackRowOverflowButton(onClick: () -> Unit) {
+private fun TrackRowOverflowButton(onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     // Registered as the menu invoker so closing the menu returns focus here.
     val self = remember { FocusRequester() }
     Box(
-        Modifier
+        modifier
             .focusRequester(self)
             .clip(AuraShapes.badge)
             .background(if (focused) colors.secondaryContainer else AuraColors.FocusedFillSubtle)

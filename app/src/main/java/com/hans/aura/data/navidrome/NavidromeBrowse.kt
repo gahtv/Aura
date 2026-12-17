@@ -1,0 +1,210 @@
+package com.hans.aura.data.navidrome
+
+import android.util.Log
+import androidx.core.text.HtmlCompat
+import com.hans.aura.data.ItemsResponse
+import com.hans.aura.data.JellyfinItem
+import com.hans.aura.data.LibraryFilter
+import com.hans.aura.util.runCatchingCancellable
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.ConcurrentHashMap
+
+/** Browse, artist-detail, search, and genre queries for [NavidromeSource]. */
+internal class NavidromeBrowse(
+    private val client: NavidromeClient,
+    private val playlists: NavidromePlaylists,
+    private val itemsCache: ConcurrentHashMap<String, JellyfinItem>,
+    private val remember: (JellyfinItem, NavidromeItemKind) -> JellyfinItem,
+    private val resolveItem: suspend (String) -> JellyfinItem?,
+    private val browseLiked: suspend (String, String, Int, Int) -> ItemsResponse
+) {
+    private val biosCache = ConcurrentHashMap<String, String>()
+    private val similarCache = ConcurrentHashMap<String, List<JellyfinItem>>()
+    @Volatile private var artistsCache: List<JellyfinItem>? = null
+
+    fun clear() {
+        biosCache.clear()
+        similarCache.clear()
+        artistsCache = null
+    }
+
+    suspend fun browse(query: LibraryFilter.ItemsQuery): ItemsResponse = when {
+        !query.ids.isNullOrBlank() -> query.ids.split(',').map(String::trim).filter(String::isNotEmpty)
+            .mapNotNull { resolveItem(it) }.let { ItemsResponse(it, it.size) }
+        !query.searchTerm.isNullOrBlank() -> search(query.searchTerm, query.limit)
+        !query.parentId.isNullOrBlank() -> browseParent(query.parentId)
+        else -> browseByType(query)
+    }
+
+    private suspend fun browseParent(parentId: String): ItemsResponse {
+        val albumResp = client.api.getAlbum(parentId)
+        if (albumResp.response.isOk && albumResp.response.album != null) {
+            val album = albumResp.response.album
+            remember(album.toJellyfinItem(), NavidromeItemKind.ALBUM)
+            val tracks = album.song.map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+            return ItemsResponse(items = tracks, totalRecordCount = tracks.size)
+        }
+        return playlists.items(parentId).let { ItemsResponse(it, it.size) }
+    }
+
+    private suspend fun browseByType(query: LibraryFilter.ItemsQuery): ItemsResponse {
+        val types = query.includeItemTypes?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
+        return when {
+            "MusicAlbum" in types -> browseAlbums(query)
+            "MusicArtist" in types -> artists(query.sortBy, query.sortOrder, query.limit, query.startIndex, query.nameStartsWithOrGreater)
+            "Playlist" in types -> slicePage(sortItems(playlists.list(), query.sortBy, query.sortOrder), query.startIndex, query.limit)
+            "MusicGenre" in types -> genres().let { ItemsResponse(it, it.size) }
+            "Audio" in types -> browseTracks(query)
+            else -> browseAlbums(query)
+        }
+    }
+
+    private suspend fun browseAlbums(query: LibraryFilter.ItemsQuery): ItemsResponse {
+        val desc = query.sortOrder.equals("Descending", ignoreCase = true)
+        val hasGenre = !query.genres.isNullOrBlank()
+        val type = albumListType(query)
+        val fromYear = if (type == "byYear") if (desc) 9999 else 0 else null
+        val toYear = if (type == "byYear") if (desc) 0 else 9999 else null
+        val resp = NavidromeClient.requireOk(
+            client.api.getAlbumList2(
+                type = type,
+                size = query.limit.coerceAtLeast(1),
+                offset = query.startIndex.coerceAtLeast(0),
+                fromYear = fromYear,
+                toYear = toYear,
+                genre = query.genres?.takeIf { hasGenre }
+            )
+        )
+        var items = resp.albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+        query.nameStartsWithOrGreater?.takeIf { it.isNotBlank() }?.let { letter ->
+            items = items.filter { it.name.compareTo(letter, ignoreCase = true) >= 0 }
+        }
+        val total = if (items.size < query.limit) query.startIndex + items.size else query.startIndex + items.size + 1
+        return ItemsResponse(items = items, totalRecordCount = total, startIndex = query.startIndex)
+    }
+
+    private suspend fun browseTracks(query: LibraryFilter.ItemsQuery): ItemsResponse {
+        if (query.filters?.contains("IsFavorite", ignoreCase = true) == true) {
+            return browseLiked(query.sortBy, query.sortOrder, query.startIndex, query.limit)
+        }
+        val artistId = query.artistIds ?: query.albumArtistIds
+        if (!artistId.isNullOrBlank()) {
+            return artistTopTracks(artistId, query.limit).let { ItemsResponse(it, it.size) }
+        }
+        if (!query.genres.isNullOrBlank()) {
+            val resp = NavidromeClient.requireOk(client.api.getRandomSongs(size = query.limit.coerceAtLeast(1), genre = query.genres))
+            return resp.randomSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }.let { ItemsResponse(it, it.size) }
+        }
+        val resp = NavidromeClient.requireOk(
+            client.api.search3(query = "", artistCount = 0, albumCount = 0, songCount = query.limit.coerceAtLeast(1), songOffset = query.startIndex.coerceAtLeast(0))
+        )
+        val sorted = sortItems(resp.searchResult3?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }, query.sortBy, query.sortOrder)
+        val total = if (sorted.size < query.limit) query.startIndex + sorted.size else query.startIndex + sorted.size + 1
+        return ItemsResponse(items = sorted, totalRecordCount = total, startIndex = query.startIndex)
+    }
+
+    suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int, letter: String? = null): ItemsResponse {
+        val all = artistsCache ?: NavidromeClient.requireOk(client.api.getArtists())
+            .artists?.index.orEmpty().flatMap { it.artist }
+            .map { remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST) }
+            .also { artistsCache = it }
+        val filtered = if (!letter.isNullOrBlank()) all.filter { it.name.compareTo(letter, ignoreCase = true) >= 0 } else all
+        return slicePage(sortItems(filtered, sortBy, sortOrder), startIndex, limit)
+    }
+
+    suspend fun artistBio(artistId: String): String? {
+        biosCache[artistId]?.let { return it.takeIf(String::isNotBlank) }
+        loadArtistInfo(artistId)
+        return biosCache[artistId]?.takeIf(String::isNotBlank)
+    }
+
+    suspend fun artistAlbums(artistId: String, limit: Int): List<JellyfinItem> {
+        val artist = NavidromeClient.requireOk(client.api.getArtist(artistId)).artist ?: return emptyList()
+        remember(artist.toJellyfinItem(), NavidromeItemKind.ARTIST)
+        return artist.album.take(limit).map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+    }
+
+    suspend fun artistTopTracks(artistId: String, limit: Int): List<JellyfinItem> {
+        // Resolve the artist display name needed by Subsonic's getTopSongs; missing artist yields empty list.
+        val artistName = itemsCache[artistId]?.name
+            ?: runCatchingCancellable { NavidromeClient.requireOk(client.api.getArtist(artistId)).artist }
+                .getOrNull()?.also { remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST) }?.name
+            ?: return emptyList()
+        return NavidromeClient.requireOk(client.api.getTopSongs(artist = artistName, count = limit))
+            .topSongs?.song.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
+    }
+
+    suspend fun similarArtists(artistId: String, limit: Int): List<JellyfinItem> {
+        similarCache[artistId]?.let { return it.take(limit) }
+        loadArtistInfo(artistId, limit)
+        return similarCache[artistId].orEmpty().take(limit)
+    }
+
+    private suspend fun loadArtistInfo(artistId: String, count: Int = 20) {
+        try {
+            val info = NavidromeClient.requireOk(client.api.getArtistInfo2(artistId, count)).artistInfo2
+            val rawBio = info?.biography.orEmpty()
+            biosCache[artistId] = if (rawBio.isBlank()) "" else {
+                HtmlCompat.fromHtml(rawBio, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+            }
+            similarCache[artistId] = info?.similarArtist.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST) }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            // Artist bio and similar artists are optional enrichment; degrade gracefully on error.
+            Log.w("AURA_DETAIL", "navidrome artistInfo2 failed for artist=$artistId: ${e.message}")
+        }
+    }
+
+    suspend fun search(term: String, limit: Int): ItemsResponse {
+        val perBucket = (limit / 3).coerceAtLeast(10)
+        val sr = NavidromeClient.requireOk(
+            client.api.search3(query = term, artistCount = perBucket, albumCount = perBucket, songCount = perBucket)
+        ).searchResult3 ?: return ItemsResponse()
+        val combined = buildList {
+            sr.artist.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST)) }
+            sr.album.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM)) }
+            sr.song.forEach { add(remember(it.toJellyfinItem(), NavidromeItemKind.SONG)) }
+        }.take(limit)
+        return ItemsResponse(items = combined, totalRecordCount = combined.size)
+    }
+
+    suspend fun genres(): List<JellyfinItem> =
+        NavidromeClient.requireOk(client.api.getGenres()).genres?.genre.orEmpty()
+            .filter { it.value.isNotBlank() }.map { it.toJellyfinItem() }.sortedBy { it.name.lowercase() }
+
+    companion object {
+        fun albumListType(query: LibraryFilter.ItemsQuery): String = when {
+            query.filters?.contains("IsFavorite", ignoreCase = true) == true -> "starred"
+            !query.genres.isNullOrBlank() -> "byGenre"
+            query.sortBy.equals("DateCreated", ignoreCase = true) -> "newest"
+            query.sortBy.equals("DatePlayed", ignoreCase = true) -> "recent"
+            query.sortBy.equals("PlayCount", ignoreCase = true) -> "frequent"
+            query.sortBy.equals("Random", ignoreCase = true) -> "random"
+            query.sortBy.equals("AlbumArtist", ignoreCase = true) -> "alphabeticalByArtist"
+            query.sortBy.equals("ProductionYear", ignoreCase = true) -> "byYear"
+            else -> "alphabeticalByName"
+        }
+
+        fun sortItems(items: List<JellyfinItem>, sortBy: String, sortOrder: String): List<JellyfinItem> {
+            val desc = sortOrder.equals("Descending", ignoreCase = true)
+            val primary = sortBy.substringAfterLast(',')
+            val sorted = when {
+                primary.equals("Random", ignoreCase = true) -> items.shuffled()
+                primary.equals("DateCreated", ignoreCase = true) -> items.sortedBy { it.dateCreated.orEmpty() }
+                primary.equals("PlayCount", ignoreCase = true) -> items.sortedBy { it.userData?.playCount ?: 0 }
+                primary.equals("ProductionYear", ignoreCase = true) -> items.sortedBy { it.year ?: 0 }
+                else -> items.sortedBy { (it.sortName ?: it.name).lowercase() }
+            }
+            return if (desc && !primary.equals("Random", ignoreCase = true)) sorted.reversed() else sorted
+        }
+
+        fun slicePage(items: List<JellyfinItem>, startIndex: Int, limit: Int): ItemsResponse {
+            val safeStart = startIndex.coerceAtLeast(0)
+            val safeLimit = limit.coerceAtLeast(0)
+            val page = if (safeStart >= items.size || safeLimit == 0) emptyList()
+            else items.subList(safeStart, (safeStart + safeLimit).coerceAtMost(items.size))
+            return ItemsResponse(items = page, totalRecordCount = items.size, startIndex = safeStart)
+        }
+    }
+}

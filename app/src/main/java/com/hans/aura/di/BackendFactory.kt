@@ -8,6 +8,8 @@ import com.hans.aura.data.MediaRepository
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.Session
+import com.hans.aura.data.navidrome.NavidromeClient
+import com.hans.aura.data.navidrome.NavidromeSource
 
 /**
  * Runtime [MusicSource] and authentication factory for the backends compiled into this build.
@@ -16,7 +18,10 @@ import com.hans.aura.data.Session
  */
 object BackendFactory {
 
-    fun availableBackends(): List<ServerBackend> = listOf(ServerBackend.JELLYFIN)
+    fun availableBackends(): List<ServerBackend> = listOf(
+        ServerBackend.JELLYFIN,
+        ServerBackend.NAVIDROME
+    )
 
     fun isSupported(backend: ServerBackend): Boolean = backend in availableBackends()
 
@@ -29,6 +34,7 @@ object BackendFactory {
         token: String = ""
     ): Session = when (backend) {
         ServerBackend.JELLYFIN -> jellyfin.signIn(serverUrl, username, password)
+        ServerBackend.NAVIDROME -> NavidromeClient(jellyfin.auth, jellyfin.deviceId).signIn(serverUrl, username, password)
         else -> throw UnsupportedOperationException("${backend.displayName} backend is not enabled in this build")
     }
 
@@ -40,6 +46,11 @@ object BackendFactory {
         lrclib: Lrclib
     ): MusicSource = when (backend) {
         ServerBackend.JELLYFIN -> JellyfinSource(jellyfin, media, lrclib = lrclib)
+        ServerBackend.NAVIDROME -> NavidromeSource(
+            client = NavidromeClient(jellyfin.auth, jellyfin.deviceId),
+            media = media,
+            lrclib = lrclib
+        )
         else -> JellyfinSource(jellyfin, media, lrclib = lrclib)
     }
 

@@ -1,5 +1,6 @@
-# Keep Retrofit's reflective service interface.
+# Keep Retrofit's reflective service interfaces.
 -keep interface com.hans.aura.data.JellyfinApi { *; }
+-keep interface com.hans.aura.data.navidrome.NavidromeApi { *; }
 
 # Back-stack entries are persisted by class name (rememberNavBackStack uses a
 # reflective NavKey serializer), so keep the nav package intact.

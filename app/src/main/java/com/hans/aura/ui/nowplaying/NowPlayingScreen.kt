@@ -345,8 +345,9 @@ private fun NowPlayingContent(
     }
 
     val visualizerStyle = remember { Prefs.visualizerStyle }
+    val waveformMode = visualizerStyle == VisualizerStyle.WAVEFORM
     val waveform = rememberTrackWaveform(
-        app.container.waveforms, currentItem, enabled = visualizerStyle == VisualizerStyle.WAVEFORM
+        app.container.waveforms, currentItem, enabled = waveformMode
     )
     val lyricsFraction by animateFloatAsState(
         // Ambient mode puts the lyrics on screen too, when the track has any.
@@ -459,7 +460,7 @@ private fun NowPlayingContent(
                     } else {
                         BoxWithConstraints(
                             Modifier.fillMaxSize().padding(horizontal = AuraSpacing.npHorizontal)
-                                .padding(bottom = AuraSpacing.xl)
+                                .padding(bottom = if (waveformMode) AuraSpacing.sm else AuraSpacing.xl)
                         ) {
                             // Ambient with the lyrics CONFIRMED absent: slide the whole
                             // cover block (art plus the info under it) to the horizontal
@@ -555,7 +556,10 @@ private fun NowPlayingContent(
                                 Column(
                                     Modifier
                                         .weight(1f)
-                                        .padding(start = AuraSpacing.xxl, top = AuraSpacing.npTitleTop)
+                                        .padding(
+                                            start = AuraSpacing.xxl,
+                                            top = if (waveformMode) 0.dp else AuraSpacing.npTitleTop
+                                        )
                                         .graphicsLayer { alpha = hudAlpha }
                                 ) {
                                     // Big title: shrink to fit, then marquee. Available width
@@ -581,7 +585,7 @@ private fun NowPlayingContent(
                                             onOpenArtist(ar)
                                         }
                                     }
-                                    Spacer(Modifier.height(AuraSpacing.xl))
+                                    Spacer(Modifier.height(if (waveformMode) AuraSpacing.xs else AuraSpacing.xl))
                                     LiveTransportBar(
                                         player = player,
                                         isPlaying = isPlaying,
@@ -614,7 +618,8 @@ private fun NowPlayingContent(
                                             dimMode = !dimMode
                                             Prefs.nowPlayingDimMode = dimMode
                                         },
-                                        waveform = waveform
+                                        waveform = waveform,
+                                        waveformMode = waveformMode
                                     )
                                 }
                             }

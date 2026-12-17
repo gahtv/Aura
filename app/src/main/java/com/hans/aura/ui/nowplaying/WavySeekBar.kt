@@ -48,8 +48,9 @@ import kotlin.math.sin
 
 /**
  * Seek bar of Now Playing. With a [waveform] it draws the shape of the track
- * instead of the wavy line; focus, keys and layout are the same node either way,
- * so a waveform that arrives late neither drops focus nor moves anything.
+ * instead of the wavy line; when [waveformMode] is true the node reserves the
+ * full waveform height up front so a waveform that arrives late neither drops
+ * focus nor moves the transport.
  */
 @Composable
 internal fun WavySeekBar(
@@ -57,6 +58,7 @@ internal fun WavySeekBar(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     waveform: TrackWaveform? = null,
+    waveformMode: Boolean = false,
     onSeek: (Long) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
@@ -87,10 +89,11 @@ internal fun WavySeekBar(
         }
     }
     val description = stringResource(R.string.np_position)
+    val seekBarHeight = if (waveformMode) AuraSizes.waveformSeekBarHeight else AuraSizes.wavySeekBarHeight
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(AuraSizes.wavySeekBarHeight)
+            .height(seekBarHeight)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
                 val delta = when (event.key) {
@@ -157,6 +160,55 @@ private class WaveformBars(private val waveform: TrackWaveform) {
     }
 }
 
+internal data class WaveformGeometry(
+    val baseline: Float,
+    val above: Float,
+    val below: Float,
+    val cursorTop: Float,
+    val cursorBottom: Float,
+    val cursorHalfStroke: Float
+) {
+    val minBarTop: Float get() = baseline - above
+    val maxBarBottom: Float get() = baseline + below
+    val paintedCursorTop: Float get() = cursorTop - cursorHalfStroke
+    val paintedCursorBottom: Float get() = cursorBottom + cursorHalfStroke
+}
+
+internal fun waveformGeometry(
+    canvasHeight: Float,
+    desiredBaseline: Float,
+    desiredAbove: Float,
+    desiredBelow: Float,
+    cursorStroke: Float
+): WaveformGeometry {
+    val height = canvasHeight.coerceAtLeast(0f)
+    val halfStroke = (cursorStroke / 2f).coerceIn(0f, height / 2f)
+    val usableTop = halfStroke
+    val usableBottom = (height - halfStroke).coerceAtLeast(usableTop)
+    val usableHeight = usableBottom - usableTop
+    val desiredTotal = (desiredAbove + desiredBelow).coerceAtLeast(1f)
+    val scale = if (desiredTotal > usableHeight) usableHeight / desiredTotal else 1f
+    val scaledAbove = desiredAbove * scale
+    val scaledBelow = desiredBelow * scale
+    val minBaseline = usableTop + scaledAbove
+    val maxBaseline = usableBottom - scaledBelow
+    val baseline = if (minBaseline >= maxBaseline) {
+        (usableTop + usableHeight * (desiredAbove / desiredTotal)).coerceIn(usableTop, usableBottom)
+    } else {
+        desiredBaseline.coerceIn(minBaseline, maxBaseline)
+    }
+    val above = scaledAbove.coerceAtMost(baseline - usableTop).coerceAtLeast(0f)
+    val below = scaledBelow.coerceAtMost(usableBottom - baseline).coerceAtLeast(0f)
+    return WaveformGeometry(
+        baseline = baseline,
+        above = above,
+        below = below,
+        cursorTop = baseline - above,
+        cursorBottom = baseline + below,
+        cursorHalfStroke = halfStroke
+    )
+}
+
 private fun DrawScope.drawWaveform(
     bars: WaveformBars,
     fraction: Float,
@@ -168,11 +220,17 @@ private fun DrawScope.drawWaveform(
     val width = AuraSizes.waveformBar.toPx()
     val pitch = width + AuraSizes.waveformBarGap.toPx()
     val count = ((size.width + pitch - width) / pitch).toInt()
-    if (count < 1) return
+    if (count < 1 || size.height <= 0f) return
     val levels = bars.levels(count)
-    val baseline = AuraSizes.waveformBaseline.toPx()
-    val above = AuraSizes.waveformAbove.toPx()
-    val below = AuraSizes.waveformBelow.toPx()
+    val stroke = AuraSizes.seekStroke.toPx()
+    val geometry = waveformGeometry(
+        canvasHeight = size.height,
+        desiredBaseline = AuraSizes.waveformBaseline.toPx(),
+        desiredAbove = AuraSizes.waveformAbove.toPx(),
+        desiredBelow = AuraSizes.waveformBelow.toPx(),
+        cursorStroke = stroke
+    )
+    val minHalf = min(width / 2f, min(geometry.above, geometry.below))
     val radius = CornerRadius(width / 2)
     val unplayed = rest.copy(alpha = 0.38f)
     val point = size.width * fraction
@@ -180,14 +238,19 @@ private fun DrawScope.drawWaveform(
         val x = i * pitch
         // The bar under the playhead fills gradually, so progress is seen to move.
         val color = lerp(unplayed, played, ((point - x) / pitch).coerceIn(0f, 1f))
-        val level = levels[i] * growth
-        val up = (above * level).coerceAtLeast(width / 2)
-        val down = (below * level).coerceAtLeast(width / 2)
-        drawRoundRect(color, Offset(x, baseline - up), Size(width, up + down), radius)
+        val level = (levels[i] * growth).coerceIn(0f, 1f)
+        val up = (geometry.above * level).coerceAtLeast(minHalf)
+        val down = (geometry.below * level).coerceAtLeast(minHalf)
+        drawRoundRect(color, Offset(x, geometry.baseline - up), Size(width, up + down), radius)
     }
     if (focused) {
-        val stroke = AuraSizes.seekStroke.toPx()
-        val x = point.coerceIn(stroke / 2, size.width - stroke / 2)
-        drawLine(AuraColors.CursorRing, Offset(x, baseline - above), Offset(x, baseline + below), stroke, StrokeCap.Round)
+        val x = point.coerceIn(geometry.cursorHalfStroke, size.width - geometry.cursorHalfStroke)
+        drawLine(
+            AuraColors.CursorRing,
+            Offset(x, geometry.cursorTop),
+            Offset(x, geometry.cursorBottom),
+            stroke,
+            StrokeCap.Round
+        )
     }
 }

@@ -74,7 +74,8 @@ internal fun LiveTransportBar(
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
-    waveform: TrackWaveform? = null
+    waveform: TrackWaveform? = null,
+    waveformMode: Boolean = false
 ) {
     TransportBarContent(
         player = player,
@@ -85,10 +86,19 @@ internal fun LiveTransportBar(
         onRadio = onRadio,
         dimMode = dimMode,
         onToggleDimMode = onToggleDimMode,
+        waveformMode = waveformMode,
         seekSection = {
             val position = rememberPlaybackPosition(player)
             val duration by player.durationMs.collectAsState()
-            SeekSection({ position.value }, duration, isPlaying, focusModifier("seek"), player::seekBy, waveform)
+            SeekSection(
+                { position.value },
+                duration,
+                isPlaying,
+                focusModifier("seek"),
+                player::seekBy,
+                waveform,
+                waveformMode
+            )
         }
     )
 }
@@ -100,13 +110,15 @@ private fun SeekSection(
     isPlaying: Boolean,
     modifier: Modifier,
     onSeek: (Long) -> Unit,
-    waveform: TrackWaveform? = null
+    waveform: TrackWaveform? = null,
+    waveformMode: Boolean = false
 ) {
     WavySeekBar(
         progress = { if (duration > 0) position().toFloat() / duration else 0f },
         isPlaying = isPlaying,
         modifier = modifier,
         waveform = waveform,
+        waveformMode = waveformMode,
         onSeek = onSeek
     )
     Spacer(Modifier.height(AuraSpacing.xs))
@@ -138,13 +150,14 @@ private fun TransportBarContent(
     onRadio: (() -> Unit)? = null,
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
+    waveformMode: Boolean = false,
     seekSection: @Composable () -> Unit
 ) {
     val shuffleEnabled by player.shuffleEnabled.collectAsState()
     val repeatMode by player.repeatMode.collectAsState()
     Column {
         seekSection()
-        Spacer(Modifier.height(AuraSpacing.lg))
+        Spacer(Modifier.height(if (waveformMode) AuraSpacing.sm else AuraSpacing.lg))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -179,7 +192,7 @@ private fun TransportBarContent(
                 player.next()
             }
         }
-        Spacer(Modifier.height(AuraSpacing.md))
+        Spacer(Modifier.height(if (waveformMode) AuraSpacing.xs else AuraSpacing.md))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,

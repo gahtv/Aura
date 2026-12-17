@@ -69,7 +69,19 @@ internal class NavidromeBrowse(
         val toYear = if (type == "byYear") if (desc) 0 else 9999 else null
         val size = query.limit.coerceAtLeast(1)
         val offset = query.startIndex.coerceAtLeast(0)
-        var items = forVisibleFolders("MusicAlbum") { folderId ->
+        val letter = query.nameStartsWithOrGreater?.takeIf { it.isNotBlank() }
+        if (letter != null) {
+            return browseAlbumsFromLetter(
+                type = type,
+                fromYear = fromYear,
+                toYear = toYear,
+                genre = query.genres?.takeIf { hasGenre },
+                letter = letter,
+                startIndex = offset,
+                limit = size
+            )
+        }
+        val items = forVisibleFolders("MusicAlbum") { folderId ->
             NavidromeClient.requireOk(
                 client.api.getAlbumList2(
                     type = type,
@@ -82,11 +94,56 @@ internal class NavidromeBrowse(
                 )
             ).albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
         }
-        query.nameStartsWithOrGreater?.takeIf { it.isNotBlank() }?.let { letter ->
-            items = items.filter { it.name.compareTo(letter, ignoreCase = true) >= 0 }
-        }
         val total = if (items.size < query.limit) query.startIndex + items.size else query.startIndex + items.size + 1
         return ItemsResponse(items = items, totalRecordCount = total, startIndex = query.startIndex)
+    }
+
+    private suspend fun browseAlbumsFromLetter(
+        type: String,
+        fromYear: Int?,
+        toYear: Int?,
+        genre: String?,
+        letter: String,
+        startIndex: Int,
+        limit: Int
+    ): ItemsResponse {
+        val targetCount = startIndex + limit + 1
+        val matching = ArrayList<JellyfinItem>()
+        val seen = HashSet<String>()
+        var serverOffset = 0
+        var hasMore = false
+        for (page in 0 until MAX_LETTER_SCAN_PAGES) {
+            val batch = forVisibleFolders("MusicAlbum") { folderId ->
+                NavidromeClient.requireOk(
+                    client.api.getAlbumList2(
+                        type = type,
+                        size = LETTER_SCAN_PAGE_SIZE,
+                        offset = serverOffset,
+                        fromYear = fromYear,
+                        toYear = toYear,
+                        genre = genre,
+                        musicFolderId = folderId
+                    )
+                ).albumList2?.album.orEmpty().map { remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
+            }
+            if (batch.isEmpty()) break
+            batch.forEach { item ->
+                if (item.name.compareTo(letter, ignoreCase = true) >= 0 && seen.add(item.id)) {
+                    matching.add(item)
+                }
+            }
+            val pageExhausted = batch.size < LETTER_SCAN_PAGE_SIZE
+            if (matching.size >= targetCount) {
+                hasMore = true
+                break
+            }
+            if (pageExhausted) break
+            serverOffset += LETTER_SCAN_PAGE_SIZE
+        }
+        val page = if (startIndex >= matching.size) emptyList()
+        else matching.subList(startIndex, (startIndex + limit).coerceAtMost(matching.size))
+        val total = if (hasMore || matching.size > startIndex + page.size) startIndex + page.size + 1 else startIndex + page.size
+        return ItemsResponse(items = page, totalRecordCount = total, startIndex = startIndex)
     }
 
     private suspend fun browseTracks(query: LibraryFilter.ItemsQuery): ItemsResponse {
@@ -207,6 +264,9 @@ internal class NavidromeBrowse(
             .filter { it.value.isNotBlank() }.map { it.toJellyfinItem() }.sortedBy { it.name.lowercase() }
 
     companion object {
+        private const val LETTER_SCAN_PAGE_SIZE = 500
+        private const val MAX_LETTER_SCAN_PAGES = 20
+
         internal suspend fun forVisibleFolders(
             includeItemTypes: String? = "Audio",
             fetch: suspend (musicFolderId: String?) -> List<JellyfinItem>

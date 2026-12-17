@@ -313,6 +313,35 @@ class NavidromeSourceTest {
     }
 
     @Test
+    fun `browse albums letter jump scans past earlier pages`() = runBlocking {
+        val page1 = (1..500).joinToString(",") { i -> """{"id":"a-$i","name":"Alpha $i"}""" }
+        server.enqueue(okJson("""{"albumList2":{"album":[$page1]}}"""))
+        server.enqueue(
+            okJson(
+                """{"albumList2":{"album":[
+                    {"id":"al-m1","name":"Misty"},
+                    {"id":"al-m2","name":"Moonlight"}
+                ]}}"""
+            )
+        )
+        val result = source.browse(
+            LibraryFilter.ItemsQuery(
+                includeItemTypes = "MusicAlbum",
+                sortBy = "SortName",
+                nameStartsWithOrGreater = "M",
+                startIndex = 0,
+                limit = 60
+            )
+        )
+        assertEquals(listOf("Misty", "Moonlight"), result.items.map { it.name })
+        assertEquals(2, result.totalRecordCount)
+        val req1 = server.takeRequest().requestUrl!!
+        val req2 = server.takeRequest().requestUrl!!
+        assertEquals("0", req1.queryParameter("offset"))
+        assertEquals("500", req2.queryParameter("offset"))
+    }
+
+    @Test
     fun `hidden music folder scopes albums, tracks, artists, search, and liked queries`() = runBlocking {
         Prefs.knownLibraries = listOf(
             LibraryRef(id = "1", name = "Main Music", collectionType = "music"),

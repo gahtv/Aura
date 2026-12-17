@@ -214,11 +214,13 @@ object AuraSizes {
     val visualizerCrest: Dp = 1.5.dp
     val visualizerGlow: Dp = 18.dp
 
-    // The waveform seek bar keeps the height of the plain one and draws into the
-    // spacing around it, so the transport does not move when a waveform arrives.
-    val waveformAbove: Dp = 38.dp
-    val waveformBelow: Dp = 9.dp
-    val waveformBaseline: Dp = 18.dp
+    // Waveform seek bar reserves its full vertical height up front when waveform
+    // mode is enabled, so all bars and the focus cursor stay inside [0, height]
+    // and the transport never shifts when a track's waveform finishes decoding.
+    val waveformSeekBarHeight: Dp = 44.dp
+    val waveformAbove: Dp = 32.dp
+    val waveformBelow: Dp = 8.dp
+    val waveformBaseline: Dp = 34.dp
     val waveformBar: Dp = 3.dp
     val waveformBarGap: Dp = 2.dp
 

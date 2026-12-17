@@ -110,6 +110,7 @@ class LoginFocusTest {
         move(KeyEvent.KEYCODE_DPAD_RIGHT)
         focus("Plex").performKeyInput { pressKey(Key.DirectionCenter) }
         frames()
+        compose.onNodeWithText("Plex support is coming soon").assertDoesNotExist()
         compose.onNodeWithText("Plex token").assertExists()
         compose.onNodeWithText("Username").assertDoesNotExist()
         move(KeyEvent.KEYCODE_DPAD_DOWN)

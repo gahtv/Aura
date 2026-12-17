@@ -486,6 +486,7 @@
     <string name="smart_field_artist">Artista</string>
     <string name="smart_field_years">Anni</string>
     <string name="smart_field_favorite">È tra i preferiti</string>
+    <string name="smart_field_atmos">È in Dolby Atmos</string>
     <string name="smart_field_never_played">Mai ascoltato</string>
     <string name="smart_field_not_played_for">Non ascoltato da</string>
     <string name="smart_field_played_at_least">Ascoltato almeno</string>

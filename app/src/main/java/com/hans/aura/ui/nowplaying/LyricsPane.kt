@@ -208,8 +208,18 @@ internal fun LyricsPane(
     }
 
     val browsing = browseInput != 0
-    LaunchedEffect(lines, followRow, lyrics.followPaused, browsing, enterOnCurrentLine) {
+    LaunchedEffect(lines, followRow, currentLineIndex, lyrics.followPaused, browsing, enterOnCurrentLine) {
         if (!synced || lyrics.followPaused || browsing || enterOnCurrentLine) return@LaunchedEffect
+        val focused = runtime?.actualTarget()
+        if (coordinated && focused != null && focused.scope == focusScope && focused.region == region) {
+            val activeLine = currentLineIndex.coerceAtLeast(0)
+            val target = lineId(activeLine)
+            if (focused != target) {
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == listIndex(activeLine) }
+                runtime.enter(target)
+                if (!visible) return@LaunchedEffect // The handoff materializer positions the line.
+            }
+        }
         // Before the first synced line's timestamp (currentLineIndex == -1)
         // anchor the FIRST line, or the intro dots, instead.
         listState.animateScrollToItem(

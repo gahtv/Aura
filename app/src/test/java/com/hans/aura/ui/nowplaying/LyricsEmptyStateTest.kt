@@ -233,16 +233,14 @@ class LyricsEmptyStateTest {
             first.assertIsFocused()
             seek(25_000)
             val current = compose.onNodeWithText("Line 25")
-            current.assertIsDisplayed()
-            current.performSemanticsAction(SemanticsActions.RequestFocus)
-            current.assertIsFocused()
+            current.assertIsDisplayed().assertIsFocused()
             moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_UP)
             val next = compose.onNodeWithText("Line 24")
             next.assertIsFocused()
             seek(50_000)
             next.assertIsFocused()
             compose.mainClock.advanceTimeBy(4_500)
-            compose.onNodeWithText("Line 50").assertIsDisplayed()
+            compose.onNodeWithText("Line 50").assertIsDisplayed().assertIsFocused()
         }
 
     @Test

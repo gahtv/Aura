@@ -6,7 +6,11 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -14,15 +18,21 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.tv.material3.Button
+import androidx.tv.material3.Text
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Fixtures
 import com.hans.aura.data.ItemsResponse
@@ -49,6 +59,7 @@ import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.collection.entryOccurrences
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -368,6 +379,109 @@ class ContextMenuFocusReturnTest {
     }
 
     private val keeper = FocusKeeper()
+
+    @Test
+    fun pickerRetryKeepsFocusDuringLoadingAndAfterRecovery() {
+        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        val base = requireNotNull(MusicSources.current)
+        val retryResult = CompletableDeferred<ItemsResponse>()
+        var requests = 0
+        MusicSources.install(object : MusicSource by base {
+            override val id = "picker-retry-focus-test"
+
+            override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
+                if (requests++ == 0) error("Offline")
+                return retryResult.await()
+            }
+        })
+        compose.setContent {
+            AuraTheme { ContextMenuHosts(app) }
+        }
+        compose.runOnIdle { ContextMenuHost.openPicker(listOf(Fixtures.domainTrack("Song"))) }
+        val newPlaylist = compose.onNodeWithText("New playlist…")
+        newPlaylist.assertIsFocused()
+        newPlaylist.performKeyInput { pressKey(Key.DirectionDown) }
+        val retry = compose.onNodeWithText("Retry")
+        retry.assertIsFocused()
+        retry.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("Loading playlists…").assertExists()
+        newPlaylist.assertIsFocused()
+        retryResult.complete(ItemsResponse())
+        compose.onNodeWithText("No playlists yet — create one above").assertExists()
+        newPlaylist.assertIsFocused()
+    }
+
+    @Test
+    fun pickerFormAndRetryHandleVerticalKeysAndBackToInvoker() {
+        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        val base = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by base {
+            override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse =
+                error("Offline")
+        })
+        compose.setContent {
+            AuraTheme {
+                val invoker = remember { FocusRequester() }
+                Box {
+                    Button(
+                        onClick = { ContextMenuHost.openPicker(listOf(Fixtures.domainTrack("Song")), invoker) },
+                        modifier = Modifier.focusRequester(invoker)
+                    ) { Text("Overflow") }
+                    ContextMenuHosts(app)
+                }
+            }
+        }
+        val invoker = compose.onNodeWithText("Overflow")
+        val newPlaylist = compose.onNodeWithText("New playlist…")
+        val retry = compose.onNodeWithText("Retry")
+        val close = compose.onNodeWithText("Close")
+        val name = compose.onNode(hasSetTextAction())
+        val create = compose.onNodeWithText("Create")
+        val cancel = compose.onNodeWithText("Cancel")
+        fun key(key: Key) = compose.onNode(isFocused()).performKeyInput { pressKey(key) }
+        fun open() {
+            invoker.requestFocus()
+            key(Key.DirectionCenter)
+            newPlaylist.assertIsFocused()
+        }
+        fun enterForm() {
+            key(Key.DirectionCenter)
+            name.assertIsFocused().performTextInput("Road trip")
+            key(Key.DirectionDown)
+            create.assertIsFocused()
+        }
+        fun back() {
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            invoker.assertIsFocused()
+            newPlaylist.assertDoesNotExist()
+        }
+        open()
+        key(Key.DirectionUp); newPlaylist.assertIsFocused()
+        back()
+        open()
+        key(Key.DirectionDown); retry.assertIsFocused()
+        key(Key.DirectionUp); newPlaylist.assertIsFocused()
+        key(Key.DirectionDown); retry.assertIsFocused()
+        key(Key.DirectionDown); close.assertIsFocused()
+        key(Key.DirectionUp); retry.assertIsFocused()
+        back()
+        open()
+        enterForm()
+        key(Key.DirectionUp); name.assertIsFocused()
+        key(Key.DirectionDown); create.assertIsFocused()
+        key(Key.DirectionDown); retry.assertIsFocused()
+        create.requestFocus()
+        back()
+        open()
+        enterForm()
+        key(Key.DirectionRight); cancel.assertIsFocused()
+        key(Key.DirectionUp); name.assertIsFocused()
+        key(Key.DirectionDown); create.assertIsFocused()
+        key(Key.DirectionRight); cancel.assertIsFocused()
+        key(Key.DirectionDown); retry.assertIsFocused()
+        cancel.requestFocus()
+        back()
+    }
 
     /** Playlist order A, B, A rendered under the real AppRoot overlay host. */
     private fun setUpPlaylistAba() {

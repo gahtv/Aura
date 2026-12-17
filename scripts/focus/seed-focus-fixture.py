@@ -8,12 +8,18 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path, nargs="?", default=Path.home() / "focus-fixture" / "Music")
 root = parser.parse_args().directory
 
-for album, artist, count, genre, hue in [
+albums = [
     ("Long D-pad Record", "Amber Ensemble", 26, "Jazz", "orange"),
     ("Second Shelf", "Amber Ensemble", 4, "Jazz", "yellow"),
     ("Scrolling Signals", "Blue Quartet", 6, "Rock", "steelblue"),
     ("Test Patterns", "Cedar Trio", 5, "Classical", "forestgreen"),
-]:
+    ("Evening Takes", "Indigo Quartet", 2, "Jazz", "indigo"),
+    ("Late Sessions", "Juniper Trio", 2, "Jazz", "seagreen"),
+    ("Open Changes", "Ochre Quintet", 2, "Jazz", "darkorange"),
+    ("Quiet Chorus", "Sienna Collective", 2, "Jazz", "sienna"),
+]
+
+for album, artist, count, genre, hue in albums:
     folder = root / artist / album
     folder.mkdir(parents=True, exist_ok=True)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
@@ -33,4 +39,4 @@ for album, artist, count, genre, hue in [
             for number, seconds in enumerate(range(2, 90, 4), start=1)
         ) + "\n", encoding="utf-8")
 
-print(f"Generated 41 tracks in {root}")
+print(f"Generated {sum(album[2] for album in albums)} tracks in {root}")

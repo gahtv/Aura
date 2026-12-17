@@ -252,6 +252,44 @@ class PlexSourceTest {
         assertEquals(2, profiles.map { it.userId }.distinct().size)
     }
 
+    @Test
+    fun randomLibraryPagesDeduplicateOverlappingIds() = runTest {
+        server.dispatcher = plexDispatcher()
+        val baseUrl = server.url("").toString().trimEnd('/')
+        client.signIn(baseUrl, "tok-random")
+
+        // First page returns album 200; appending a second random page that also returns album 200 must deduplicate.
+        val first = source.libraryPage(
+            key = "albums:random",
+            kind = "Albums",
+            sortBy = "Random",
+            desc = false,
+            likedOnly = false,
+            atmos = false,
+            letter = null,
+            startIndex = 0,
+            limit = 20,
+            replace = true,
+            valid = { true }
+        )
+        val second = source.libraryPage(
+            key = "albums:random",
+            kind = "Albums",
+            sortBy = "Random",
+            desc = false,
+            likedOnly = false,
+            atmos = false,
+            letter = null,
+            startIndex = 1,
+            limit = 20,
+            replace = false,
+            valid = { true }
+        )
+        assertEquals(1, first.items.size)
+        assertEquals(listOf("200"), second.items.map { it.id })
+        assertEquals(1, second.total)
+    }
+
     private fun plexDispatcher(): Dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             recordedRequests += request

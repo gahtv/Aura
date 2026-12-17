@@ -97,8 +97,17 @@ internal suspend fun PlexSource.libraryPageImpl(
     }
     if (!valid()) throw CancellationException("stale library page")
     val previous = if (replace) emptyList() else pagedLibrary.get(key)?.items.orEmpty()
-    val merged = if (replace) result.items else previous + result.items
-    val total = result.totalRecordCount.coerceAtLeast(merged.size)
+    val merged = if (replace) {
+        result.items.distinctBy { it.id }
+    } else {
+        (previous + result.items).distinctBy { it.id }
+    }
+    val appendedUnique = merged.size > previous.size
+    val total = if (!replace && !appendedUnique && sortBy.equals("Random", ignoreCase = true)) {
+        merged.size
+    } else {
+        result.totalRecordCount.coerceAtLeast(merged.size)
+    }
     pagedLibrary.put(key, merged, total)
     libraryCache.put(key, merged.take(60))
     MediaPage(items = merged.toDomainItems(), total = total)

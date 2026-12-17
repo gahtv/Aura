@@ -335,6 +335,25 @@ object Prefs {
             p()?.edit()?.putBoolean(KEY_LIBRARY_INDEX, value)?.apply()
         }
 
+    // ---- Smart playlists -----------------------------------------------------
+    private const val KEY_SMART_PLAYLISTS = "smart_playlists:"
+
+    /** Stored definitions (JSON) of one server + user; null until the first change. */
+    fun smartPlaylists(owner: String): String? = p()?.getString(KEY_SMART_PLAYLISTS + owner, null)
+
+    fun setSmartPlaylists(owner: String, json: String) {
+        p()?.edit()?.putString(KEY_SMART_PLAYLISTS + owner, json)?.apply()
+    }
+
+    private const val KEY_SMART_PLAYLISTS_UNREADABLE = "smart_playlists_unreadable:"
+
+    /** Damaged definitions that a new one is about to replace, kept for a rescue by hand. */
+    fun unreadableSmartPlaylists(owner: String): String? = p()?.getString(KEY_SMART_PLAYLISTS_UNREADABLE + owner, null)
+
+    fun keepUnreadableSmartPlaylists(owner: String, json: String) {
+        p()?.edit()?.putString(KEY_SMART_PLAYLISTS_UNREADABLE + owner, json)?.apply()
+    }
+
     // ---- Visualizer --------------------------------------------------------
     private const val KEY_VISUALIZER = "visualizer_style"
 

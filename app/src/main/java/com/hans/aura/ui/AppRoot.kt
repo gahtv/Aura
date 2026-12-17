@@ -76,6 +76,7 @@ import com.hans.aura.ui.screensaver.IdleScreensaver
 import com.hans.aura.ui.screensaver.IdleScreensaverHost
 import com.hans.aura.ui.search.SearchScreen
 import com.hans.aura.ui.settings.SettingsScreen
+import com.hans.aura.ui.smart.SmartPlaylistEditorScreen
 import com.hans.aura.ui.shell.DebugWiring
 import com.hans.aura.ui.shell.MirrorWiring
 import com.hans.aura.ui.shell.NavigationRailLayout
@@ -528,7 +529,8 @@ private fun DestinationHost(
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,
             onSwitchCategory = actions::onSwitchLibraryCategory,
-            likedOnly = top == Screen.Liked
+            likedOnly = top == Screen.Liked,
+            onEditSmartPlaylist = actions::onEditSmartPlaylist
         )
 
         Screen.Settings -> SettingsScreen(
@@ -588,7 +590,14 @@ private fun DestinationHost(
             collection = top.item,
             player = player,
             onBack = actions::onBack,
-            onOpenArtist = actions::onOpenArtist
+            onOpenArtist = actions::onOpenArtist,
+            onEditSmartPlaylist = actions::onEditSmartPlaylist
+        )
+
+        is Screen.SmartPlaylistEditor -> SmartPlaylistEditorScreen(
+            app = app,
+            playlistId = top.id,
+            onBack = actions::onBack
         )
 
         is Screen.Artist -> ArtistScreen(

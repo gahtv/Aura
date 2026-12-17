@@ -56,18 +56,21 @@ internal class DetailGraph(
     private val cards: List<String> = emptyList(),
     private val rows: List<DetailRow> = emptyList(),
     private val retry: Boolean = false,
-    private val artist: Boolean = false
+    private val artist: Boolean = false,
+    /** A second row of header actions, between the primary actions and Back. */
+    private val extraActions: List<String> = emptyList()
 ) {
     private val body = cards.ifEmpty { rows.map { it.key } }
     private val first = if (retry) DetailRetry else body.firstOrNull()
     private val leftAnchor = actions.first()
     private val primaryActions = actions.filterNot { it == DetailBack }
+    private val lastHeaderRow = extraActions.ifEmpty { primaryActions }
     private val bodyIndices = buildMap {
         cards.forEachIndexed { i, key -> put(key, i) }
         rows.forEachIndexed { i, row -> row.leaves.forEach { put(it, i) } }
     }
     val entry = if (artist) first ?: leftAnchor else if (retry && body.isEmpty()) DetailRetry else leftAnchor
-    val keys = (actions + tabs + bodyIndices.keys + listOfNotNull(
+    val keys = (actions + extraActions + tabs + bodyIndices.keys + listOfNotNull(
         DetailBio.takeIf { bio }, DetailRetry.takeIf { retry }
     )).toSet()
 
@@ -81,7 +84,9 @@ internal class DetailGraph(
 
     fun edge(scope: ScopeId, key: String, dpad: Dpad): Edge {
         if (dpad == Dpad.Ok || dpad == Dpad.Back) return Edge.DelegateToSystem
-        if (dpad == Dpad.Left && (key == leftAnchor || key == DetailBio)) return Edge.OpenRail
+        if (dpad == Dpad.Left && (key == leftAnchor || key == DetailBio || key == extraActions.firstOrNull())) {
+            return Edge.OpenRail
+        }
         val target = when {
             key == DetailBio -> when (dpad) {
                 Dpad.Down -> leftAnchor
@@ -89,7 +94,7 @@ internal class DetailGraph(
                 else -> null
             }
             key == DetailBack -> when (dpad) {
-                Dpad.Up, Dpad.Left -> primaryActions.last()
+                Dpad.Up, Dpad.Left -> lastHeaderRow.last()
                 Dpad.Right -> activeTab ?: first
                 else -> null
             }
@@ -99,6 +104,16 @@ internal class DetailGraph(
                     Dpad.Left -> primaryActions.getOrNull(i - 1)
                     Dpad.Right -> primaryActions.getOrNull(i + 1) ?: activeTab ?: first
                     Dpad.Up -> DetailBio.takeIf { bio }
+                    Dpad.Down -> extraActions.getOrNull(i.coerceAtMost(extraActions.lastIndex)) ?: DetailBack
+                    else -> null
+                }
+            }
+            key in extraActions -> {
+                val i = extraActions.indexOf(key)
+                when (dpad) {
+                    Dpad.Left -> extraActions.getOrNull(i - 1)
+                    Dpad.Right -> extraActions.getOrNull(i + 1) ?: activeTab ?: first
+                    Dpad.Up -> primaryActions[i.coerceAtMost(primaryActions.lastIndex)]
                     Dpad.Down -> DetailBack
                     else -> null
                 }

@@ -171,7 +171,7 @@ class LibraryEmptyLetterFocusTest {
         "Only Atmos", "Title", "Album", "Album artist", "Date added", "Length", "Most played", "Random"
     ))
 
-    @Test fun playlistsToolbar() = toolbar("Playlists", listOf("Title", "Date added", "Random"))
+    @Test fun playlistsToolbar() = toolbar("Playlists", listOf("Title", "Date added", "Random", "New smart playlist"))
 
     @Test fun likedToolbar() = toolbar("Tracks", listOf(
         "Only Atmos", "Title", "Album", "Album artist", "Date added", "Length", "Most played", "Random"

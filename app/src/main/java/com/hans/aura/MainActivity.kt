@@ -15,6 +15,7 @@ import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.FocusTrace
 import com.hans.aura.ui.common.InstallFocusTrace
 import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.navigationKeyCode
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
@@ -83,11 +84,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dispatchLegacyFocusEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0
-        ) {
-            onBackPressedDispatcher.onBackPressed()
+        if (event.navigationKeyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                onBackPressedDispatcher.onBackPressed()
+            }
             return true
         }
         return super.dispatchKeyEvent(event)

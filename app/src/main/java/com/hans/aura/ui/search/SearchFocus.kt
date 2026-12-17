@@ -163,7 +163,7 @@ internal data class SearchFocusGraph(
 internal fun Modifier.searchTarget(id: FocusId): Modifier {
     val runtime = LocalFocusRuntime.current ?: return this
     val graph = LocalSearchFocusGraph.current ?: return this
-    return coordinatedFocusTarget(runtime, id, ownsMovement = true) { key ->
+    return coordinatedFocusTarget(runtime, id, ownsMovement = true, textEditor = id == graph.fieldId) { key ->
         graph.resolve(id, key)
     }
 }

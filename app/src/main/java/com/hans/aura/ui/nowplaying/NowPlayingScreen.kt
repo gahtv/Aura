@@ -69,6 +69,7 @@ import com.hans.aura.ui.common.MotionArtwork
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.navigationKeyCode
 import com.hans.aura.ui.common.railArtworkKey
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.common.url
@@ -309,7 +310,7 @@ private fun NowPlayingContent(
             android.util.Log.d("AURA_NP", "ambient=off")
             focus.enter("play")
             !event.isSystem || event.keyCode == android.view.KeyEvent.KEYCODE_MENU ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_BACK
+                event.navigationKeyCode == android.view.KeyEvent.KEYCODE_BACK
         }
     }
     DisposableEffect(focus.runtime, focus.scope, active) {

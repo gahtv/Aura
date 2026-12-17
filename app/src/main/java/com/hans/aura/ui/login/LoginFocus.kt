@@ -61,7 +61,7 @@ internal class LoginFocusGraph(
         if (!formVisible) return Modifier.focusProperties { canFocus = false }
         if (runtime == null || scope == null || key !in targets) return Modifier
         return Modifier.onFocusChanged { if (it.isFocused) onFocused(key) }
-            .coordinatedFocusTarget(runtime, id(scope, key), ownsMovement = true) { direction ->
+            .coordinatedFocusTarget(runtime, id(scope, key), ownsMovement = true, textEditor = key in fields) { direction ->
             when {
                 key in fields && imeVisible -> Edge.DelegateToSystem
                 direction == Dpad.Ok || direction == Dpad.Back -> Edge.DelegateToSystem

@@ -1,6 +1,8 @@
 package com.hans.aura.ui.common
 
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +32,9 @@ import kotlinx.coroutines.launch
 internal val LocalFocusRuntime = staticCompositionLocalOf<FocusRuntime?> { null }
 internal val LocalFocusScope = staticCompositionLocalOf<ScopeId?> { null }
 
+internal val KeyEvent.navigationKeyCode: Int
+    get() = if (keyCode == KeyEvent.KEYCODE_ESCAPE) KeyEvent.KEYCODE_BACK else keyCode
+
 /**
  * Bridges Android input and Compose scope, placement and focus callbacks to [FocusCoordinator].
  * Runs bounded materialization and focus requests without treating request success as focus.
@@ -42,7 +47,8 @@ internal class FocusRuntime(
         val resolve: (Dpad) -> Edge,
         val ownsMovement: Boolean,
         val request: () -> Boolean,
-        val runAction: ((String) -> Unit)?
+        val runAction: ((String) -> Unit)?,
+        val textEditor: Boolean
     )
 
     private data class ModalReturn(
@@ -275,10 +281,11 @@ internal class FocusRuntime(
         ownsMovement: Boolean,
         request: () -> Boolean,
         runAction: ((String) -> Unit)? = null,
+        textEditor: Boolean = false,
         resolve: (Dpad) -> Edge
     ) {
         model.registerTarget(id, eligible = false)
-        targets[id] = Target(resolve, ownsMovement, request, runAction)
+        targets[id] = Target(resolve, ownsMovement, request, runAction, textEditor)
     }
 
     fun unregisterTarget(id: FocusId) {
@@ -354,7 +361,7 @@ internal class FocusRuntime(
 
     private fun decide(event: KeyEvent): FocusDecision? {
         if (event.action != KeyEvent.ACTION_DOWN) return null
-        val key = when (event.keyCode) {
+        val key = when (event.navigationKeyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> Dpad.Up
             KeyEvent.KEYCODE_DPAD_DOWN -> Dpad.Down
             KeyEvent.KEYCODE_DPAD_LEFT -> Dpad.Left
@@ -369,7 +376,13 @@ internal class FocusRuntime(
             return FocusDecision(owner, null, Edge.Stay)
         }
         cancelHandoff()
-        val decision = model.decide(FocusInput(ActivityWindow, key, repeat = event.repeatCount))
+        val proposed = model.decide(FocusInput(ActivityWindow, key, repeat = event.repeatCount))
+        val decision = if ((key == Dpad.Left || key == Dpad.Right) &&
+            targets[proposed.source]?.textEditor == true &&
+            event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+            (event.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC ||
+                event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD)
+        ) proposed.copy(edge = Edge.DelegateToSystem) else proposed
         if (BuildConfig.DEBUG) {
             FocusTrace.shadow("decision keyName=$key owner=${decision.owner?.value ?: "none"} " +
                 "source=${label(decision.source)} proposed=${label(decision.edge)}")
@@ -567,16 +580,17 @@ internal fun Modifier.coordinatedFocusTarget(
     id: FocusId,
     ownsMovement: Boolean = false,
     runAction: ((String) -> Unit)? = null,
+    textEditor: Boolean = false,
     resolve: (Dpad) -> Edge
 ): Modifier {
     val latest = rememberUpdatedState(resolve)
     val latestAction = rememberUpdatedState(runAction)
     val requester = remember(runtime, id) { FocusRequester() }
-    val registration = remember(runtime, id, ownsMovement) { TargetRegistration() }
-    DisposableEffect(runtime, id, ownsMovement) {
+    val registration = remember(runtime, id, ownsMovement, textEditor) { TargetRegistration() }
+    DisposableEffect(runtime, id, ownsMovement, textEditor) {
         runtime.registerTarget(id, ownsMovement, request = {
             requester.requestFocus()
-        }, runAction = if (runAction != null) ({ latestAction.value?.invoke(it) }) else null) {
+        }, runAction = if (runAction != null) ({ latestAction.value?.invoke(it) }) else null, textEditor = textEditor) {
             latest.value(it)
         }
         registration.registered = true

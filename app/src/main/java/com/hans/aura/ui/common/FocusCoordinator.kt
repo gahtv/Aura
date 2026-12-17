@@ -96,6 +96,7 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
         check(scopes[id]?.contract?.kind == ScopeKind.Destination)
         if (destination == id) return
         destination = id
+        rail = null
         cancel()
     }
 
@@ -221,7 +222,9 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
 
     fun begin(candidates: List<FocusId>, cause: FocusCause, now: Long): HandoffEffect? {
         cancel()
-        if (cause == FocusCause.Recovery && rail != null && modals.isEmpty()) rail = null
+        if ((cause == FocusCause.Recovery || cause == FocusCause.Enter) &&
+            rail != null && modals.isEmpty()
+        ) rail = null
         val id = owner ?: return null
         val scope = scopes.getValue(id)
         if (scope.window !in activeWindows || (scope.contract.kind == ScopeKind.Rail &&

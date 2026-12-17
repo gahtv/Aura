@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
@@ -87,6 +88,18 @@ class LoginFocusTest {
     fun quickConnectCancelOkReturnsToLauncher() = withLogin {
         openDemo()
         focus("Cancel").performKeyInput { pressKey(Key.DirectionCenter) }
+        frames()
+        focus("Sign in with a code")
+    }
+
+    @Test
+    fun quickConnectConnectionErrorReturnsToLauncher() = withLogin {
+        repeat(3) { move(KeyEvent.KEYCODE_DPAD_DOWN) }
+        focus("Sign in with a code").performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Could not reach the server", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         frames()
         focus("Sign in with a code")
     }

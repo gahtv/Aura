@@ -153,8 +153,10 @@ private fun LoginForm(
             if (qcPanel == null && !busy && !focusSuspended && restoreCodeOpener) {
                 restoreCodeOpener = false
                 val origin = qcOrigin ?: LoginFocusGraph.id(focusScope, SignInWithCode)
-                if (origin.key.value in graph.targets) lastFocused = origin.key.value
-                runtime.restoreFromModal(origin)
+                if (origin.key.value in graph.targets) {
+                    lastFocused = origin.key.value
+                    runtime.enter(origin)
+                }
             }
         }
     }

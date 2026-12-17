@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -86,6 +87,12 @@ class DetailFocusTest {
     private val pushed = mutableStateOf(false)
     private var albumTracks: suspend () -> List<JellyfinItem> = { tracks }
     private var playlistTracks: suspend () -> List<JellyfinItem> = { tracks.take(3) }
+    private var biography: String? = null
+    private var systemBacks = 0
+    private var artistAlbums: suspend () -> List<JellyfinItem> = { albums }
+    private var similarArtists: suspend () -> List<JellyfinItem> = {
+        listOf(JellyfinItem(id = "similar", name = "Similar Band", type = "MusicArtist"))
+    }
     private var removePlaylistTrack: suspend (String, Int) -> Unit = { _, _ -> }
 
     @Before
@@ -97,17 +104,17 @@ class DetailFocusTest {
             override suspend fun cached(prefix: String): List<JellyfinItem>? = null
             override fun cache(prefix: String, items: List<JellyfinItem>) {}
             override suspend fun item(itemId: String): JellyfinItem? = null
-            override suspend fun albumBio(itemId: String): String? = null
-            override suspend fun artistBio(artistId: String): String? = null
+            override suspend fun albumBio(itemId: String): String? = biography
+            override suspend fun artistBio(artistId: String): String? = biography
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) =
                 ItemsResponse(items = if (query.parentId == "album") albumTracks() else emptyList())
             override suspend fun playlistItems(playlistId: String) = playlistTracks()
             override suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) =
                 removePlaylistTrack(itemId, occurrence)
-            override suspend fun artistAlbums(artistId: String, limit: Int) = albums
+            override suspend fun artistAlbums(artistId: String, limit: Int) = artistAlbums()
             override suspend fun artistTopTracks(artistId: String, limit: Int) = tracks
             override suspend fun similarArtists(artistId: String, limit: Int) =
-                listOf(JellyfinItem(id = "similar", name = "Similar Band", type = "MusicArtist"))
+                similarArtists()
             override suspend fun atmosAlbumIds() = emptySet<String>()
         })
     }
@@ -252,13 +259,130 @@ class DetailFocusTest {
         noRail()
     }
 
-    private fun show(content: @Composable (PlayerConnection) -> Unit) {
+    @Test
+    fun albumHeaderOwnsAllDirectionsAndActivationWhileTracksAreLoading() {
+        val pending = CompletableDeferred<List<JellyfinItem>>()
+        albumTracks = { pending.await() }
+        biography = "Biography"
+        var exits = 0
+        show(onBack = { systemBacks++ }) { CollectionScreen(app, Album("album", "Record"), it, { exits++ }) }
+        focus("Play")
+        compose.waitUntil(5_000) { node("More").isDisplayed() }
+        loadingEdges("Play", "More", "Back", "rail", "Shuffle")
+        loadingEdges("Shuffle", "More", "Back", "Play", "Radio")
+        loadingEdges("Radio", "More", "Back", "Shuffle", "Radio")
+        loadingEdges("Back", "Radio", "Back", "Radio", "Back")
+        loadingEdges("More", "More", "Play", "rail", "More")
+        activate("Play"); focus("Play")
+        activate("Shuffle"); focus("Shuffle")
+        activate("Radio"); focus("Radio")
+        activate("Back")
+        assertEquals(1, exits)
+        activate("More")
+        assertKey("body")
+        back()
+        focus("More")
+        node("Song 1").assertDoesNotExist()
+        compose.onNodeWithText("Loading…").assertExists()
+    }
+
+    @Test
+    fun playlistHeaderOwnsAllDirectionsAndActivationWhileTracksAreLoading() {
+        val pending = CompletableDeferred<List<JellyfinItem>>()
+        playlistTracks = { pending.await() }
+        var exits = 0
+        show(onBack = { systemBacks++ }) { CollectionScreen(app, Playlist("playlist", "Mix"), it, { exits++ }) }
+        focus("Play")
+        loadingEdges("Play", "Play", "Back", "rail", "Shuffle")
+        loadingEdges("Shuffle", "Shuffle", "Back", "Play", "Shuffle")
+        loadingEdges("Back", "Shuffle", "Back", "Shuffle", "Back")
+        activate("Play"); focus("Play")
+        activate("Shuffle"); focus("Shuffle")
+        activate("Back")
+        assertEquals(1, exits)
+        node("Song 1").assertDoesNotExist()
+        compose.onNodeWithText("Loading…").assertExists()
+    }
+
+    @Test
+    fun artistHeaderOwnsAllDirectionsAndActivationWhileSectionsAreLoading() {
+        val pending = CompletableDeferred<List<JellyfinItem>>()
+        similarArtists = { pending.await() }
+        biography = "Biography"
+        var exits = 0
+        show(onBack = { systemBacks++ }) {
+            ArtistScreen(app, Artist("artist", "Band"), it, { exits++ }, {})
+        }
+        focus("Radio")
+        compose.waitUntil(5_000) { node("More").isDisplayed() }
+        loadingEdges("Radio", "More", "Back", "rail", "Only Atmos")
+        loadingEdges("Only Atmos", "More", "Back", "Radio", "Discography")
+        loadingEdges("Back", "Only Atmos", "Back", "Only Atmos", "Discography")
+        loadingEdges("More", "More", "Radio", "rail", "Discography")
+        loadingEdges("Discography", "Discography", "Discography", "Radio", "Discography")
+        activate("Radio"); focus("Radio")
+        activate("Only Atmos"); header("Only Atmos").assertIsSelected()
+        activate("Back")
+        assertEquals(1, exits)
+        activate("Discography"); node("Discography").assertIsSelected()
+        activate("More")
+        assertKey("body")
+        back()
+        focus("More")
+        node("Album 1").assertDoesNotExist()
+        node("Popular").assertDoesNotExist()
+    }
+
+    @Test
+    fun artistRetryStaysOnDownAndBackReturnsToCaller() {
+        artistAlbums = { error("Offline") }
+        similarArtists = { emptyList() }
+        val inDetail = mutableStateOf(true)
+        show {
+            if (inDetail.value) {
+                BackHandler { inDetail.value = false }
+                ArtistScreen(app, Artist("artist", "Band"), it, {}, {})
+            } else Text("Caller")
+        }
+        awaitFocus("Retry")
+        down(); focus("Retry")
+        back()
+        compose.onNodeWithText("Caller").assertExists()
+        node("Retry").assertDoesNotExist()
+    }
+
+    @Test
+    fun discographyOkSelectsTabAndBackRestoresExactFirstAndSimilarCards() {
+        var opened = ""
+        show {
+            ArtistScreen(app, Artist("artist", "Band"), it, {},
+                onOpenCollection = { opened = it.id; pushed.value = true },
+                onOpenArtist = { opened = it.id; pushed.value = true })
+        }
+        awaitFocus("Album 1")
+        up(); right(); activate("Popular")
+        node("Popular").assertIsSelected()
+        left(); activate("Discography")
+        node("Discography").assertIsSelected()
+        down(); focus("Album 1")
+        activate("Album 1")
+        assertEquals("album-1", opened)
+        back(); focus("Album 1")
+        up(); right(); right(); activate("Similar Artists")
+        down(); focus("Similar Band")
+        activate("Similar Band")
+        assertEquals("similar", opened)
+        back(); focus("Similar Band")
+    }
+
+    private fun show(onBack: (() -> Unit)? = null, content: @Composable (PlayerConnection) -> Unit) {
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
         compose.setContent {
             frameClock = checkNotNull(rememberCoroutineScope().coroutineContext[MonotonicFrameClock])
             AuraTheme {
                 CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                     NavigationRailLayout(true, RailDestination.Home, null, onSelect = {}) {
+                        if (onBack != null) BackHandler(onBack = onBack)
                         CoordinatedFocusScope("detail", ScopeKind.Destination, active = !pushed.value) {
                             CompositionLocalProvider(LocalDestinationActive provides !pushed.value) {
                                 content(player)
@@ -279,6 +403,40 @@ class DetailFocusTest {
     }
 
     private fun node(text: String) = compose.onNode(hasText(text) and hasClickAction())
+    private fun header(label: String) =
+        if (label == "Only Atmos") compose.onNodeWithContentDescription(label) else node(label)
+
+    private fun activate(label: String) {
+        header(label).requestFocus()
+        header(label).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+    }
+
+    private fun back() = compose.runOnIdle {
+        runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)) { false }
+        runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)) {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            true
+        }
+    }
+
+    private fun loadingEdges(from: String, upTo: String, downTo: String, leftTo: String, rightTo: String) {
+        listOf(upTo to ::up, downTo to ::down, leftTo to ::left, rightTo to ::right).forEach { (to, key) ->
+            header(from).requestFocus()
+            header(from).assertIsFocused()
+            key()
+            if (to == "rail") {
+                compose.onNodeWithContentDescription("Home").assertIsFocused()
+                compose.onNodeWithContentDescription("Home").performKeyInput { pressKey(Key.DirectionRight) }
+                header(from).assertIsFocused()
+            } else header(to).assertIsFocused()
+        }
+        header(from).requestFocus()
+        header(from).assertIsFocused()
+        val before = compose.runOnIdle { systemBacks }
+        back()
+        compose.runOnIdle { assertEquals("BACK from $from", before + 1, systemBacks) }
+        header(from).assertIsFocused()
+    }
     private fun focus(text: String) { node(text).assertIsFocused() }
     private fun awaitFocus(text: String) = compose.waitUntil(5_000) {
         compose.onAllNodes(hasText(text) and hasClickAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()

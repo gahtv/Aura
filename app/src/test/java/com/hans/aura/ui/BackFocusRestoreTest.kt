@@ -158,6 +158,10 @@ class BackFocusRestoreTest {
             override suspend fun artistTopTracks(artistId: String, limit: Int) = emptyList<JellyfinItem>()
 
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()
+
+            override suspend fun genres() = listOf("Classical", "Jazz").map {
+                JellyfinItem(id = "genre:$it", name = it, type = "MusicGenre")
+            }
         })
         return counts
     }
@@ -313,6 +317,28 @@ class BackFocusRestoreTest {
 
         playlists.assertIsFocused()
         compose.onNodeWithText("Nothing here").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromGenreDetailRestoresTheInvokingTileAndThenItsRailItem() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+        railTo("Genres", "Jazz")
+        val jazz = compose.onNodeWithText("Jazz")
+        jazz.requestFocus()
+        jazz.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        waitForText("Play genre radio")
+        compose.onNodeWithText("Play genre radio").assertIsFocused()
+
+        goBack()
+        waitForText("Classical")
+        jazz.assertIsFocused()
+        goBack()
+        compose.onNodeWithContentDescription("Genres").assertIsFocused()
+        goBack()
+        jazz.assertIsFocused()
     }
 
     @Test

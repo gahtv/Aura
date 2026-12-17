@@ -154,6 +154,7 @@ internal fun NavigationRailLayout(
     artworkTransition: SharedTransitionScope? = null,
     shareRailArtwork: Boolean = false,
     nowPlayingFocusTick: Int = 0,
+    allowSpatialRailEntry: Boolean = true,
     contentFocus: FocusRequester = remember { FocusRequester() },
     railFocus: FocusRequester = remember { FocusRequester() },
     content: @Composable () -> Unit
@@ -205,7 +206,7 @@ internal fun NavigationRailLayout(
                 .focusRestorer()
                 .focusGroup()
                 .onKeyEvent { event ->
-                    if (explicitRailEntry == null || !showRail ||
+                    if (explicitRailEntry == null || !showRail || !allowSpatialRailEntry ||
                         event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft
                     ) return@onKeyEvent false
                     explicitRailEntry.allow(runtime?.actualTarget()) { focusManager.moveFocus(FocusDirection.Left) }
@@ -234,7 +235,7 @@ internal fun NavigationRailLayout(
                     onReturnToContent = {
                         val origin = explicitRailEntry?.returnTarget
                         if (railScope != null) runtime?.railFocused(railScope, false)
-                        val restoring = origin != null && runtime?.returnFromRail(origin) {
+                        val restoring = runtime?.returnFromRail(origin) {
                             if (!contentFocus.requestFocus() && railScope != null) {
                                 runtime.railFocused(railScope, true)
                             }

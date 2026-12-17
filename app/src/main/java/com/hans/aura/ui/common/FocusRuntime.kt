@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -36,6 +37,10 @@ internal class FocusRuntime {
     private val model = FocusCoordinator()
     private val targets = mutableMapOf<FocusId, Target>()
     private val materializers = mutableMapOf<Pair<ScopeId, RegionId>, suspend (TargetKey) -> Unit>()
+    private val recovery = mutableMapOf<ScopeId, () -> List<FocusId>>()
+    private var destination: ScopeId? = null
+    private var recoveryJob: Job? = null
+    private var initialOwner: ScopeId? = null
     private val observed = mutableSetOf<FocusId>()
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var handoff: Job? = null
@@ -57,17 +62,57 @@ internal class FocusRuntime {
 
     fun unregisterScope(id: ScopeId) {
         if (model.owner == id) cancelHandoff()
+        if (destination == id) destination = null
+        if (initialOwner == id) initialOwner = null
         model.removeScope(id)
+        scheduleRecovery()
     }
 
-    fun activateDestination(id: ScopeId) = model.activateDestination(id)
+    fun activateDestination(id: ScopeId) {
+        if (destination == id) return
+        destination = id
+        model.activateDestination(id)
+        initialOwner = id
+        scheduleRecovery()
+    }
+
+    fun setRecovery(id: ScopeId, candidates: () -> List<FocusId>) {
+        if (recovery.put(id, candidates) == null && model.owner == id) initialOwner = id
+        scheduleRecovery()
+    }
+
+    fun removeRecovery(id: ScopeId) {
+        recovery.remove(id)
+    }
+
+    private fun scheduleRecovery() {
+        if (recoveryJob?.isActive == true || recovery.isEmpty()) return
+        recoveryJob = coroutineScope.launch {
+            awaitFrame()
+            val initial = initialOwner
+            val owner = model.owner
+            val candidates = recovery[owner]?.invoke().orEmpty()
+            if (candidates.isEmpty()) return@launch
+            val actual = actualTarget()
+            val enter = initial != null && initial == owner
+            if (handoff?.isActive == true || !enter && actual in candidates) return@launch
+            if (enter && actual == candidates.first()) {
+                initialOwner = null
+                return@launch
+            }
+            if (startHandoff(candidates, FocusCause.Recovery)) initialOwner = null
+        }
+    }
 
     fun enter(target: FocusId) {
         startHandoff(listOf(target), FocusCause.Enter)
     }
 
     fun restoreFromModal(origin: FocusId) {
-        startHandoff(model.restoreCandidates(origin), FocusCause.ModalRestore)
+        val candidates = restoreCandidates(origin)
+        if (actualTarget() != candidates.firstOrNull()) {
+            startHandoff(candidates, FocusCause.ModalRestore)
+        }
     }
 
     fun actualTarget(): FocusId? = model.observation(ActivityWindow)
@@ -82,8 +127,23 @@ internal class FocusRuntime {
         } else model.releaseRail(id)
     }
 
-    fun returnFromRail(origin: FocusId, fallback: () -> Unit): Boolean =
-        startHandoff(model.restoreCandidates(origin), FocusCause.RailReturn, fallback)
+    private fun restoreCandidates(origin: FocusId): List<FocusId> {
+        val authored = recovery[origin.scope]?.invoke()
+        return if (authored != null) {
+            listOf(origin).filter { it in authored } + authored
+        } else model.restoreCandidates(origin)
+    }
+
+    fun returnFromRail(origin: FocusId?, fallback: () -> Unit): Boolean {
+        val owner = model.owner
+        val candidates = when {
+            origin != null && origin.scope == owner -> restoreCandidates(origin)
+            else -> recovery[owner]?.invoke().orEmpty()
+        }
+        return startHandoff(candidates, FocusCause.RailReturn, fallback).also { started ->
+            if (started && initialOwner == owner) initialOwner = null
+        }
+    }
 
     fun registerTarget(
         id: FocusId,
@@ -96,9 +156,11 @@ internal class FocusRuntime {
     }
 
     fun unregisterTarget(id: FocusId) {
+        val hadFocus = actualTarget() == id
         observed.remove(id)
         targets.remove(id)
         model.removeTarget(id)
+        if (hadFocus) scheduleRecovery()
     }
 
     fun placed(id: FocusId, eligible: Boolean) {
@@ -110,11 +172,15 @@ internal class FocusRuntime {
         if (focused) observed.add(id) else observed.remove(id)
         val generation = requesting?.takeIf { it.target == id }?.generation
         model.observe(id, focused, SystemClock.uptimeMillis(), generation)
+        if (!focused && model.owner == id.scope) scheduleRecovery()
     }
 
     fun windowActive(active: Boolean) {
         model.windowActive(ActivityWindow, active)
-        if (active) refreshObservation()
+        if (active) {
+            refreshObservation()
+            scheduleRecovery()
+        }
         else {
             cancelHandoff()
             claimedKeys.clear()
@@ -164,9 +230,15 @@ internal class FocusRuntime {
     }
 
     private fun route(event: KeyEvent, decision: FocusDecision): Boolean {
-        if (targets[decision.source]?.ownsMovement != true ||
-            event.keyCode !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
-        ) return false
+        if (event.keyCode !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) return false
+        if (decision.source == null && decision.edge == Edge.Unmapped && decision.owner in recovery &&
+            recovery[decision.owner]?.invoke()?.isNotEmpty() == true
+        ) {
+            scheduleRecovery()
+            claimedKeys.add(event.keyCode)
+            return true
+        }
+        if (targets[decision.source]?.ownsMovement != true) return false
         when (decision.edge) {
             Edge.Stay -> Unit
             Edge.OpenRail -> decision.source?.let { openRail?.invoke(it) }
@@ -346,6 +418,18 @@ internal fun FocusMaterializer(
     DisposableEffect(runtime, scope, region) {
         runtime.registerMaterializer(scope, region) { latest.value(it) }
         onDispose { runtime.removeMaterializer(scope, region) }
+    }
+}
+
+@Composable
+internal fun FocusRecovery(runtime: FocusRuntime, scope: ScopeId, candidates: List<FocusId>) {
+    val latest = rememberUpdatedState(candidates)
+    DisposableEffect(runtime, scope) {
+        runtime.setRecovery(scope) { latest.value }
+        onDispose { runtime.removeRecovery(scope) }
+    }
+    LaunchedEffect(runtime, scope, candidates) {
+        runtime.setRecovery(scope) { latest.value }
     }
 }
 

@@ -28,8 +28,8 @@ screen is designed for a D-pad, a sofa and a 10-foot view.
 - **Atmos first.** Aura asks Jellyfin for the original file and hands the bitstream to
   Media3, so an Atmos-capable TV/HDMI/AVR chain gets the real thing. No transcoding,
   no in-app volume, no crossfade.
-- **Built for the remote.** Focus rings you can see from across the room, BACK that
-  returns you to exactly where you were, and no screen that needs a keyboard.
+- **Built for the remote.** Visible focus rings, predictable D-pad movement, BACK that
+  restores your place, and a side rail that opens only with an explicit remote action.
 - **Looks like your music.** Artist, album and Now Playing screens take their colour
   scheme from the artwork, and covers glide between screens.
 
@@ -84,6 +84,8 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 
 - **Queue you can steer** — reorder, clear upcoming, smart shuffle, resume where you
   left off, sleep timer.
+- **Even volume, if you want it** — optional track or album normalization from Jellyfin's
+  own loudness data. It applies to PCM output only and never touches a Dolby or DTS bitstream.
 - **Playlists** — create, add, remove and reorder.
 - **Sign in from your phone** — Quick Connect shows a code to approve in Jellyfin Web
   or a phone app; switch between saved profiles on the same server from Settings.
@@ -179,6 +181,7 @@ lyrics parsing, playback clock and queue rules, focus behaviour and theming.
 | Read next | |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | How the app is wired and the invariants that keep it working |
+| [Focus migration guide](docs/focus-migration-guide.md) | Focus contracts, Robolectric D-pad tests and TV fixture replays |
 | [Contributing](CONTRIBUTING.md) | Ground rules, device checks, baseline profile regeneration |
 | [Lyrics formats](docs/LYRICS.md) | Supported lyric sources, timing rules and limits |
 | [Remote control](docs/REMOTE-CONTROL.md) | Jellyfin remote target and the LAN mirror-link protocol |

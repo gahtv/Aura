@@ -29,8 +29,6 @@ class LibraryFilterTest {
         Prefs.init(ApplicationProvider.getApplicationContext())
         Prefs.knownLibraries = Fixtures.allLibraries
         Prefs.hiddenLibraries = emptySet()
-        LibraryCache.clear()
-        PagedLibrary.clear()
         LibraryFilter.clearCaches()
     }
 
@@ -735,23 +733,26 @@ class LibraryFilterTest {
     @Test
     fun `failed Atmos scan publishes no partial catalog and can retry`() = runTest {
         hide("lib-movies", "lib-playlists", "lib-mixed")
-        AtmosCatalog.clear()
+        val catalog = AtmosCatalog()
+        catalog.clear()
+        AtmosFilter.resetCatalog()
         val tracks = mapOf<String?, List<JellyfinItem>>(
             "lib-music" to listOf(Fixtures.track("track").copy(albumId = "album"))
         )
         val failed = FakeJellyfinApi(itemsByParent = tracks, failingParents = setOf("lib-atmos"))
 
         assertThrows(IllegalStateException::class.java) {
-            runBlocking { AtmosCatalog.albumIds(failed, "u") }
+            runBlocking { catalog.albumIds(failed, "u") }
         }
-        assertEquals(0, AtmosCatalog.size)
+        assertEquals(0, catalog.size)
         assertTrue(AtmosFilter.albumIds().isEmpty())
 
         val recovered = FakeJellyfinApi(itemsByParent = tracks)
-        assertEquals(setOf("album"), AtmosCatalog.albumIds(recovered, "u"))
-        assertEquals(1, AtmosCatalog.size)
+        assertEquals(setOf("album"), catalog.albumIds(recovered, "u"))
+        assertEquals(1, catalog.size)
         assertEquals(setOf("track"), AtmosFilter.trackIds())
-        AtmosCatalog.clear()
+        catalog.clear()
+        AtmosFilter.resetCatalog()
     }
 
     // ---- cache suffix -------------------------------------------------------

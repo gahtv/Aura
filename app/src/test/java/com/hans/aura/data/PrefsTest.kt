@@ -3,6 +3,7 @@ package com.hans.aura.data
 import androidx.test.core.app.ApplicationProvider
 import android.net.Uri
 import com.hans.aura.model.Track
+import com.hans.aura.model.VolumeNormalization
 import com.hans.aura.player.controller.ResumePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -29,6 +30,17 @@ class PrefsTest {
     }
 
     // ---- resume points -----------------------------------------------------
+
+    @Test
+    fun theLyricsTimingForEveryTrackIsKeptWithinBounds() {
+        assertEquals(0L, Prefs.lyricsGlobalOffsetMs)
+        Prefs.lyricsGlobalOffsetMs = 300L
+        assertEquals(300L, Prefs.lyricsGlobalOffsetMs)
+        Prefs.lyricsGlobalOffsetMs = -99_000L
+        assertEquals(-Prefs.LYRICS_GLOBAL_OFFSET_MAX_MS, Prefs.lyricsGlobalOffsetMs)
+        Prefs.lyricsGlobalOffsetMs = 0L
+        assertEquals(0L, Prefs.lyricsGlobalOffsetMs)
+    }
 
     @Test
     fun `switching Jellyfin profiles does not share a track bookmark`() {
@@ -240,5 +252,18 @@ class PrefsTest {
         Prefs.removeRecentSearch("daft punk")
 
         assertEquals(listOf("boygenius"), Prefs.recentSearches())
+    }
+
+    // ---- volume normalization ----------------------------------------------
+
+    @Test
+    fun `volume normalization is off until chosen, and unknown values read as off`() {
+        assertEquals(VolumeNormalization.OFF, Prefs.volumeNormalization)
+
+        Prefs.volumeNormalization = VolumeNormalization.ALBUM
+        assertEquals(VolumeNormalization.ALBUM, Prefs.volumeNormalization)
+
+        Prefs.file()!!.edit().putString("volume_normalization", "SOMETHING_NEWER").apply()
+        assertEquals(VolumeNormalization.OFF, Prefs.volumeNormalization)
     }
 }

@@ -97,6 +97,14 @@ android {
         warning += listOf("MissingTranslation", "ExtraTranslation")
         error += listOf("MissingQuantity", "StringFormatCount", "StringFormatMatches", "HardcodedText")
     }
+
+    packaging {
+        resources {
+            // Netty/Ktor jars ship duplicate metadata and build-time-only indexes.
+            excludes += "META-INF/INDEX.LIST"
+            excludes += "META-INF/io.netty.versions.properties"
+        }
+    }
 }
 
 composeCompiler {
@@ -134,6 +142,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit.kotlinx.serialization.converter)
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.netty)
 
     // Lifecycle / coroutines / navigation
     implementation(libs.androidx.lifecycle.viewmodel.compose)

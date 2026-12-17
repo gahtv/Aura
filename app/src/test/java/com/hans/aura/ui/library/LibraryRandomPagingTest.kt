@@ -57,8 +57,8 @@ class LibraryRandomPagingTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.installSession(Session("http://localhost", "random-user", "Test", "token", "device"))
         AtmosFilter.setEnabled(false)
-        LibraryCache.clear()
-        PagedLibrary.clear()
+        app.container.session.libraryCache.clear()
+        app.container.session.pagedLibrary.clear()
         val repeated = JellyfinItem(id = "repeated", name = "Repeated item", type = type)
         val first = JellyfinItem(id = "first", name = "First item", type = type)
         val last = JellyfinItem(id = "last", name = "Last item", type = type)
@@ -80,7 +80,7 @@ class LibraryRandomPagingTest {
             }
         })
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val original = LibraryViewModel(app, kind)
         try {
@@ -123,8 +123,8 @@ class LibraryRandomPagingTest {
             player.disconnect()
             MusicSources.install(originalSource)
             app.jellyfin.auth.clear()
-            LibraryCache.clear()
-            PagedLibrary.clear()
+            app.container.session.libraryCache.clear()
+            app.container.session.pagedLibrary.clear()
         }
     }
 }

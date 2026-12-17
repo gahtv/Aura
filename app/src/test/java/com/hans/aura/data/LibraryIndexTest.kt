@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.hans.aura.di.SessionScope
 import com.hans.aura.model.Track
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 class LibraryIndexTest {
     private lateinit var context: Context
     private lateinit var db: CacheDatabase
+    private lateinit var sessionScope: SessionScope
     private lateinit var index: LibraryIndex
     private val server = FakeLibraryServer()
     private var session: Session? = session("anna")
@@ -45,27 +47,27 @@ class LibraryIndexTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         Prefs.init(context)
+        sessionScope = SessionScope()
         resetGlobals()
         db = Room.inMemoryDatabaseBuilder(context, CacheDatabase::class.java).build()
         index = newIndex(db.libraryIndexDao())
     }
 
-    private fun newIndex(dao: LibraryIndexDao) = LibraryIndex(dao, { server }, { session }, { enabled }, { now })
+    private fun newIndex(dao: LibraryIndexDao) =
+        LibraryIndex(dao, { server }, { session }, { enabled }, { now }, sessionScope = sessionScope)
 
     private fun resetGlobals() {
         Prefs.hiddenLibraries = emptySet()
         Prefs.knownLibraries = emptyList()
-        Favorites.clear()
-        PagedLibrary.clear()
-        LibraryCache.install(null)
+        sessionScope.reset()
+        sessionScope.libraryCache.install(null)
         MusicSources.reset()
     }
 
     @After
     fun tearDown() {
         runBlocking {
-            index.reset()
-            index.setFavorite("drain", false)
+            index.reset().join()
         }
         db.close()
         resetGlobals()
@@ -377,8 +379,8 @@ class LibraryIndexTest {
     fun `a like changed on another client after a toggle here is taken over`() = runBlocking {
         server.track("a"); server.track("b", favorite = true)
         sync()
-        Favorites.adopt("a", true); index.setFavorite("a", true)
-        Favorites.adopt("b", false); index.setFavorite("b", false)
+        sessionScope.favorites.adopt("a", true); index.setFavorite("a", true)
+        sessionScope.favorites.adopt("b", false); index.setFavorite("b", false)
         server.userData("a") { it.copy(isFavorite = true) }
         server.userData("b") { it.copy(isFavorite = false) }
         later()
@@ -390,8 +392,8 @@ class LibraryIndexTest {
         later()
         sync()
         assertEquals(listOf("b"), ids(liked = true))
-        assertFalse("the heart follows", Favorites.isFavorite("a"))
-        assertNull(Favorites.overrideFor("b"))
+        assertFalse("the heart follows", sessionScope.favorites.isFavorite("a"))
+        assertNull(sessionScope.favorites.overrideFor("b"))
     }
 
     @Test
@@ -408,10 +410,10 @@ class LibraryIndexTest {
                 return retrofit2.Response.success(UserData(isFavorite = true))
             }
         }
-        val toggle = launch(Dispatchers.IO) { Favorites.toggle(slow, "anna", server.rows.getValue("a").item.toDomainItem()!!) }
+        val toggle = launch(Dispatchers.IO) { sessionScope.favorites.toggle(slow, "anna", server.rows.getValue("a").item.toDomainItem()!!) }
         withTimeout(5_000) { sent.await() }
         sync(force = true)
-        assertEquals(true, Favorites.overrideFor("a"))
+        assertEquals(true, sessionScope.favorites.overrideFor("a"))
         assertEquals(listOf("a"), ids(liked = true))
         answer.complete(Unit)
         toggle.join()
@@ -437,7 +439,7 @@ class LibraryIndexTest {
             }))
             assertEquals(true, media.toggleFavorite(server.rows.getValue("a").item.toDomainItem()!!))
             assertEquals(emptyList<String>(), early)
-            assertNull(PagedLibrary.get(likedKey))
+            assertNull(sessionScope.pagedLibrary.get(likedKey))
             assertEquals(listOf("a"), media.liked())
         }
     }
@@ -459,7 +461,7 @@ class LibraryIndexTest {
                 }
             }))
             media.liked()
-            assertNull(PagedLibrary.get(likedKey))
+            assertNull(sessionScope.pagedLibrary.get(likedKey))
             assertEquals(listOf("a", "b"), media.liked())
         }
     }
@@ -483,7 +485,7 @@ class LibraryIndexTest {
             }
             // The refetch starts with this: the last moment the old rows could be read.
             override fun deleteEntries(scopeId: Long, playlistId: String) {
-                real.updateScope(real.scope("http://server|anna|*")!!.copy(ready = true))
+                real.updateScope(real.scope("http://server|anna|*|v${LibraryIndex.PAYLOAD_VERSION}")!!.copy(ready = true))
                 shown = runBlocking { racing.playlistItems("p") }
                 real.deleteEntries(scopeId, playlistId)
             }
@@ -504,7 +506,7 @@ class LibraryIndexTest {
         val track = server.rows.getValue("a").item.toDomainItem() as Track
         server.onPage = {
             if (it.types.startsWith("Audio,") && it.filters == null) {
-                Favorites.adopt(track.id, true)
+                sessionScope.favorites.adopt(track.id, true)
                 index.setFavorite(track.id, true)
                 index.recordPlay(track.id)
             }
@@ -585,12 +587,15 @@ class LibraryIndexTest {
         index.refresh()
         val old = index.running!!
         withTimeout(5_000) { reached.await() }
-        index.reset()
+        val cleared = index.reset()
         session = session("bert")
         release.complete(Unit)
-        withTimeout(5_000) { old.join() }
+        withTimeout(5_000) {
+            old.join()
+            cleared.join()
+        }
         assertEquals(LibraryIndex.Status.Idle, index.status.value)
-        assertNull(withContext(Dispatchers.IO) { db.libraryIndexDao().scope("http://server|anna|*") })
+        assertNull(withContext(Dispatchers.IO) { db.libraryIndexDao().scope("http://server|anna|*|v${LibraryIndex.PAYLOAD_VERSION}") })
 
         server.onPage = {}
         sync()
@@ -751,8 +756,8 @@ class LibraryIndexTest {
             media.rawCache("col:p", media.rawPlaylistItems("p"))
             val genre = LibraryFilter.ItemsQuery(includeItemTypes = "Audio", genres = "Rock")
             media.rawCache("genre_tracks:Rock", media.rawBrowse(genre, cachePrefix = "genre_tracks:Rock").items)
-            assertNull(LibraryCache.peek("col:p"))
-            assertNull(LibraryCache.peek("genre_tracks:Rock"))
+            assertNull(sessionScope.libraryCache.peek("col:p"))
+            assertNull(sessionScope.libraryCache.peek("genre_tracks:Rock"))
 
             val old = listOf(Fixtures.item("old"))
             val stale = listOf("col:p", "genre_tracks:Rock", "genre_albums:Rock", "genres:anna")
@@ -762,8 +767,8 @@ class LibraryIndexTest {
             server.playlists["p"] = mutableListOf("b", "a")
             server.rows.getValue("p").savedAt = server.clock
             sync()
-            stale.forEach { assertNull(it, LibraryCache.peek(it)) }
-            assertEquals(old, LibraryCache.peek("home_recent:anna"))
+            stale.forEach { assertNull(it, sessionScope.libraryCache.peek(it)) }
+            assertEquals(old, sessionScope.libraryCache.peek("home_recent:anna"))
         }
     }
 
@@ -788,11 +793,11 @@ class LibraryIndexTest {
             server.rows.remove(unseen)
             server.track("new")
             sync()
-            val kept = PagedLibrary.get("lib_tracks:anna:Random:false")!!
+            val kept = sessionScope.pagedLibrary.get("lib_tracks:anna:Random:false")!!
             assertEquals(first - first[3], kept.items.map { it.id })
 
             var shown = kept.items.map { it.id }
-            while (shown.size < PagedLibrary.get("lib_tracks:anna:Random:false")!!.total) {
+            while (shown.size < sessionScope.pagedLibrary.get("lib_tracks:anna:Random:false")!!.total) {
                 val more = page("Tracks", shown.size, false)
                 assertEquals(shown, more.take(shown.size))
                 if (more.size == shown.size) break
@@ -879,7 +884,7 @@ class LibraryIndexTest {
     fun `a saved page is not shown in place of a ready index`() = runBlocking {
         MockWebServer().use { web ->
             val media = repository(web, index)
-            LibraryCache.put("k", listOf(Fixtures.item("stale")))
+            sessionScope.libraryCache.put("k", listOf(Fixtures.item("stale")))
             server.track("a")
             sync()
             assertNull(media.cachedLibraryPage("k", "SortName"))
@@ -898,6 +903,19 @@ class LibraryIndexTest {
         assertEquals(listOf("b", "c", "a"), ids("Playlists", desc = true))
         index.setFavorite("c", true)
         assertEquals(listOf("b", "c", "a"), ids("Playlists"))
+    }
+
+    @Test
+    fun `an index saved before the loudness gains is read again`() = runBlocking {
+        server.track("t")
+        server.put(server.rows.getValue("t").item.copy(normalizationGain = -6f))
+        val dao = db.libraryIndexDao()
+        // What an earlier version left: a ready scope under the key without a payload version.
+        withContext(Dispatchers.IO) { dao.insertScope(IndexScope(key = "http://server|anna|*", ready = true)) }
+        sync()
+        assertNull(withContext(Dispatchers.IO) { dao.scope("http://server|anna|*") })
+        val track = index.libraryPage("Tracks", "SortName", false, false, false, null, 0, 10)!!.items.single()
+        assertEquals(-6f, track.normalizationGain)
     }
 
     @Test

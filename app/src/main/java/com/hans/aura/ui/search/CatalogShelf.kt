@@ -36,11 +36,15 @@ import com.hans.aura.data.AuthStore
 import com.hans.aura.data.CatalogHit
 import com.hans.aura.ui.common.AtmosChip
 import com.hans.aura.ui.theme.Accent
+import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
+import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import com.hans.aura.ui.common.UiText
+import com.hans.aura.ui.common.resolve
 
 /**
  * "From the catalog": albums the index can import but the library does not hold yet.
@@ -55,13 +59,26 @@ fun CatalogShelf(
     hits: List<CatalogHit>,
     serverUrl: String,
     imports: Map<String, CatalogImport>,
-    onImport: (CatalogHit) -> Unit
+    onImport: (CatalogHit) -> Unit,
+    error: UiText? = null,
+    rowModifier: @Composable (CatalogHit, Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
-    if (hits.isEmpty()) return
+    val distinctHits = remember(hits) { hits.distinctBy { it.id } }
+    if (distinctHits.isEmpty() && error == null) return
     Text(
         stringResource(R.string.catalog_title), style = MaterialTheme.typography.headlineSmall, color = TextPrimary,
         modifier = Modifier.padding(horizontal = 56.dp, vertical = 6.dp)
     )
+    if (error != null && distinctHits.isEmpty()) {
+        Text(
+            stringResource(R.string.catalog_search_error, error.resolve()),
+            fontSize = AuraTypography.bodySmall,
+            color = AuraColors.ErrorText,
+            modifier = Modifier.padding(horizontal = 56.dp, vertical = 4.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        return
+    }
     Text(
         stringResource(R.string.catalog_subtitle),
         fontSize = 13.sp, color = TextSecondary,
@@ -72,11 +89,15 @@ fun CatalogShelf(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 56.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        hits.forEach { hit ->
+        distinctHits.forEach { hit ->
+            val job = imports[hit.id]
+            val actionable = isCatalogHitActionable(job)
             CatalogHitRow(
                 hit = hit,
                 serverUrl = serverUrl,
-                job = imports[hit.id],
+                job = job,
+                actionable = actionable,
+                modifier = rowModifier(hit, actionable),
                 onImport = onImport
             )
         }
@@ -84,23 +105,24 @@ fun CatalogShelf(
     Spacer(Modifier.height(12.dp))
 }
 
+internal fun isCatalogHitActionable(job: CatalogImport?): Boolean =
+    job?.running != true && job?.failed != true
+
 @Composable
 private fun CatalogHitRow(
     hit: CatalogHit,
     serverUrl: String,
     job: CatalogImport?,
+    actionable: Boolean,
+    modifier: Modifier = Modifier,
     onImport: (CatalogHit) -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = AuraShapes.card
     val busy = job?.running == true
-    // Imported (or mid-import) rows keep their state visible but stop reacting to
-    // OK; a failed one is retryable. Whether an Atmos version exists is the index's call —
-    // search metadata is unreliable at album level, so the row never pre-judges it.
-    val actionable = !busy && job?.failed != true
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (focused) SurfaceHigh else SurfaceHigh.copy(alpha = 0.35f))

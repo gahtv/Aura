@@ -3,8 +3,6 @@
 package com.hans.aura.ui.library
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -45,6 +43,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,15 +58,18 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.ArtworkCard
 import com.hans.aura.ui.common.AuraLoadingIndicator
+import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ErrorPane
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.filterPillShape
-import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraColors
@@ -90,19 +92,17 @@ internal fun LibraryScreen(
     kind: String, // "Artists" | "Albums" | "Tracks" | "Playlists"
     player: PlayerConnection,
     refreshKey: Int = 0,
-    focusTick: Int = 0,
     onOpenCollection: (CollectionItem) -> Unit,
     onOpenArtist: (Artist) -> Unit,
     onSwitchCategory: (Screen) -> Unit = {},
     likedOnly: Boolean = false,
-    initialFocus: Boolean = false,
     viewModel: LibraryViewModel = viewModel(
         // The tabs share a ViewModel store within the signed-in session.
-        key = "library:${if (likedOnly) "Liked" else kind}:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "library:${if (likedOnly) "Liked" else kind}:${SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { LibraryViewModel(app, kind, likedOnly) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val items = state.items
     val hasMoreItems = items.size < state.total
@@ -112,24 +112,8 @@ internal fun LibraryScreen(
 
     LaunchedEffect(refreshKey) { viewModel.onRefreshKey(refreshKey) }
     LaunchedEffect(viewModel) { viewModel.refreshIfEvicted() }
-    val libraryRevision by app.container.media.libraryRevisions.collectAsState()
+    val libraryRevision by SourceQueries.libraryRevisions().collectAsState(initial = SourceQueries.libraryRevision())
     LaunchedEffect(libraryRevision, state.initialized, state.loading) { viewModel.onLibraryRevision(libraryRevision) }
-
-    fun trackMenu(track: Track, onRemove: (() -> Unit)? = null) =
-        com.hans.aura.ui.common.ContextMenuHost.open(
-            com.hans.aura.ui.common.ContextMenus.forTrack(
-                app, player, scope, track,
-                onOpenArtist = onOpenArtist, onOpenCollection = onOpenCollection,
-                onRemoveFromPlaylist = onRemove
-            )
-        )
-
-    fun albumMenu(item: CollectionItem) =
-        com.hans.aura.ui.common.ContextMenuHost.open(
-            com.hans.aura.ui.common.ContextMenus.forAlbum(
-                app, player, scope, item, onOpenArtist = onOpenArtist
-            )
-        )
 
     var azOpen by remember { mutableStateOf(false) }
 
@@ -154,39 +138,102 @@ internal fun LibraryScreen(
             (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 10
         }
     }
-    LaunchedEffect(gridState, nearGridEnd, items.size) {
-        if (kind != "Tracks" && nearGridEnd && state.initialized && items.isNotEmpty() && hasMoreItems) {
-            viewModel.loadNextPage()
-        }
+    val nearEnd = if (kind == "Tracks") nearListEnd else nearGridEnd
+    val canLoadNextPage =
+        state.initialized && items.isNotEmpty() && hasMoreItems && !state.loading && state.error == null
+    LaunchedEffect(viewModel, state.cacheKey, state.jumpTick, items.size, nearEnd, canLoadNextPage) {
+        if (nearEnd && canLoadNextPage) viewModel.loadNextPage()
     }
-    val canLoadLikedPage = !state.likedOnly || (!state.loading && state.error == null)
-    LaunchedEffect(listState, nearListEnd, items.size, canLoadLikedPage) {
-        if (kind == "Tracks" && nearListEnd && canLoadLikedPage &&
-            state.initialized && items.isNotEmpty() && hasMoreItems
-        ) {
-            viewModel.loadNextPage()
-        }
-    }
-    val contentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val azPillFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val railFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val focusKeeper = remember(state.jumpTick) { com.hans.aura.ui.common.FocusKeeper() }
-    var focusedId by androidx.compose.runtime.saveable.rememberSaveable(state.jumpTick) { mutableStateOf<String?>(null) }
     val viewportKey = state.jumpTick to state.cacheKey
-    val backFocusKey = remember(focusTick) { viewportKey }
-    com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedId, focusKeeper,
-        ready = items.isNotEmpty(),
-        cancelled = viewportKey != backFocusKey ||
-            (state.initialized && !state.loading && items.isEmpty()))
-    com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, contentFocus,
-        ready = items.isNotEmpty(),
-        cancelled = state.initialized && !state.loading && items.isEmpty())
-    var pendingGridFocus by remember { mutableStateOf<Pair<Int, String>?>(null) }
-    fun focusNewViewport() {
-        pendingGridFocus = viewModel.state.value.let { it.jumpTick to it.cacheKey }
+    val loading = items.isEmpty() && state.error == null && (!state.initialized || state.loading)
+    val retry = state.error != null
+    val categories = if (likedOnly) emptyList() else LibraryCategories
+    val sorts = sortModesFor(kind)
+    val showAtmos = state.atmosCapable && !com.hans.aura.data.AtmosFilter.on
+    val toolbar = buildList {
+        if (showAtmos) add("atmos")
+        sorts.forEach { add(sortKey(it)) }
+        if (state.azCapable) add(AzToggle)
     }
-    val firstItemFocus = items.firstOrNull()?.let { focusKeeper.requesterFor(it.id) }
-    LibraryGridFocus(pendingGridFocus, state, firstItemFocus ?: contentFocus)
+    val letters = if (azOpen) (listOf("All") + AZ_LETTERS).map(::letterKey) else emptyList()
+    val content = remember(items, kind) {
+        if (kind == "Tracks") tracks.map { listOf(browseItem(it.id), browseFavorite(it.id), browseOverflow(it.id)) }
+        else items.map { browseItem(it.id) }.chunked(5)
+    }
+    val firstItem = content.firstOrNull()?.firstOrNull()
+    val graph = remember(categories, toolbar, letters, content, retry, kind) {
+        val headers = listOf(categories.map { tabKey(it.first) }, toolbar, letters).filter { it.isNotEmpty() }
+        val rows = if (retry) content + listOf(listOf(BrowseRetry)) else content
+        BrowseGraph(headers, rows, firstItem ?: if (retry) BrowseRetry else
+            if (likedOnly) toolbar.first() else tabKey(kind), rail = true)
+    }
+    var menuOrigin by remember { mutableStateOf<FocusId?>(null) }
+    val overlayOpen = ContextMenuHost.current != null || ContextMenuHost.pickerTracks != null
+    val focus = rememberBrowseFocus(
+        "library", graph, loading, firstItem ?: BrowseRetry.takeIf { retry }, covered = overlayOpen || menuOrigin != null
+    )
+    val active = LocalDestinationActive.current
+    LaunchedEffect(overlayOpen, active, menuOrigin) {
+        val origin = menuOrigin
+        if (!overlayOpen && origin != null) {
+            if (active) {
+                val epoch = focus.runtime?.inputEpoch
+                withFrameNanos { }
+                if (epoch == focus.runtime?.inputEpoch) focus.runtime?.restoreFromModal(origin)
+            }
+            menuOrigin = null
+        }
+    }
+    fun trackMenu(track: Track, key: String) {
+        menuOrigin = focus.id(key)
+        ContextMenuHost.open(com.hans.aura.ui.common.ContextMenus.forTrack(
+            app, player, scope, track, onOpenArtist = onOpenArtist, onOpenCollection = onOpenCollection
+        ))
+    }
+    fun albumMenu(item: CollectionItem) {
+        menuOrigin = focus.id(browseItem(item.id))
+        ContextMenuHost.open(com.hans.aura.ui.common.ContextMenus.forAlbum(
+            app, player, scope, item, onOpenArtist = onOpenArtist
+        ))
+    }
+
+    val indices = remember(items, kind, retry) {
+        buildMap {
+            items.forEachIndexed { index, item ->
+                put(browseItem(item.id), index)
+                if (kind == "Tracks") {
+                    put(browseFavorite(item.id), index)
+                    put(browseOverflow(item.id), index)
+                }
+            }
+            if (retry && items.isNotEmpty()) put(BrowseRetry, items.size)
+        }
+    }
+    focus.Materialize(indices) { if (kind == "Tracks") listState.scrollToItem(it) else gridState.scrollToItem(it) }
+
+    var pending by remember { mutableStateOf<ViewportFocus?>(null) }
+    fun focusNewViewport(anchor: String, fromLetters: Boolean = false) {
+        val latest = viewModel.state.value
+        pending = ViewportFocus(latest.jumpTick to latest.cacheKey, anchor, focus.runtime?.inputEpoch, fromLetters)
+    }
+    LaunchedEffect(pending, viewportKey, firstItem, loading, active) {
+        val pick = pending ?: return@LaunchedEffect
+        if (!active || pick.isFinished(viewportKey, focus.runtime?.inputEpoch, loading, firstItem)) {
+            pending = null
+        } else if (firstItem != null && focus.runtime?.actualTarget() == focus.id(pick.anchor)) {
+            pending = null
+            if (pick.fromLetters) azOpen = false
+            focus.enter(firstItem)
+        }
+    }
+
+    if (azOpen) {
+        androidx.activity.compose.BackHandler(enabled = active && !overlayOpen) {
+            pending = null
+            azOpen = false
+            focus.enter(AzToggle)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (likedOnly) {
@@ -204,16 +251,11 @@ internal fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val categories = listOf(
-                    Triple("Albums", R.string.kinds_albums, Screen.Albums),
-                    Triple("Artists", R.string.kinds_artists, Screen.Artists),
-                    Triple("Tracks", R.string.kinds_tracks, Screen.Tracks),
-                    Triple("Playlists", R.string.kinds_playlists, Screen.Playlists)
-                )
                 categories.forEach { (category, label, screen) ->
                     SortPill(
                         label = stringResource(label),
                         selected = kind == category,
+                        modifier = focus.target(tabKey(category)),
                         onClick = { onSwitchCategory(screen) }
                     )
                 }
@@ -230,14 +272,15 @@ internal fun LibraryScreen(
         ) {
             // "Only Atmos" icon pill: Albums + Tracks. Hidden while the Settings
             // preference is on, because that already filters everything.
-            if (state.atmosCapable && !com.hans.aura.data.AtmosFilter.on) {
+            if (showAtmos) {
                 com.hans.aura.ui.common.AtmosFilterPill(
                     selected = state.atmosView,
+                    modifier = focus.target("atmos"),
                     onClick = { viewModel.toggleAtmos() }
                 )
                 Spacer(Modifier.width(12.dp))
             }
-            sortModesFor(kind).forEach { mode ->
+            sorts.forEach { mode ->
                 val active = mode == state.sort
                 SortPill(
                     label = stringResource(mode.label),
@@ -246,9 +289,10 @@ internal fun LibraryScreen(
                         else com.hans.aura.R.drawable.ic_arrow_drop_up
                     } else null,
                     selected = active,
+                    modifier = focus.target(sortKey(mode)),
                     onClick = {
                         viewModel.onSortClick(mode)
-                        focusNewViewport()
+                        focusNewViewport(sortKey(mode))
                     }
                 )
             }
@@ -257,8 +301,11 @@ internal fun LibraryScreen(
                 SortPill(
                     label = state.letter?.let { "A\u2013Z \u00B7 $it" } ?: "A\u2013Z",
                     selected = azOpen || state.letter != null,
-                    modifier = Modifier.focusRequester(azPillFocus),
-                    onClick = { azOpen = !azOpen }
+                    modifier = focus.target(AzToggle),
+                    onClick = {
+                        if (azOpen) pending = null
+                        azOpen = !azOpen
+                    }
                 )
             }
         }
@@ -266,10 +313,6 @@ internal fun LibraryScreen(
         // keeps its scroll and focus restore). UP from the grid reaches the
         // pills, UP again the rail; BACK closes the rail without leaving the tab.
         if (azOpen) {
-            androidx.activity.compose.BackHandler(enabled = azOpen) {
-                azOpen = false
-                scope.launch { azPillFocus.requestFocusOnFrame() }
-            }
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -283,41 +326,35 @@ internal fun LibraryScreen(
                 LetterChip(
                     label = stringResource(R.string.library_all_letters),
                     selected = state.letter == null,
-                    modifier = Modifier.focusRequester(railFocus),
+                    modifier = focus.target(letterKey("All")),
                     onClick = {
-                        azOpen = false
                         viewModel.clearLetter(null)
-                        focusNewViewport()
+                        focusNewViewport(letterKey("All"), fromLetters = true)
                     }
                 )
                 AZ_LETTERS.forEach { candidate ->
                     LetterChip(
                         label = candidate,
                         selected = candidate == state.letter,
-                        modifier = Modifier,
+                        modifier = focus.target(letterKey(candidate)),
                         onClick = {
                             // A-Z only means anything on SortName, so the jump
                             // pins the sort; the key changes and page 1 reloads.
-                            azPillFocus.requestFocus()
-                            azOpen = false
                             viewModel.selectLetter(candidate)
-                            focusNewViewport()
+                            focusNewViewport(letterKey(candidate), fromLetters = true)
                         }
                     )
                 }
             }
-            LaunchedEffect(azOpen) {
-                if (azOpen) {
-                    railFocus.requestFocusOnFrame()
-                }
-            }
+            LaunchedEffect(Unit) { focus.enter(letterKey("All")) }
         }
         val viewport: @Composable BoxScope.() -> Unit = {
             when {
                 state.error != null && items.isEmpty() -> ErrorPane(
                     message = stringResource(R.string.error_load),
                     detail = state.error?.resolve(),
-                    onRetry = { viewModel.retry() }
+                    onRetry = { viewModel.retry() },
+                    retryModifier = focus.target(BrowseRetry)
                 )
                 (!state.initialized || state.loading) && items.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                     AuraLoadingIndicator(stringResource(R.string.library_loading))
@@ -341,8 +378,6 @@ internal fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp)
-                        .focusRequester(contentFocus)
-                        .focusRestorer()
                 ) {
                     itemsIndexed(
                         items = tracks,
@@ -355,12 +390,14 @@ internal fun LibraryScreen(
                             isCurrent = track.id == current?.id,
                             atmos = track.albumId?.let { it in state.atmosAlbumIds } == true,
                             onClick = { player.playQueue(tracks, i, resume = true) },
-                            focusKeeper = focusKeeper,
-                            onFocused = { focusedId = it },
-                            onLongPress = { trackMenu(track) },
-                            favorite = com.hans.aura.data.Favorites.isFavorite(track),
+                            contentModifier = focus.target(browseItem(track.id)),
+                            favoriteModifier = focus.target(browseFavorite(track.id)),
+                            overflowModifier = focus.target(browseOverflow(track.id)),
+                            onLongPress = { trackMenu(track, browseItem(track.id)) },
+                            onOverflowClick = { trackMenu(track, browseOverflow(track.id)) },
+                            favorite = app.container.session.favorites.isFavorite(track),
                             onToggleFavorite = {
-                                scope.launch {
+                                app.container.mutations.scope.launch {
                                     app.container.media.toggleFavorite(track)
                                 }
                             }
@@ -368,7 +405,9 @@ internal fun LibraryScreen(
                     }
                     item {
                         Spacer(Modifier.height(60.dp))
-                        if (hasMoreItems && state.loading) {
+                        if (retry) {
+                            SortPill(stringResource(R.string.action_retry), false, { viewModel.loadNextPage() }, focus.target(BrowseRetry))
+                        } else if (hasMoreItems && state.loading) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 AuraLoadingIndicator(stringResource(R.string.library_loading_more_tracks))
                             }
@@ -383,10 +422,7 @@ internal fun LibraryScreen(
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(5),
                     state = gridState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .focusRequester(contentFocus)
-                        .focusRestorer(),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         horizontal = 32.dp,
                         vertical = AuraMotion.artworkFocusInset(210.dp)
@@ -404,8 +440,7 @@ internal fun LibraryScreen(
                             serverUrl = session.serverUrl,
                             size = 210.dp,
                             badge = if (kind == "Albums" && item.id in state.atmosAlbumIds) "ATMOS" else null,
-                            focusKeeper = focusKeeper,
-                            onFocused = { focusedId = it },
+                            modifier = focus.target(browseItem(item.id)),
                             // Only album covers have loops; and only the visible
                             // window asks. Earlier cards outrank later ones, so
                             // the budget keeps the top-left of the grid moving.
@@ -415,11 +450,11 @@ internal fun LibraryScreen(
                                 (item as? CollectionItem)?.let { collection -> { albumMenu(collection) } }
                             } else null,
                             favorite = if (kind != "Artists") {
-                                com.hans.aura.data.Favorites.isFavorite(item)
+                                app.container.session.favorites.isFavorite(item)
                             } else null,
                             onToggleFavorite = if (kind != "Artists") {
                                 {
-                                    scope.launch {
+                                    app.container.mutations.scope.launch {
                                         app.container.media.toggleFavorite(item)
                                     }
                                 }
@@ -434,7 +469,9 @@ internal fun LibraryScreen(
                     item(span = { GridItemSpan(5) }) {
                         Column {
                             Spacer(Modifier.height(24.dp))
-                            if (hasMoreItems && state.loading) {
+                            if (retry) {
+                                SortPill(stringResource(R.string.action_retry), false, { viewModel.loadNextPage() }, focus.target(BrowseRetry))
+                            } else if (hasMoreItems && state.loading) {
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     AuraLoadingIndicator(stringResource(R.string.library_loading_more_items))
                                 }
@@ -522,21 +559,22 @@ internal fun SortPill(
     }
 }
 
-@Composable
-internal fun LibraryGridFocus(
-    pick: Pair<Int, String>?,
-    state: LibraryUiState,
-    requester: androidx.compose.ui.focus.FocusRequester
+/** Category tabs: the untranslated name keys focus and selection, the resource is the label. */
+private val LibraryCategories = listOf(
+    Triple("Albums", R.string.kinds_albums, Screen.Albums),
+    Triple("Artists", R.string.kinds_artists, Screen.Artists),
+    Triple("Tracks", R.string.kinds_tracks, Screen.Tracks),
+    Triple("Playlists", R.string.kinds_playlists, Screen.Playlists)
+)
+private const val AzToggle = "az"
+private fun tabKey(label: String) = "tab:$label"
+private fun sortKey(mode: SortMode) = "sort:${mode.name}"
+private fun letterKey(letter: String) = "letter:$letter"
+internal data class ViewportFocus(
+    val viewport: Pair<Int, String>, val anchor: String, val epoch: Long?, val fromLetters: Boolean
 ) {
-    androidx.compose.runtime.key(pick) {
-        com.hans.aura.ui.common.InitialFocusOnPush(
-            shouldFocus = pick != null,
-            requester = requester,
-            ready = state.items.isNotEmpty(),
-            cancelled = pick != (state.jumpTick to state.cacheKey) ||
-                (state.initialized && !state.loading && state.items.isEmpty())
-        )
-    }
+    fun isFinished(current: Pair<Int, String>, inputEpoch: Long?, loading: Boolean, first: String?) =
+        viewport != current || epoch != inputEpoch || (!loading && first == null)
 }
 
 /**

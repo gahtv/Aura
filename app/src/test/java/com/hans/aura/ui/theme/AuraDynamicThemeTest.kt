@@ -1,6 +1,7 @@
 package com.hans.aura.ui.theme
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
@@ -32,9 +33,10 @@ class AuraDynamicThemeTest {
         val failed = CompletableDeferred<Int?>()
         val empty = CompletableDeferred<Int?>()
         var primary = Color.Unspecified
-        ArtworkSeedCache.put("cached-red", red)
-        try {
-            compose.setContent {
+        val cache = ArtworkSeedCache()
+        cache.put("cached-red", red)
+        compose.setContent {
+            CompositionLocalProvider(LocalArtworkSeedCache provides cache) {
                 val seed = rememberArtworkSeed(url.value) {
                     when (it) {
                         "pending-blue" -> pending.await()
@@ -46,46 +48,44 @@ class AuraDynamicThemeTest {
                 val colors = seed?.let(::dynamicColorScheme) ?: AuraComposeColorScheme
                 SideEffect { primary = colors.primary }
             }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(red).primary, primary)
-                url.value = "pending-blue"
-            }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(red).primary, primary)
-                pending.complete(blue)
-            }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(blue).primary, primary)
-                url.value = "failed"
-            }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(blue).primary, primary)
-                failed.completeExceptionally(IllegalStateException("Decode failed"))
-            }
-            compose.runOnIdle {
-                assertEquals(Accent, primary)
-                url.value = "cached-red"
-            }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(red).primary, primary)
-                url.value = "empty"
-            }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(red).primary, primary)
-                empty.complete(null)
-            }
-            compose.runOnIdle {
-                assertEquals(Accent, primary)
-                url.value = "cached-red"
-            }
-            compose.runOnIdle {
-                assertEquals(dynamicColorScheme(red).primary, primary)
-                url.value = null
-            }
-            compose.runOnIdle { assertEquals(Accent, primary) }
-        } finally {
-            ArtworkSeedCache.clear()
         }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(red).primary, primary)
+            url.value = "pending-blue"
+        }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(red).primary, primary)
+            pending.complete(blue)
+        }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(blue).primary, primary)
+            url.value = "failed"
+        }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(blue).primary, primary)
+            failed.completeExceptionally(IllegalStateException("Decode failed"))
+        }
+        compose.runOnIdle {
+            assertEquals(Accent, primary)
+            url.value = "cached-red"
+        }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(red).primary, primary)
+            url.value = "empty"
+        }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(red).primary, primary)
+            empty.complete(null)
+        }
+        compose.runOnIdle {
+            assertEquals(Accent, primary)
+            url.value = "cached-red"
+        }
+        compose.runOnIdle {
+            assertEquals(dynamicColorScheme(red).primary, primary)
+            url.value = null
+        }
+        compose.runOnIdle { assertEquals(Accent, primary) }
     }
 
     @Test
@@ -93,16 +93,17 @@ class AuraDynamicThemeTest {
         val url = mutableStateOf<String?>("cover-red")
         val red = 0xFFDD2222.toInt()
         val blue = 0xFF2244DD.toInt()
-        ArtworkSeedCache.put("cover-red", red)
-        ArtworkSeedCache.put("cover-blue", blue)
+        val cache = ArtworkSeedCache()
+        cache.put("cover-red", red)
+        cache.put("cover-blue", blue)
         var outside = Color.Unspecified
         var inside = Color.Unspecified
         var standard = Color.Unspecified
         var selection = Color.Unspecified
         var badge = Color.Unspecified
         var badgeInk = Color.Unspecified
-        try {
-            compose.setContent {
+        compose.setContent {
+            CompositionLocalProvider(LocalArtworkSeedCache provides cache) {
                 AuraTheme {
                     val static = MaterialTheme.colorScheme.primary
                     SideEffect { outside = static }
@@ -120,36 +121,34 @@ class AuraDynamicThemeTest {
                     }
                 }
             }
-            compose.runOnIdle {
-                assertEquals(Accent, outside)
-                assertEquals(dynamicColorScheme(red).primary, inside)
-                assertEquals(dynamicColorScheme(red).secondaryContainer, selection)
-                assertEquals(dynamicColorScheme(red).tertiaryContainer, badge)
-                assertEquals(dynamicColorScheme(red).onTertiaryContainer, badgeInk)
-                assertEquals(inside, standard)
-                url.value = "cover-blue"
-            }
-            compose.mainClock.advanceTimeBy(600)
-            compose.runOnIdle {
-                assertEquals(Accent, outside)
-                assertEquals(dynamicColorScheme(blue).primary, inside)
-                assertEquals(dynamicColorScheme(blue).secondaryContainer, selection)
-                assertEquals(dynamicColorScheme(blue).tertiaryContainer, badge)
-                assertEquals(dynamicColorScheme(blue).onTertiaryContainer, badgeInk)
-                assertEquals(inside, standard)
-                url.value = null
-            }
-            compose.mainClock.advanceTimeBy(600)
-            compose.runOnIdle {
-                assertEquals(Accent, outside)
-                assertEquals(Accent, inside)
-                assertEquals(AuraColorScheme.secondaryContainer, selection)
-                assertEquals(AuraColors.BadgeScrim, badge)
-                assertEquals(Accent, badgeInk)
-                assertEquals(inside, standard)
-            }
-        } finally {
-            ArtworkSeedCache.clear()
+        }
+        compose.runOnIdle {
+            assertEquals(Accent, outside)
+            assertEquals(dynamicColorScheme(red).primary, inside)
+            assertEquals(dynamicColorScheme(red).secondaryContainer, selection)
+            assertEquals(dynamicColorScheme(red).tertiaryContainer, badge)
+            assertEquals(dynamicColorScheme(red).onTertiaryContainer, badgeInk)
+            assertEquals(inside, standard)
+            url.value = "cover-blue"
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.runOnIdle {
+            assertEquals(Accent, outside)
+            assertEquals(dynamicColorScheme(blue).primary, inside)
+            assertEquals(dynamicColorScheme(blue).secondaryContainer, selection)
+            assertEquals(dynamicColorScheme(blue).tertiaryContainer, badge)
+            assertEquals(dynamicColorScheme(blue).onTertiaryContainer, badgeInk)
+            assertEquals(inside, standard)
+            url.value = null
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.runOnIdle {
+            assertEquals(Accent, outside)
+            assertEquals(Accent, inside)
+            assertEquals(AuraColorScheme.secondaryContainer, selection)
+            assertEquals(AuraColors.BadgeScrim, badge)
+            assertEquals(Accent, badgeInk)
+            assertEquals(inside, standard)
         }
     }
 

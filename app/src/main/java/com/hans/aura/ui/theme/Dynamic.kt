@@ -7,14 +7,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.hans.aura.AuraApp
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-object ArtworkSeedCache {
+class ArtworkSeedCache {
     private val seeds = ConcurrentHashMap<String, Int>()
 
     fun get(url: String): Int? = seeds[url]
@@ -23,10 +26,24 @@ object ArtworkSeedCache {
     fun clear() = seeds.clear()
 }
 
+/**
+ * Optional override for [ArtworkSeedCache] in Compose tests; production falls back
+ * to `AuraApp.container.session.artworkSeeds`.
+ */
+val LocalArtworkSeedCache = staticCompositionLocalOf<ArtworkSeedCache?> { null }
+
+@Composable
+private fun currentArtworkSeedCache(): ArtworkSeedCache {
+    LocalArtworkSeedCache.current?.let { return it }
+    val app = LocalContext.current.applicationContext as? AuraApp
+    return app?.container?.session?.artworkSeeds ?: remember { ArtworkSeedCache() }
+}
+
 @Composable
 fun rememberArtworkSeed(imageUrl: String?): Int? {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    return rememberArtworkSeed(imageUrl) { url ->
+    val context = LocalContext.current
+    val cache = currentArtworkSeedCache()
+    return rememberArtworkSeed(imageUrl, cache) { url ->
         val request = ImageRequest.Builder(context)
             .data(url)
             .size(96)
@@ -43,20 +60,25 @@ fun rememberArtworkSeed(imageUrl: String?): Int? {
 }
 
 @Composable
-internal fun rememberArtworkSeed(imageUrl: String?, loadSeed: suspend (String) -> Int?): Int? {
-    var seed by remember { mutableStateOf(imageUrl?.let(ArtworkSeedCache::get)) }
-    LaunchedEffect(imageUrl) {
+internal fun rememberArtworkSeed(
+    imageUrl: String?,
+    cache: ArtworkSeedCache = currentArtworkSeedCache(),
+    loadSeed: suspend (String) -> Int?
+): Int? {
+    var seed by remember(cache) { mutableStateOf(imageUrl?.let(cache::get)) }
+    LaunchedEffect(imageUrl, cache) {
         if (imageUrl == null) {
             seed = null
             return@LaunchedEffect
         }
-        seed = ArtworkSeedCache.get(imageUrl) ?: try {
+        seed = cache.get(imageUrl) ?: try {
             loadSeed(imageUrl)?.also {
-                ArtworkSeedCache.put(imageUrl, it)
+                cache.put(imageUrl, it)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            // Best-effort palette decode: artwork load/decode failure falls back to the static theme seed.
             null
         }
     }

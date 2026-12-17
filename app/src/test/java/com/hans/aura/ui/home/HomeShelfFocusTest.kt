@@ -12,21 +12,32 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import com.hans.aura.ui.common.FocusKeeper
-import com.hans.aura.ui.common.RestoreFocusOnBack
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusMaterializer
+import com.hans.aura.ui.common.FocusRecovery
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -66,13 +77,15 @@ class HomeShelfFocusTest {
         val shellFocus = FocusRequester()
         lateinit var outer: LazyListState
         lateinit var inner: LazyListState
-        lateinit var keeper: FocusKeeper
+        val runtime = FocusRuntime()
         compose.setContent {
             val holder = rememberSaveableStateHolder()
-            if (!away.value) holder.SaveableStateProvider("home") {
+            if (!away.value) CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                CoordinatedFocusScope("home", ScopeKind.Destination) {
+                holder.SaveableStateProvider("home") {
+                val scope = checkNotNull(LocalFocusScope.current)
+                fun id(key: String) = FocusId(scope, HomeRegion, TargetKey(key))
                 val list = rememberLazyListState()
-                val content = remember { FocusRequester() }
-                keeper = remember { FocusKeeper() }
                 outer = list
                 val rows = buildList {
                     addAll(listOf("hero", "quickAccess"))
@@ -80,40 +93,50 @@ class HomeShelfFocusTest {
                     if (!removeShelf || !returned.value) add("savedShelf")
                     add("bottom")
                 }
-                LazyColumn(Modifier.height(300.dp).width(320.dp).focusRequester(content), state = list) {
+                val horizontal = rememberLazyListState(20)
+                inner = horizontal
+                LazyColumn(Modifier.height(300.dp).width(320.dp), state = list) {
                     rows.forEach { row ->
                         item(key = row) {
                             if (row == "savedShelf") {
-                                val horizontal = rememberLazyListState(20)
-                                inner = horizontal
                                 LazyRow(state = horizontal, modifier = Modifier.height(250.dp),
                                     verticalAlignment = Alignment.Bottom) {
                                     items(24, key = { "card$it" }) { index ->
                                         Box(Modifier.size(80.dp).testTag("card$index")
-                                            .focusRequester(keeper.requesterFor("card$index")).focusable())
+                                            .coordinatedFocusTarget(runtime, id("card$index")) { Edge.Stay }.focusable())
                                     }
                                 }
                             } else {
                                 val height = if (growPlaceholder && row == "quickAccess") {
                                     if (returned.value) 650.dp else 80.dp
                                 } else 250.dp
-                                Box(Modifier.height(height).width(320.dp).testTag(row).focusable())
+                                Box(Modifier.height(height).width(320.dp).testTag(row)
+                                    .coordinatedFocusTarget(runtime, id(row)) { Edge.Stay }.focusable())
                             }
                         }
                     }
                 }
-                val tick = (if (newEntry) 1 else 0) + if (returned.value) 1 else 0
                 val missing = removeShelf && returned.value
-                val ready = homeShelfReady(tick, list, rows, focusedShelf.value, !missing)
-                RestoreFocusOnBack(tick, content, "card23", keeper, ready = ready || missing)
+                FocusMaterializer(runtime, scope, HomeRegion) { key ->
+                    if (key.value == "card23") {
+                        val slot = HomeFocusSlot("savedShelf", rows.indexOf("savedShelf"), 23, 0, 23, key.value, true)
+                        revealHomeSlot(slot, list, horizontal, savedOffset)
+                    }
+                }
+                FocusRecovery(runtime, scope, if (!returned.value) emptyList()
+                    else if (missing || focusedShelf.value == null) listOf(id("hero")) else listOf(id("card23")))
+                }
+                }
             }
             Box(Modifier.size(40.dp).testTag("nowPlaying").focusRequester(shellFocus).focusable())
         }
+        compose.runOnIdle { runtime.windowActive(true) }
         compose.runOnIdle { runBlocking { outer.scrollToItem(if (growPlaceholder) 1 else 2, if (growPlaceholder) 60 else 37) } }
         frames()
         compose.runOnIdle { runBlocking { inner.scrollToItem(20, 13) } }
         frames()
-        compose.runOnIdle { keeper.requesterFor("card23").requestFocus(); focusedShelf.value = "savedShelf" }
+        compose.onNodeWithTag("card23").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.runOnIdle { focusedShelf.value = "savedShelf" }
         frames()
         compose.onNodeWithTag("card23").assertIsFocused()
         compose.runOnIdle { runBlocking { outer.scrollBy(17f) } }

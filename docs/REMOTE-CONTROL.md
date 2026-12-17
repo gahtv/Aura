@@ -78,12 +78,15 @@ and invalidates older clients; `MirrorServer.unpair()` clears it. This is not a
 per-device token registry.
 
 HTTP is unencrypted and the listener is not restricted to a particular interface or
-subnet. Use only on a trusted LAN; do not expose port 8099 to the internet. Pair requests
-wait for consent on a bounded pool of HTTP workers; other requests can proceed during
-pairing. Pairing prompts are serialized. Clients should use a pairing timeout longer
-than 90 seconds. Incomplete requests are dropped after 2 seconds without input;
-this read timeout does not limit the consent wait. At capacity (8 active and 16 queued
-connections), new connections are closed.
+subnet. Use only on a trusted LAN; do not expose port 8099 to the internet. Responses
+are standard HTTP/1.1 and all include `Cache-Control: no-store`. The listener runs on
+Ktor's Netty engine. Pair requests suspend while waiting for consent; other requests can
+proceed during pairing. Pairing prompts are serialized. Clients should use a pairing
+timeout longer than 90 seconds. Incomplete requests are closed after 2 seconds without
+input; this read timeout applies only while reading the request and does not limit the
+consent wait. The request line is capped at 4 KiB and the aggregate request-header
+section at 8 KiB; oversized or malformed requests are rejected with 400 or 431 before
+authentication and the connection is closed.
 
 ### State and navigation
 

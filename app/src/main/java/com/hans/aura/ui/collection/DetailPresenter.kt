@@ -7,6 +7,7 @@ import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.Track
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,7 +29,7 @@ object DetailPresenter {
     fun artistSimilarKey(artistId: String): String = "artist_similar:$artistId"
 
     suspend fun hydrateItem(itemId: String): MediaItem? = withContext(Dispatchers.IO) {
-        runCatching { SourceQueries.item(itemId) }
+        runCatchingCancellable { SourceQueries.item(itemId) }
             .onFailure { Log.w(TAG, "item=$itemId hydrate failed: ${it.message}") }
             .getOrNull()
     }
@@ -46,7 +47,7 @@ object DetailPresenter {
     }
 
     suspend fun loadSimilarArtists(artistId: String, limit: Int = 20): List<Artist> = withContext(Dispatchers.IO) {
-        runCatching { SourceQueries.similar(artistId, limit, cacheKey = artistSimilarKey(artistId)) }
+        runCatchingCancellable { SourceQueries.similar(artistId, limit, cacheKey = artistSimilarKey(artistId)) }
             .onSuccess { Log.i("AURA_SIMILAR", "artist=$artistId n=${it.size}") }
             .onFailure { Log.w("AURA_SIMILAR", "artist=$artistId failed: ${it.message}") }
             .getOrDefault(emptyList())

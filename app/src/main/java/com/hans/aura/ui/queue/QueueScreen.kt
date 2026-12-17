@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,9 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,10 +36,18 @@ import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenus
-import com.hans.aura.ui.common.FocusKeeper
-import com.hans.aura.ui.common.InitialFocusOnPush
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusMaterializer
+import com.hans.aura.ui.common.LocalDestinationActive
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.common.TrackRow
+import com.hans.aura.ui.nowplaying.PlayerFocusWindow
+import com.hans.aura.ui.nowplaying.neighbor
+import com.hans.aura.ui.nowplaying.playerFocus
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.player.QueueEntry
 import com.hans.aura.ui.player.nextRepeatMode
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraShapes
@@ -63,7 +70,16 @@ import com.hans.aura.ui.theme.TextSecondary
  * (focus trapping, OK grace window, OverlayVisibility all live there).
  */
 @Composable
-fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Boolean = false) {
+fun QueueScreen(player: PlayerConnection, onBack: () -> Unit) {
+    if (LocalFocusRuntime.current == null) {
+        PlayerFocusWindow(ScopeKind.Destination) { dispatch ->
+            QueueContent(player, onBack, dispatch)
+        }
+    } else QueueContent(player, onBack, Modifier)
+}
+
+@Composable
+private fun QueueContent(player: PlayerConnection, onBack: () -> Unit, dispatch: Modifier) {
     val queue by player.queue.collectAsState()
     val queueIndex by player.queueIndex.collectAsState()
     val displayQueue by player.playOrder.collectAsState()
@@ -73,18 +89,79 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
     val smart by player.smartShuffle.collectAsState()
 
     val empty = queue.isEmpty()
-    val contentFocus = remember { FocusRequester() }
-    val saveFocus = remember { FocusRequester() }
-    val focusKeeper = remember { FocusKeeper() }
-    InitialFocusOnPush(
-        initialFocus, contentFocus,
-        ready = if (empty) queueReady else displayQueue.isNotEmpty()
-    )
-
+    val focus = playerFocus("queue")
+    val active = LocalDestinationActive.current
+    val windowActive = focus.runtime?.isWindowActive == true
+    val list = rememberLazyListState()
     val upcoming = (queue.size - (queueIndex + 1)).coerceAtLeast(0)
+    val buttons = buildList {
+        addAll(listOf("shuffle", "order", "repeat"))
+        if (upcoming > 0) add("clear")
+        add("sleep")
+        if (!empty) add("save")
+        add("back")
+    }
+    val firstRow = displayQueue.firstOrNull()?.let { "row:${it.id}" }
+    val entry = firstRow ?: "back"
+    val menuVisible = ContextMenuHost.current != null || ContextMenuHost.pickerTracks != null
+    var modalOrigin by remember { mutableStateOf<Pair<String, Int?>?>(null) }
+    var focusedRow by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    var cleared by remember { mutableStateOf(false) }
+
+    if (focus.runtime != null && focus.scope != null) {
+        FocusMaterializer(focus.runtime, focus.scope, focus.region) { key ->
+            val id = key.value.substringAfter(':').toLongOrNull()
+            val position = displayQueue.indexOfFirst { it.id == id }
+            if (position >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == position }) {
+                list.scrollToItem(position)
+            }
+        }
+        LaunchedEffect(active, windowActive) {
+            if (active && windowActive && modalOrigin == null && focus.runtime.actualTarget()?.scope != focus.scope) {
+                focus.enter(entry)
+            }
+        }
+        LaunchedEffect(active, windowActive, firstRow) {
+            if (active && windowActive && firstRow != null && modalOrigin == null &&
+                (focus.runtime.actualTarget() == focus.id("back") || focus.runtime.actualTarget() == null)
+            ) focus.enter(firstRow)
+        }
+        LaunchedEffect(menuVisible, active, windowActive) {
+            val (origin, position) = modalOrigin ?: return@LaunchedEffect
+            if (!menuVisible && active && windowActive) {
+                val fallback = position?.let { nearestQueueRow(displayQueue, it) } ?: entry
+                val originExists = if (position == null) origin in buttons else displayQueue.any {
+                    it.id.toString() == origin.substringAfter(':')
+                }
+                if (originExists) focus.restore(origin, fallback) else focus.enter(fallback)
+                modalOrigin = null
+            }
+        }
+        LaunchedEffect(displayQueue, active, windowActive) {
+            val (id, position) = focusedRow ?: return@LaunchedEffect
+            if (active && windowActive && !menuVisible && modalOrigin == null && displayQueue.none { it.id == id } &&
+                focus.runtime.actualTarget() == null
+            ) focus.enter(nearestQueueRow(displayQueue, position) ?: "back")
+        }
+        LaunchedEffect(upcoming, cleared) {
+            if (cleared && upcoming == 0) {
+                focus.enter("sleep")
+                cleared = false
+            }
+        }
+    }
+
+    @Composable fun header(key: String) = focus.leaf(key) {
+        when (it) {
+            Dpad.Left -> buttons.neighbor(key, -1)?.let(focus::move) ?: Edge.OpenRail
+            Dpad.Right -> focus.move(buttons.neighbor(key, 1))
+            Dpad.Down -> focus.move(firstRow)
+            else -> Edge.Stay
+        }
+    }.onFocusChanged { if (it.isFocused) focusedRow = null }
 
     Column(
-        Modifier
+        dispatch
             .fillMaxSize()
             .background(Surface)
             .padding(
@@ -104,11 +181,13 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
                 actions = listOf(
                     ConnectedAction(
                         label = stringResource(if (shuffle) R.string.queue_shuffle_on else R.string.queue_shuffle_off),
+                        modifier = header("shuffle"),
                         active = shuffle,
                         onClick = { player.setShuffle(!shuffle) }
                     ),
                     ConnectedAction(
                         label = stringResource(if (smart) R.string.queue_normal_order else R.string.queue_smart),
+                        modifier = header("order"),
                         active = smart,
                         onClick = {
                             if (smart) player.restoreNormalOrder() else player.applySmartOrder()
@@ -121,6 +200,7 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
                             else -> stringResource(R.string.repeat_off)
                         },
                         active = repeatMode != Player.REPEAT_MODE_OFF,
+                        modifier = header("repeat"),
                         onClick = { player.setRepeat(nextRepeatMode(repeatMode)) }
                     )
                 ),
@@ -132,55 +212,95 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
                 Spacer(Modifier.width(AuraSpacing.xs))
                 HeaderActionButton(
                     label = stringResource(R.string.queue_clear, upcoming),
-                    onClick = { player.clearUpcoming() }
+                    modifier = header("clear"),
+                    onClick = {
+                        cleared = true
+                        player.clearUpcoming()
+                    }
                 )
             }
             Spacer(Modifier.width(AuraSpacing.xs))
             // Sleep timer lives on the QUEUE screen: that is the screen you are
             // on when you decide how much longer the music should run, and Now
             // Playing stays transport-only.
-            SleepChip(player)
+            SleepChip(player, header("sleep"))
             if (!empty) {
                 Spacer(Modifier.width(AuraSpacing.xs))
                 HeaderActionButton(
                     label = stringResource(R.string.queue_save),
-                    modifier = Modifier.focusRequester(saveFocus),
-                    onClick = { ContextMenuHost.openPicker(queue, saveFocus) }
+                    modifier = header("save"),
+                    onClick = {
+                        modalOrigin = "save" to null
+                        ContextMenuHost.openPicker(queue)
+                    }
                 )
             }
             Spacer(Modifier.width(AuraSpacing.sm))
             HeaderActionButton(
                 label = stringResource(R.string.action_back),
-                modifier = if (empty) Modifier.focusRequester(contentFocus) else Modifier,
+                modifier = header("back"),
                 onClick = onBack
             )
         }
         Spacer(Modifier.height(AuraSpacing.md))
 
-        if (empty) {
+        if (displayQueue.isEmpty()) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
-                androidx.tv.material3.Text(stringResource(R.string.queue_empty), color = TextSecondary)
+                androidx.tv.material3.Text(
+                    stringResource(if (queueReady && empty) R.string.queue_empty else R.string.queue_loading),
+                    color = TextSecondary
+                )
             }
         } else {
             LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .focusRequester(contentFocus)
-                    .focusRestorer()
+                modifier = Modifier.fillMaxSize(),
+                state = list
             ) {
                 itemsIndexed(
                     items = displayQueue,
                     key = { _, entry -> "queue_${entry.id}" },
                     contentType = { _, _ -> "track" }
                 ) { position, entry ->
+                    val row = "row:${entry.id}"
+                    val overflow = "overflow:${entry.id}"
+                    fun vertical(delta: Int, prefix: String): Edge {
+                        val neighbor = displayQueue.getOrNull(position + delta)
+                        return when {
+                            neighbor != null -> focus.move("$prefix:${neighbor.id}")
+                            delta < 0 -> focus.move("repeat")
+                            else -> Edge.Stay
+                        }
+                    }
                     TrackRow(
                         index = position + 1,
                         track = entry.track,
                         isCurrent = entry.queueIndex == queueIndex,
-                        focusKeeper = focusKeeper,
                         focusId = "queue_${entry.id}",
+                        onFocused = { focusedRow = entry.id to position },
+                        contentModifier = focus.leaf(row) {
+                            when (it) {
+                                Dpad.Up -> vertical(-1, "row")
+                                Dpad.Down -> vertical(1, "row")
+                                Dpad.Left -> Edge.OpenRail
+                                Dpad.Right -> focus.move(overflow)
+                                else -> Edge.Stay
+                            }
+                        },
+                        overflowModifier = focus.leaf(overflow) {
+                            when (it) {
+                                Dpad.Up -> vertical(-1, "overflow")
+                                Dpad.Down -> vertical(1, "overflow")
+                                Dpad.Left -> focus.move(row)
+                                else -> Edge.Stay
+                            }
+                        }.onFocusChanged { if (it.isFocused) focusedRow = entry.id to position },
                         onClick = { player.skipToQueue(entry.queueIndex) },
                         onLongPress = {
+                            if (focus.runtime != null) {
+                                val origin = if (focus.runtime.actualTarget() == focus.id(overflow)) overflow else row
+                                modalOrigin = origin to position
+                                ContextMenuHost.lastInvoker = null
+                            }
                             ContextMenuHost.open(
                                 ContextMenus.forQueueRow(
                                     player = player,
@@ -208,6 +328,9 @@ fun QueueScreen(player: PlayerConnection, onBack: () -> Unit, initialFocus: Bool
         }
     }
 }
+
+private fun nearestQueueRow(entries: List<QueueEntry>, position: Int): String? =
+    entries.getOrNull(position.coerceAtMost(entries.lastIndex))?.let { "row:${it.id}" }
 
 /**
  * Header button with the project's loud TV focus state: grey ring + lifted fill
@@ -256,7 +379,7 @@ private fun HeaderActionButton(
  * not a stop button), which is why it lives here rather than on Now Playing.
  */
 @Composable
-private fun SleepChip(player: PlayerConnection) {
+private fun SleepChip(player: PlayerConnection, modifier: Modifier) {
     val remaining by player.sleepRemaining.collectAsState()
     // 0 = off, 1..4 = the preset index currently armed.
     var step by remember { mutableStateOf(0) }
@@ -272,7 +395,7 @@ private fun SleepChip(player: PlayerConnection) {
         step in 1..4 -> stringResource(R.string.queue_sleep_minutes, presets[step - 1])
         else -> stringResource(R.string.queue_sleep_off)
     }
-    HeaderActionButton(label = label, active = remainingMs != null) {
+    HeaderActionButton(label = label, modifier = modifier, active = remainingMs != null) {
         step = (step + 1) % (presets.size + 1)
         if (step == 0) {
             player.cancelSleepTimer()

@@ -3,6 +3,7 @@ package com.hans.aura.data
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
 import com.hans.aura.AuraApp
+import com.hans.aura.ui.genres.GenresViewModel
 import com.hans.aura.ui.home.HomeUiState
 import com.hans.aura.ui.home.HomeViewModel
 import java.net.ServerSocket
@@ -11,6 +12,8 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -77,7 +80,8 @@ class SourceQueriesTest {
             serverUrl = "http://127.0.0.1:${server.localPort}", userId = "u",
             userName = "test", accessToken = "token", deviceId = "device"
         ))
-        MusicSources.install(JellyfinSource(client, MediaRepository(client)))
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        MusicSources.install(JellyfinSource(client, MediaRepository(client, sessionScope = app.container.session)))
     }
 
     @After
@@ -102,7 +106,7 @@ class SourceQueriesTest {
     fun `failed playlist removal is surfaced without refreshing the list`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.save(client.auth.session!!)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             val vm = com.hans.aura.ui.collection.CollectionViewModel(app, com.hans.aura.model.Playlist(id = "playlist", name = "playlist"))
@@ -120,7 +124,7 @@ class SourceQueriesTest {
             assertEquals(2, requests.size)
         } finally {
             Dispatchers.resetMain()
-            LibraryCache.clear()
+            app.container.session.libraryCache.clear()
             app.jellyfin.auth.clear()
         }
     }
@@ -228,17 +232,18 @@ class SourceQueriesTest {
     @Test
     fun `home retry refetches failed shelves but retains successful empty shelves`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val sessionScope = app.container.session
         app.jellyfin.auth.save(client.auth.session!!)
-        LibraryCache.clear()
-        AtmosCatalog.clear()
+        sessionScope.libraryCache.clear()
+        sessionScope.atmosCatalog.clear()
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             status = 500
             val viewModel = HomeViewModel(app)
             withTimeout(10_000) { viewModel.viewModelScope.coroutineContext[Job]!!.children.toList().joinAll() }
             val failedRequests = requests.size
-            assertEquals(0, LibraryCache.size)
-            assertEquals(0, AtmosCatalog.size)
+            assertEquals(0, sessionScope.libraryCache.size)
+            assertEquals(0, sessionScope.atmosCatalog.size)
             assertNull(viewModel.state.value.recentlyPlayed)
             assertNull(viewModel.state.value.recentArtists)
             assertNull(viewModel.state.value.recentAlbums)
@@ -276,8 +281,8 @@ class SourceQueriesTest {
             viewModel.retry()
             assertEquals(recoveredRequests, requests.size)
 
-            LibraryCache.clear()
-            AtmosCatalog.clear()
+            sessionScope.libraryCache.clear()
+            sessionScope.atmosCatalog.clear()
             respond = { url ->
                 val albums = url.queryParameter("IncludeItemTypes") == "MusicAlbum"
                 (if (albums) 500 else 200) to
@@ -291,7 +296,7 @@ class SourceQueriesTest {
             assertEquals(false, partial.state.value.loading)
             assertTrue(partial.state.value.error != null)
             assertEquals(false, partial.state.value.allShelvesEmpty)
-            assertEquals(5, LibraryCache.size)
+            assertEquals(5, sessionScope.libraryCache.size)
             requests.clear()
             respond = null
             body = """{"Items":[],"TotalRecordCount":0}"""
@@ -305,8 +310,8 @@ class SourceQueriesTest {
             assertTrue(requests.isEmpty())
         } finally {
             Dispatchers.resetMain()
-            LibraryCache.clear()
-            AtmosCatalog.clear()
+            sessionScope.libraryCache.clear()
+            sessionScope.atmosCatalog.clear()
             app.jellyfin.auth.clear()
         }
     }
@@ -395,15 +400,15 @@ class SourceQueriesTest {
     }
 
     @Test
-    fun `generic history contains browse failures and skips unsupported history`() = runTest {
+    fun `generic history propagates browse failures and skips unsupported history`() = runTest {
         val source = object : MusicSource by MusicSources.current!! {
             override suspend fun recentlyPlayed(limit: Int) = super<MusicSource>.recentlyPlayed(limit)
             override suspend fun recentArtists(limit: Int) = super<MusicSource>.recentArtists(limit)
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse =
                 error("unavailable")
         }
-        assertTrue(source.recentlyPlayed().isEmpty())
-        assertTrue(source.recentArtists().isEmpty())
+        assertThrows(IllegalStateException::class.java) { runBlocking { source.recentlyPlayed() } }
+        assertThrows(IllegalStateException::class.java) { runBlocking { source.recentArtists() } }
 
         var queried = false
         val unsupported = object : MusicSource by source {
@@ -441,8 +446,8 @@ class SourceQueriesTest {
     private fun loadHome(cachedRecent: List<JellyfinItem>? = null): HomeUiState = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         app.jellyfin.auth.save(client.auth.session!!)
-        LibraryCache.clear()
-        cachedRecent?.let { LibraryCache.put("home_recent:u", it) }
+        app.container.session.libraryCache.clear()
+        cachedRecent?.let { app.container.session.libraryCache.put("home_recent:u", it) }
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             val viewModel = HomeViewModel(app)
@@ -450,7 +455,7 @@ class SourceQueriesTest {
             viewModel.state.value
         } finally {
             Dispatchers.resetMain()
-            LibraryCache.clear()
+            app.container.session.libraryCache.clear()
             app.jellyfin.auth.clear()
         }
     }
@@ -752,7 +757,7 @@ class SourceQueriesTest {
 
     @Test
     fun `genre scan moved behind source keeps its pages artwork and cache`() = runTest {
-        LibraryCache.clear()
+        ApplicationProvider.getApplicationContext<AuraApp>().container.session.libraryCache.clear()
         val first = JellyfinItem(
             id = "track-rock", type = "Audio", genres = listOf("Rock"),
             albumId = "album-rock", albumPrimaryImageTag = "rock-tag"
@@ -796,6 +801,30 @@ class SourceQueriesTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `genre index can retry after the first scan page fails`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.container.session.libraryCache.clear()
+        status = 503
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val model = GenresViewModel(app)
+            val failed = withTimeout(3_000) { model.state.first { it.error != null } }
+            assertNull(failed.genres)
+
+            status = 200
+            body = """{"Items":[{"Id":"track","Type":"Audio","Genres":["Jazz"]}],"TotalRecordCount":1}"""
+            model.retry()
+            val recovered = withTimeout(3_000) { model.state.first { it.genres != null } }
+            assertEquals(listOf("Jazz"), recovered.genres?.map { it.name })
+            assertNull(recovered.error)
+        } finally {
+            Dispatchers.resetMain()
+            app.container.session.libraryCache.clear()
+        }
+    }
+
+    @Test
     fun `all libraries hidden returns no artists without a request`() = runTest {
         Prefs.hiddenLibraries = Fixtures.allLibraries.map { it.id }.toSet()
 
@@ -811,5 +840,129 @@ class SourceQueriesTest {
         assertThrows(HttpException::class.java) { runBlocking { SourceQueries.artists() } }
         assertEquals(2, requests.size)
         assertTrue(requests.all { it.encodedPath == "/Artists/AlbumArtists" })
+    }
+
+    @Test
+    fun `paged library seam exposes domain pages and cache state`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.container.session.libraryCache.clear()
+        app.container.session.pagedLibrary.clear()
+        val key = "lib_albums:u:SortName:false"
+        val album = JellyfinItem(id = "a1", name = "Album", type = "MusicAlbum")
+        respond = { url ->
+            val items = if (url.queryParameter("IncludeItemTypes") == "MusicAlbum") listOf(album) else emptyList()
+            200 to Json.encodeToString(ItemsResponse(items = items, totalRecordCount = items.size))
+        }
+
+        val page = SourceQueries.libraryPage(
+            key = key, kind = "Albums", sortBy = "SortName", desc = false,
+            likedOnly = false, atmos = false, letter = null,
+            startIndex = 0, limit = 60, replace = true
+        )
+
+        assertEquals(listOf("a1"), page.items.map { it.id })
+        assertEquals(1, page.total)
+        assertTrue(SourceQueries.hasCachedPage(key))
+        assertEquals(page, SourceQueries.cachedPage(key))
+        assertEquals(false, SourceQueries.cachedPageRequiresRefresh(key))
+        assertEquals(page, SourceQueries.cachedLibraryPage(key, "SortName"))
+
+        val cachedKey = "lib_albums:u:DateCreated:true"
+        app.container.session.libraryCache.put(cachedKey, listOf(album))
+        val restored = SourceQueries.cachedLibraryPage(cachedKey, "DateCreated")
+        assertEquals(listOf("a1"), restored?.items?.map { it.id })
+        assertEquals(Int.MAX_VALUE, restored?.total)
+        assertTrue(SourceQueries.hasCachedPage(cachedKey))
+        assertTrue(SourceQueries.cachedPageRequiresRefresh(cachedKey))
+    }
+
+    @Test
+    fun `playlist id helper forwards ids limit and cache key`() = runTest {
+        respond = { url ->
+            val items = url.queryParameter("Ids")?.split(",").orEmpty()
+                .map { JellyfinItem(id = it, name = it, type = "Playlist") }
+            200 to Json.encodeToString(ItemsResponse(items = items, totalRecordCount = items.size))
+        }
+
+        val page = SourceQueries.playlists(
+            ids = listOf("p2", "p1"), limit = 2, cacheKey = "home_pinned:u:p2,p1"
+        )
+
+        assertEquals(listOf("p2", "p1"), page.items.map { it.id })
+        val request = requests.remove()
+        assertEquals("Playlist", request.queryParameter("IncludeItemTypes"))
+        assertEquals("p2,p1", request.queryParameter("Ids"))
+        assertEquals("2", request.queryParameter("Limit"))
+        assertEquals("true", request.queryParameter("Recursive"))
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        assertTrue(app.container.session.libraryCache.peek("home_pinned:u:p2,p1") != null)
+
+        requests.clear()
+        assertTrue(SourceQueries.playlists(ids = emptyList()).items.isEmpty())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `revision seam forwards source values and changes`() = runBlocking {
+        val library = MutableStateFlow(2L)
+        val playlists = MutableStateFlow(mapOf("u" to 3L))
+        val base = MusicSources.current!!
+        MusicSources.install(object : MusicSource by base {
+            override fun libraryRevision(): Long = library.value
+            override fun libraryRevisions(): Flow<Long> = library
+            override fun playlistRevision(userId: String): Long = playlists.value[userId] ?: 0L
+            override fun playlistRevisions(): Flow<Map<String, Long>> = playlists
+        })
+
+        assertEquals(2L, SourceQueries.libraryRevision())
+        assertEquals(3L, SourceQueries.playlistRevision("u"))
+        assertEquals(0L, SourceQueries.playlistRevision("other"))
+        assertEquals(2L, withTimeout(1_000) { SourceQueries.libraryRevisions().first() })
+        assertEquals(mapOf("u" to 3L), withTimeout(1_000) { SourceQueries.playlistRevisions().first() })
+
+        library.value = 5L
+        playlists.value = mapOf("u" to 4L)
+        assertEquals(5L, withTimeout(1_000) { SourceQueries.libraryRevisions().first { it == 5L } })
+        assertEquals(4L, withTimeout(1_000) { SourceQueries.playlistRevisions().first() }["u"])
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `jellyfin revision seam follows repository playlist writes`() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val media = MediaRepository(client)
+            MusicSources.install(JellyfinSource(client, media))
+            respond = { 200 to """{"Id":"new","Name":"New playlist"}""" }
+
+            media.createPlaylist("u", "New playlist", emptyList())
+
+            assertEquals(1L, SourceQueries.playlistRevision("u"))
+            assertEquals(1L, withTimeout(1_000) { SourceQueries.playlistRevisions().first() }["u"])
+            assertEquals(0L, SourceQueries.libraryRevision())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `paged and revision seam defaults are empty without a source`() = runTest {
+        MusicSources.reset()
+
+        assertNull(SourceQueries.cachedPage("k"))
+        assertTrue(!SourceQueries.hasCachedPage("k"))
+        assertEquals(false, SourceQueries.cachedPageRequiresRefresh("k"))
+        assertNull(SourceQueries.cachedLibraryPage("k", "SortName"))
+        assertTrue(
+            SourceQueries.libraryPage(
+                "k", "Albums", "SortName", false, false, false, null, 0, 60, true
+            ).items.isEmpty()
+        )
+        assertEquals(0L, SourceQueries.libraryRevision())
+        assertEquals(0L, SourceQueries.playlistRevision("u"))
+        assertEquals(0L, SourceQueries.libraryRevisions().first())
+        assertEquals(emptyMap<String, Long>(), SourceQueries.playlistRevisions().first())
+        assertTrue(SourceQueries.playlists(ids = emptyList()).items.isEmpty())
+        assertTrue(requests.isEmpty())
     }
 }

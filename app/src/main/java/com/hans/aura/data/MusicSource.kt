@@ -1,5 +1,8 @@
 package com.hans.aura.data
 
+import com.hans.aura.model.MediaItem
+import com.hans.aura.model.MediaPage
+
 /**
  * The library backend the app browses and streams from.
  *
@@ -15,13 +18,25 @@ package com.hans.aura.data
  * expected to be a thin adapter over whatever it wraps, not to re-derive the
  * caching, filtering or paging rules that [MediaRepository] owns.
  */
-interface MusicSource {
+interface MusicSource : SourceBrowsePages {
 
     /** Stable id for logs and diagnostics ("jellyfin", "local", …). */
     val id: String
 
     /** Human-readable backend name; diagnostics only, never UI copy. */
     val displayName: String
+
+    /** Current session snapshot (read live, never cached), or null when signed out / stateless. */
+    fun sessionSnapshot(): SourceSessionSnapshot? = null
+
+    /** True when this backend can generate an Instant Mix from a seed item. */
+    val supportsInstantMix: Boolean get() = false
+
+    suspend fun instantMix(seedId: String, userId: String, limit: Int = 25): List<JellyfinItem> =
+        emptyList()
+
+    /** Cached result of a web-lyrics fallback lookup for [itemId], or null when not checked. */
+    fun cachedWebLyricsFound(itemId: String): Boolean? = null
 
     // ---- Streaming ---------------------------------------------------------
 
@@ -94,20 +109,20 @@ interface MusicSource {
     val playHistoryItemType: String get() = "Audio"
 
     suspend fun recentlyPlayed(limit: Int = 20): List<JellyfinItem> =
-        if (!hasPlayHistory || limit <= 0) emptyList() else runCatching {
-            browse(LibraryFilter.ItemsQuery(
+        if (!hasPlayHistory || limit <= 0) emptyList() else browse(
+            LibraryFilter.ItemsQuery(
                 includeItemTypes = playHistoryItemType,
                 sortBy = "DatePlayed", sortOrder = "Descending", limit = limit
-            )).items
-        }.getOrDefault(emptyList())
+            )
+        ).items
 
     suspend fun recentArtists(limit: Int = 20): List<JellyfinItem> =
-        if (!hasPlayHistory || playHistoryItemType != "Audio" || limit <= 0) emptyList() else runCatching {
-            browse(LibraryFilter.ItemsQuery(
+        if (!hasPlayHistory || playHistoryItemType != "Audio" || limit <= 0) emptyList() else browse(
+            LibraryFilter.ItemsQuery(
                 includeItemTypes = "MusicArtist",
                 sortBy = "DatePlayed", sortOrder = "Descending", limit = limit
-            )).items
-        }.getOrDefault(emptyList())
+            )
+        ).items
 
     /**
      * Record one play. Backends with their own history (the index) implement
@@ -204,6 +219,16 @@ interface MusicSource {
     fun cachedPage(key: String): PagedLibrary.Page?
 
     fun storePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean = false)
+
+    /** Accumulated library page for [key], or the cached list when no page is stored yet. */
+    suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? {
+        cachedPage(key)?.let { return MediaPage(it.items.toDomainItems(), it.total) }
+        val cached = cached(key).orEmpty()
+        if (cached.isEmpty()) return null
+        val items = if (sortBy == "Random") cached.distinctBy { it.id } else cached
+        storePage(key, items, Int.MAX_VALUE, requiresRefresh = true)
+        return MediaPage(items = items.toDomainItems(), total = Int.MAX_VALUE)
+    }
 
     /** Single item detail (never filtered: detail screens open for any id). */
     suspend fun item(itemId: String): JellyfinItem?
@@ -312,37 +337,4 @@ interface MusicSource {
 
     /** Library selection changed: selection-scoped caches must go. */
     fun clearCaches()
-}
-
-/** A playable resource: where to fetch it, and what to send with the request. */
-data class PlaybackTarget(
-    val url: String,
-    val headers: Map<String, String> = emptyMap()
-)
-
-/**
- * Process-wide handle on the source the container built.
- *
- * Media items are also assembled outside any container scope (the queue helper
- * is a top-level function, and the playback service is constructed by the
- * platform), so those call sites read the installed source from here instead of
- * assembling URLs themselves. [com.hans.aura.di.AppContainer] installs it once
- * during `Application.onCreate`, before any player or UI exists.
- */
-object MusicSources {
-
-    @Volatile
-    private var installed: MusicSource? = null
-
-    /** The source this process runs on; null only before startup / in JVM tests. */
-    val current: MusicSource? get() = installed
-
-    fun install(source: MusicSource) {
-        installed = source
-    }
-
-    /** Test hook: forget the installed source (a Robolectric app start installs one). */
-    fun reset() {
-        installed = null
-    }
 }

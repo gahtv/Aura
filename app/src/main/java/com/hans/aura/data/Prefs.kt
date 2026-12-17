@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
+import com.hans.aura.model.VolumeNormalization
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -153,6 +154,11 @@ object Prefs {
 
     private const val KEY_LYRICS_WEB = "lyrics_web_fallback"
     private const val KEY_LYRICS_OFFSET = "lyrics_offset_"
+    private const val KEY_LYRICS_GLOBAL_OFFSET = "lyrics_global_offset"
+
+    /** Largest timing correction for every track, and its step in Settings. */
+    const val LYRICS_GLOBAL_OFFSET_MAX_MS: Long = 2_000L
+    const val LYRICS_GLOBAL_OFFSET_STEP_MS: Long = 50L
 
     /** Largest nudge a track may carry in either direction. */
     const val LYRICS_OFFSET_MAX_MS: Long = 10_000L
@@ -177,6 +183,21 @@ object Prefs {
         return (p()?.getLong(KEY_LYRICS_OFFSET + trackId, 0L) ?: 0L)
             .coerceIn(-LYRICS_OFFSET_MAX_MS, LYRICS_OFFSET_MAX_MS)
     }
+
+    /**
+     * Settings > Lyrics timing: one correction for every track, for a sound system
+     * that delays the audio (an AV receiver, Bluetooth). Same sign as the per-track
+     * nudge, added to it: positive shows the lyrics EARLIER.
+     */
+    var lyricsGlobalOffsetMs: Long
+        get() = (p()?.getLong(KEY_LYRICS_GLOBAL_OFFSET, 0L) ?: 0L)
+            .coerceIn(-LYRICS_GLOBAL_OFFSET_MAX_MS, LYRICS_GLOBAL_OFFSET_MAX_MS)
+        set(value) {
+            val clamped = value.coerceIn(-LYRICS_GLOBAL_OFFSET_MAX_MS, LYRICS_GLOBAL_OFFSET_MAX_MS)
+            val edit = p()?.edit() ?: return
+            if (clamped == 0L) edit.remove(KEY_LYRICS_GLOBAL_OFFSET).apply()
+            else edit.putLong(KEY_LYRICS_GLOBAL_OFFSET, clamped).apply()
+        }
 
     fun setLyricsOffsetMs(trackId: String, offsetMs: Long) {
         if (trackId.isBlank()) return
@@ -238,6 +259,19 @@ object Prefs {
         p()?.edit()?.remove(KEY_SEARCH_RECENT)?.apply()
     }
 
+    // ---- Volume normalization ----------------------------------------------
+    private const val KEY_VOLUME_NORMALIZATION = "volume_normalization"
+
+    /** Off by default: PCM then reaches the output exactly as decoded. */
+    var volumeNormalization: VolumeNormalization
+        get() {
+            val name = p()?.getString(KEY_VOLUME_NORMALIZATION, null)
+            return VolumeNormalization.entries.find { it.name == name } ?: VolumeNormalization.OFF
+        }
+        set(value) {
+            p()?.edit()?.putString(KEY_VOLUME_NORMALIZATION, value.name)?.apply()
+        }
+
     // ---- Home layout -------------------------------------------------------
     // Raw keys only: HomeLayout owns what they mean and how they merge with the
     // sections this version knows.
@@ -270,13 +304,13 @@ object Prefs {
             p()?.edit()?.putStringSet(KEY_HOME_HIDDEN, value.toSet())?.apply()
         }
 
-    private fun homePinsKey(session: Session): String =
-        KEY_HOME_PINS + Uri.encode(session.serverUrl.trimEnd('/')) + "/" + Uri.encode(session.userId)
+    private fun homePinsKey(serverUrl: String, userId: String): String =
+        KEY_HOME_PINS + Uri.encode(serverUrl.trimEnd('/')) + "/" + Uri.encode(userId)
 
     /** Playlist ids pinned to Home by this server + user, in pin order. */
-    fun homePins(session: Session): List<String> = stringList(homePinsKey(session))
+    fun homePins(serverUrl: String, userId: String): List<String> = stringList(homePinsKey(serverUrl, userId))
 
-    fun setHomePins(session: Session, ids: List<String>) = putStringList(homePinsKey(session), ids)
+    fun setHomePins(serverUrl: String, userId: String, ids: List<String>) = putStringList(homePinsKey(serverUrl, userId), ids)
 
     // ---- Start screen ------------------------------------------------------
     private const val KEY_START_SCREEN = "start_screen"
@@ -361,12 +395,15 @@ object ResumePoints {
         val raw = prefs?.getString(KEY, null)
         // Entries are "key:positionMs:epochMs"; the encoded key has no colons or pipes.
         val parsed = if (raw.isNullOrBlank()) mutableMapOf() else
+            // Best-effort decode: corrupt resume-points string resets to empty map rather than blocking playback.
             runCatching {
                 raw.split('|').mapNotNull { entry ->
                     val id = entry.substringBefore(':', "")
                     val value = entry.substringAfter(':', "")
                     if (id.isBlank() || value.isBlank()) null else id to value
                 }.toMap().toMutableMap()
+            }.onFailure { e ->
+                android.util.Log.w("AURA_RESUME", "resume points decode failed: ${e::class.java.simpleName}")
             }.getOrElse { mutableMapOf() }
         cache = parsed
         parsed

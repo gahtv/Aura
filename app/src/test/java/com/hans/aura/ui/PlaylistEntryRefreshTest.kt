@@ -74,7 +74,7 @@ class PlaylistEntryRefreshTest {
         app = ApplicationProvider.getApplicationContext()
         app.jellyfin.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
         Dispatchers.setMain(Dispatchers.Unconfined)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         originalSource = requireNotNull(MusicSources.current)
     }
 
@@ -84,7 +84,7 @@ class PlaylistEntryRefreshTest {
         app.container.mutations.reset()
         MusicSources.install(originalSource)
         app.jellyfin.auth.clear()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }
 

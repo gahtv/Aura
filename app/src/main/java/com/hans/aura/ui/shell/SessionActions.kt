@@ -1,16 +1,11 @@
 package com.hans.aura.ui.shell
 
 import com.hans.aura.AuraApp
-import com.hans.aura.data.AtmosCatalog
 import com.hans.aura.data.AuthStore
-import com.hans.aura.data.Favorites
-import com.hans.aura.data.LibraryCache
-import com.hans.aura.data.LibraryFilter
-import com.hans.aura.data.PagedLibrary
 import com.hans.aura.data.Session
 import com.hans.aura.tvchannel.HomeChannelPublisher
+import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.player.PlayerConnection
-import com.hans.aura.ui.theme.ArtworkSeedCache
 
 /** The three authenticated exit paths from Settings / debug hooks. */
 internal enum class SessionExit(
@@ -44,20 +39,15 @@ internal fun endSession(
     val oldUrl = oldSession?.serverUrl ?: app.jellyfin.auth.lastServerUrl
     val oldHost = AuthStore.host(oldUrl)
     val playerItems = player.teardown()
+    // Dismiss any open long-press menu or playlist picker before its tracks or
+    // focus requesters can leak across sessions.
+    ContextMenuHost.close()
     // Nothing this session started may finish into the next one: cancel
     // in-flight mutations before any library store or credential is cleared.
     app.container.mutations.reset()
-    val library = LibraryCache.size
-    val paged = PagedLibrary.size
-    val atmos = AtmosCatalog.size
-    val palette = ArtworkSeedCache.size
-    LibraryCache.clear()
-    Favorites.clear()
-    PagedLibrary.clear()
-    AtmosCatalog.clear()
-    LibraryFilter.onSessionChanged()
+    val evictedCounts = app.container.session.reset()
+    app.container.source.clearCaches()
     app.container.libraryIndex.reset()
-    ArtworkSeedCache.clear()
     app.container.waveforms.clear()
     HomeChannelPublisher.clear(app)
     if (exit.forgetServer) {
@@ -70,8 +60,9 @@ internal fun endSession(
         }
         app.jellyfin.auth.clearSession()
     }
-    val evicted = "evicted library=$library paged=$paged atmos=$atmos " +
-        "palette=$palette playerItems=$playerItems"
+    val evicted = "evicted library=${evictedCounts.library} paged=${evictedCounts.paged} " +
+        "atmos=${evictedCounts.atmos} palette=${evictedCounts.palette} " +
+        "lrclib=${evictedCounts.lrclib} playerItems=$playerItems"
     val fate = when {
         exit.forgetServer -> "old=$oldHost -> cleared (prefill=none)"
         exit.forgetProfile -> "kept server=$oldHost profile=removed (prefill=$oldHost)"
@@ -91,14 +82,11 @@ internal fun switchSession(
     // The old profile's in-flight writes must not land in the new profile's
     // library; cancel them before the session changes.
     player.teardown()
+    ContextMenuHost.close()
     app.container.mutations.reset()
-    LibraryCache.clear()
-    Favorites.clear()
-    PagedLibrary.clear()
-    AtmosCatalog.clear()
-    LibraryFilter.onSessionChanged()
+    app.container.session.reset()
+    app.container.source.clearCaches()
     app.container.libraryIndex.reset()
-    ArtworkSeedCache.clear()
     app.container.waveforms.clear()
     app.jellyfin.auth.save(target)
     android.util.Log.i(

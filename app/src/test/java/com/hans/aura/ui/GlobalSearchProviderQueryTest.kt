@@ -69,14 +69,13 @@ class GlobalSearchProviderQueryTest {
         Prefs.libraryIndex = false
         LibraryFilter.now = System::currentTimeMillis
         LibraryFilter.clearCaches()
-        app.container.libraryIndex.reset()
+        runBlocking { app.container.libraryIndex.reset().join() }
         provider = Robolectric.setupContentProvider(AuraSearchProvider::class.java, "com.hans.aura.search")
     }
 
     @After
     fun tearDown() {
-        app.container.libraryIndex.reset()
-        runBlocking { app.container.libraryIndex.running?.join() }
+        runBlocking { app.container.libraryIndex.reset().join() }
         app.container.media.launcherSearchTimeoutMs = originalLauncherTimeoutMs
         MusicSources.install(originalSource)
         Prefs.knownLibraries = originalKnownLibraries
@@ -96,7 +95,7 @@ class GlobalSearchProviderQueryTest {
         runBlocking(Dispatchers.IO) {
             val dao = app.container.cacheDatabase.libraryIndexDao()
             dao.deleteAllScopes()
-            val key = "${serverUrl.trimEnd('/')}|${session.userId}|*"
+            val key = "${serverUrl.trimEnd('/')}|${session.userId}|*|v${com.hans.aura.data.LibraryIndex.PAYLOAD_VERSION}"
             val scopeId = dao.insertScope(
                 IndexScope(
                     key = key,

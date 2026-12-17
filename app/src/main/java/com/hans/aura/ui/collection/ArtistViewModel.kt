@@ -11,6 +11,7 @@ import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.toUiText
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +35,10 @@ data class ArtistUiState(
     val contentLoading: Boolean = true,
     val atmosLoading: Boolean = true,
     val atmosView: Boolean = false,
-    val error: UiText? = null
+    val error: UiText? = null,
+    val albumsError: UiText? = null,
+    val topTracksError: UiText? = null,
+    val similarError: UiText? = null
 ) {
     fun shown(fallback: Artist): Artist = fetchedArtist ?: fallback
 
@@ -61,7 +65,7 @@ data class ArtistUiState(
     val loading: Boolean get() = albums == null && topTracks == null
 
     val hasContent: Boolean
-        get() = !albums.isNullOrEmpty() || !topTracks.isNullOrEmpty() || !similar.isNullOrEmpty()
+        get() = visibleAlbums.isNotEmpty() || visibleTopTracks.isNotEmpty() || !similar.isNullOrEmpty()
 
     val focusContentSettled: Boolean
         get() = !contentLoading && (!atmosOnly || !atmosLoading)
@@ -100,7 +104,15 @@ class ArtistViewModel(
 
     private fun load(force: Boolean) {
         loadJob?.cancel()
-        _state.update { it.copy(contentLoading = true) }
+        _state.update {
+            it.copy(
+                contentLoading = true,
+                error = null,
+                albumsError = null,
+                topTracksError = null,
+                similarError = null
+            )
+        }
         loadJob = viewModelScope.launch {
             DetailPresenter.hydrateItem(artistId)?.let { full ->
                 _state.update {
@@ -110,27 +122,34 @@ class ArtistViewModel(
                     )
                 }
             }
-            runCatching {
-                if (force || _state.value.similar == null) {
-                    DetailPresenter.loadSimilarArtists(artistId).also {
-                        _state.update { s -> s.copy(similar = it) }
-                    }
+            val failures = mutableListOf<Throwable>()
+            if (force || _state.value.similar == null) {
+                loadSection("similar", { DetailPresenter.loadSimilarArtists(artistId) }) {
+                    _state.update { s -> s.copy(similar = it, similarError = null) }
+                }?.let { e ->
+                    failures.add(e)
+                    _state.update { s -> s.copy(similarError = e.toUiText()) }
                 }
-                if (force || _state.value.albums == null) {
-                    DetailPresenter.loadArtistAlbums(artistId).also {
-                        _state.update { s -> s.copy(albums = it) }
-                    }
+            }
+            if (force || _state.value.albums == null) {
+                loadSection("albums", { DetailPresenter.loadArtistAlbums(artistId) }) {
+                    _state.update { s -> s.copy(albums = it, albumsError = null) }
+                }?.let { e ->
+                    failures.add(e)
+                    _state.update { s -> s.copy(albumsError = e.toUiText()) }
                 }
-                if (force || _state.value.topTracks == null) {
-                    DetailPresenter.loadArtistTopTracks(artistId).also {
-                        _state.update { s -> s.copy(topTracks = it) }
-                    }
+            }
+            if (force || _state.value.topTracks == null) {
+                loadSection("top tracks", { DetailPresenter.loadArtistTopTracks(artistId) }) {
+                    _state.update { s -> s.copy(topTracks = it, topTracksError = null) }
+                }?.let { e ->
+                    failures.add(e)
+                    _state.update { s -> s.copy(topTracksError = e.toUiText()) }
                 }
-            }.onFailure { e ->
-                Log.w(TAG, "artist=$artistId load failed: ${e.message}")
-                if (!_state.value.hasContent) {
-                    _state.update { it.copy(error = e.toUiText()) }
-                }
+            }
+            if (failures.isNotEmpty() && !_state.value.hasContent) {
+                val error = failures.first()
+                _state.update { it.copy(error = error.toUiText()) }
             }
         }.also { job ->
             job.invokeOnCompletion { cause ->
@@ -139,9 +158,23 @@ class ArtistViewModel(
         }
     }
 
+    private suspend fun <T> loadSection(
+        label: String,
+        request: suspend () -> T,
+        apply: (T) -> Unit
+    ): Throwable? = try {
+        apply(request())
+        null
+    } catch (c: CancellationException) {
+        throw c
+    } catch (e: Exception) {
+        Log.w(TAG, "artist=$artistId $label failed: ${e.message}")
+        e
+    }
+
     private fun scanAtmos() {
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) { SourceQueries.atmosAlbumIds() }
             }.onSuccess { ids ->
                 _state.update { it.copy(atmosAlbumIds = ids) }

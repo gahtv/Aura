@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -19,6 +20,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -46,6 +49,8 @@ class PlaybackController(
         fun onRepeatModeChanged(repeatMode: Int)
         fun onPlaybackStateChanged(c: MediaController, state: Int)
         fun onTimelineChanged(c: MediaController)
+        fun onPlayerError(error: PlaybackException) {}
+        fun onConnectFailed(error: Throwable) {}
     }
 
     private val appContext = context.applicationContext
@@ -142,10 +147,17 @@ class PlaybackController(
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).setListener(sessionListener).buildAsync()
         future.addListener({
-            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            val c = try {
+                future.get()
+            } catch (e: Exception) {
+                AuraLog.e(AuraTag.PLAY, "MediaController connection failed: ${e.message}", e)
+                if (!released) listener?.onConnectFailed(e)
+                return@addListener
+            }
             // A teardown/disconnect may land while the controller is still
             // connecting; never re-attach a controller after that.
             if (released) {
+                // Best-effort teardown: controller was abandoned before connect completed.
                 runCatching { c.release() }
                 return@addListener
             }
@@ -195,6 +207,10 @@ class PlaybackController(
                 reanchor(c)
                 listener?.onTimelineChanged(c)
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                listener?.onPlayerError(error)
+            }
         }
         c.addListener(l)
         reanchor(c)
@@ -203,6 +219,7 @@ class PlaybackController(
         val sink = listener ?: return
         sink.onAttached(c)
         sink.onIsPlayingChanged(c.isPlaying)
+        c.playerError?.let { sink.onPlayerError(it) }
     }
 
     /**
@@ -215,6 +232,7 @@ class PlaybackController(
         released = true
         handler.removeCallbacksAndMessages(null)
         driftCheckScheduled = false
+        // Best-effort teardown: controller may already be released or disconnected.
         _controller.value?.let { c -> runCatching { c.release() } }
         _controller.value = null
         _clock.value = PlaybackAnchor(anchorUptimeMs = SystemClock.uptimeMillis())

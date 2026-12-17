@@ -49,12 +49,12 @@ class RecentSearchFocusTest {
         Prefs.addRecentSearch("Daft Punk")
         Prefs.addRecentSearch("Aurora")
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         try {
             compose.setContent {
                 InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
                     AuraTheme {
-                        SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                        SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                     }
                 }
             }
@@ -95,7 +95,7 @@ class RecentSearchFocusTest {
             app.jellyfin.auth.installSession(Session(server.url("/").toString(), "user", "Test", "token", "device"))
             Prefs.addRecentSearch("Aurora")
             shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-            val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+            val player = PlayerConnection(app) { app.jellyfin.auth.session }
             var textInputStarts = 0
             try {
                 compose.setContent {
@@ -104,7 +104,7 @@ class RecentSearchFocusTest {
                         awaitCancellation()
                     }) {
                         AuraTheme {
-                            SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                            SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                         }
                     }
                 }

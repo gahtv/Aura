@@ -73,6 +73,9 @@ object HomeChannelPublisher {
                     deletePrograms(context.applicationContext.contentResolver, channelId)
                     Log.i(TAG, "cleared programs for channelId=$channelId")
                 }
+            }.onFailure { e ->
+                // Non-TV devices / rejected providers fail like publish(): clearing is best-effort.
+                Log.w(TAG, "channel clear skipped: ${e.message}")
             }
         }
     }
@@ -110,6 +113,7 @@ object HomeChannelPublisher {
             put("package_name", context.packageName)
         }
         val inserted = resolver.insert(CHANNEL_URI, values) ?: return -1L
+        // Best-effort URI id parse: unexpected launcher provider URI returns -1L so publishing skips cleanly.
         val id = runCatching { ContentUris.parseId(inserted) }.getOrDefault(-1L)
         if (id > 0L) {
             Prefs.tvChannelId = id

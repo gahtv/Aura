@@ -99,8 +99,8 @@ class LibraryLetterJumpTest {
     }
 
     private fun clearCaches() {
-        LibraryCache.clear()
-        PagedLibrary.clear()
+        app.container.session.libraryCache.clear()
+        app.container.session.pagedLibrary.clear()
         LibraryFilter.clearCaches()
     }
 

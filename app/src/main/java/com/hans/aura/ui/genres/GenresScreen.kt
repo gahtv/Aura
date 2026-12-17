@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,9 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,6 +60,11 @@ import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.url
+import com.hans.aura.ui.library.BrowseFocus
+import com.hans.aura.ui.library.BrowseGraph
+import com.hans.aura.ui.library.BrowseRetry
+import com.hans.aura.ui.library.browseItem
+import com.hans.aura.ui.library.rememberBrowseFocus
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraMotion
@@ -84,38 +87,35 @@ import kotlinx.coroutines.launch
 @Composable
 fun GenresScreen(
     app: AuraApp,
-    player: PlayerConnection,
     onBack: () -> Unit,
     onOpenGenre: (String) -> Unit,
-    focusTick: Int = 0,
-    initialFocus: Boolean = false,
     viewModel: GenresViewModel = viewModel(
-        key = "genres:${app.jellyfin.auth.session?.userId ?: "anon"}",
+        key = "genres:${com.hans.aura.data.SourceQueries.session()?.userId ?: "anon"}",
         factory = viewModelFactory { initializer { GenresViewModel(app) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val serverUrl = session.serverUrl
     val state by viewModel.state.collectAsState()
 
-    val contentFocus = remember { FocusRequester() }
-    val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
-    var focusedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val contentReady = !state.genres.isNullOrEmpty()
-    val emptyResult = !contentReady && (state.genres != null || state.error != null)
-    com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedId, focusKeeper,
-        ready = contentReady, cancelled = emptyResult)
-    com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, contentFocus,
-        ready = contentReady, cancelled = emptyResult)
+    val genres = state.genres
+    val retry = genres == null && state.error != null
+    val first = genres?.firstOrNull()?.let { browseItem(it.id) } ?: BrowseRetry.takeIf { retry }
+    val graph = remember(genres, retry) {
+        val content = if (retry) listOf(listOf(BrowseRetry))
+            else genres.orEmpty().map { browseItem(it.id) }.chunked(4)
+        BrowseGraph(listOf(listOf(GenreBack)), content, first ?: GenreBack, rail = true)
+    }
+    val focus = rememberBrowseFocus("genres", graph, genres == null && !retry, first)
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title = stringResource(R.string.genres_title), onBack = onBack)
-        val genres = state.genres
+        ScreenHeader(title = stringResource(R.string.genres_title), onBack = onBack, backModifier = focus.target(GenreBack))
         when {
             genres == null && state.error != null -> ErrorPane(
                 message = stringResource(R.string.error_load),
                 detail = state.error?.resolve(),
-                onRetry = { viewModel.retry() }
+                onRetry = { viewModel.retry() },
+                retryModifier = focus.target(BrowseRetry)
             )
             genres == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 androidx.tv.material3.Text(stringResource(R.string.loading), color = TextSecondary, fontSize = 16.sp)
@@ -126,11 +126,7 @@ fun GenresScreen(
             else -> GenreGrid(
                 genres = genres,
                 serverUrl = serverUrl,
-                focusKeeper = focusKeeper,
-                modifier = Modifier
-                    .focusRequester(contentFocus)
-                    .focusRestorer(),
-                onFocused = { focusedId = it },
+                focus = focus,
                 onOpenGenre = onOpenGenre
             )
         }
@@ -144,15 +140,18 @@ private val GenreTileHeight = 128.dp
 internal fun GenreGrid(
     genres: List<Genre>,
     serverUrl: String,
-    focusKeeper: com.hans.aura.ui.common.FocusKeeper,
-    modifier: Modifier = Modifier,
-    onFocused: (String) -> Unit,
+    focus: BrowseFocus,
     onOpenGenre: (String) -> Unit
 ) {
+    val state = rememberLazyGridState()
+    val indices = remember(genres) {
+        genres.withIndex().associate { (index, item) -> browseItem(item.id) to index }
+    }
+    focus.Materialize(indices) { state.scrollToItem(it) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
-        state = rememberLazyGridState(),
-        modifier = modifier.fillMaxSize(),
+        state = state,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             horizontal = 32.dp,
             vertical = AuraMotion.artworkFocusInset(GenreTileHeight)
@@ -164,10 +163,8 @@ internal fun GenreGrid(
             val artUrl = genre.artwork?.url(serverUrl, maxWidth = 200)
             GenreTile(
                 name = genre.name,
-                id = genre.id,
                 artworkUrl = artUrl,
-                focusKeeper = focusKeeper,
-                onFocused = onFocused,
+                modifier = focus.target(browseItem(genre.id)),
                 onClick = { onOpenGenre(genre.name) }
             )
         }
@@ -189,13 +186,11 @@ fun GenreScreen(
     genreName: String,
     onBack: () -> Unit,
     onOpenCollection: (CollectionItem) -> Unit,
-    focusTick: Int = 0,
-    initialFocus: Boolean = false,
     viewModel: GenreAlbumsViewModel = viewModel(
         factory = viewModelFactory { initializer { GenreAlbumsViewModel(app, genreName) } }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     var radioBusy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -203,16 +198,27 @@ fun GenreScreen(
     // Atmos badges on the genre page cost no extra scan: the catalog is a
     // session-wide result already warmed by Home's "Your Atmos" shelf.
     val atmosAlbumIds = com.hans.aura.ui.common.rememberAtmosAlbumIds(session.userId)
-    val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
-    var focusedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val contentFocus = remember { FocusRequester() }
-    val radioFocus = remember { FocusRequester() }
-
-    com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedId, focusKeeper,
-        ready = !state.loading && (state.visibleAlbums.isNotEmpty() || state.visibleTracks.isNotEmpty()),
-        cancelled = (!state.loading || state.error != null) &&
-            state.visibleAlbums.isEmpty() && state.visibleTracks.isEmpty())
-    com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, radioFocus)
+    val albumList = state.visibleAlbums
+    val trackList = state.visibleTracks
+    val retry = state.loading && state.error != null
+    val graph = remember(albumList, trackList, retry) {
+        val content = when {
+            retry -> listOf(listOf(BrowseRetry))
+            albumList.isNotEmpty() -> albumList.map { browseItem(it.id) }.chunked(5)
+            else -> trackList.map { listOf(browseItem(it.id)) }
+        }
+        BrowseGraph(listOf(listOf(GenreRadio, GenreBack)), content, GenreRadio, rail = true)
+    }
+    val focus = rememberBrowseFocus("genre_detail", graph)
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    val indices = remember(albumList, trackList) {
+        val items: List<com.hans.aura.model.MediaItem> = if (albumList.isNotEmpty()) albumList else trackList
+        items.withIndex().associate { (index, item) -> browseItem(item.id) to index }
+    }
+    focus.Materialize(indices) {
+        if (albumList.isNotEmpty()) gridState.scrollToItem(it) else listState.scrollToItem(it)
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -236,7 +242,7 @@ fun GenreScreen(
             Spacer(Modifier.width(20.dp))
             RadioButton(
                 label = stringResource(if (radioBusy) R.string.genres_radio_starting else R.string.genres_play_radio),
-                modifier = Modifier.focusRequester(radioFocus),
+                modifier = focus.target(GenreRadio),
                 onClick = {
                     if (radioBusy) return@RadioButton
                     radioBusy = true
@@ -254,29 +260,25 @@ fun GenreScreen(
                 }
             )
             Spacer(Modifier.width(12.dp))
-            androidx.tv.material3.Button(onClick = onBack) {
+            androidx.tv.material3.Button(onClick = onBack, modifier = focus.target(GenreBack)) {
                 androidx.tv.material3.Text(stringResource(R.string.action_back))
             }
         }
 
-        val albumList = state.visibleAlbums
-        val trackList = state.visibleTracks
         when {
-            state.loading && state.error != null -> ErrorPane(
+            retry -> ErrorPane(
                 message = stringResource(R.string.error_load),
                 detail = state.error?.resolve(),
-                onRetry = { viewModel.retry() }
+                onRetry = { viewModel.retry() },
+                retryModifier = focus.target(BrowseRetry)
             )
             state.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 androidx.tv.material3.Text(stringResource(R.string.loading), color = TextSecondary, fontSize = 16.sp)
             }
             albumList.isNotEmpty() -> LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
-                state = rememberLazyGridState(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(contentFocus)
-                    .focusRestorer(),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     horizontal = 32.dp,
                     vertical = AuraMotion.artworkFocusInset(210.dp)
@@ -290,19 +292,20 @@ fun GenreScreen(
                         serverUrl = session.serverUrl,
                         size = 210.dp,
                         badge = if (album.id in atmosAlbumIds) "ATMOS" else null,
-                        focusKeeper = focusKeeper,
-                        onFocused = { focusedId = it },
+                        modifier = focus.target(browseItem(album.id)),
                         onClick = { onOpenCollection(album) }
                     )
                 }
                 item { Spacer(Modifier.height(140.dp)) }
             }
+            trackList.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                androidx.tv.material3.Text(stringResource(R.string.genre_detail_empty), color = TextSecondary, fontSize = 16.sp)
+            }
             else -> androidx.compose.foundation.lazy.LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 24.dp)
-                    .focusRequester(contentFocus)
-                    .focusRestorer()
             ) {
                 itemsIndexed(
                     items = trackList,
@@ -315,8 +318,7 @@ fun GenreScreen(
                         isCurrent = track.id == current?.id,
                         atmos = track.albumId?.let { it in atmosAlbumIds } == true,
                         onClick = { player.playQueue(trackList, i, resume = true) },
-                        focusKeeper = focusKeeper,
-                        onFocused = { focusedId = it }
+                        contentModifier = focus.target(browseItem(track.id))
                     )
                 }
                 item { Spacer(Modifier.height(140.dp)) }
@@ -327,7 +329,7 @@ fun GenreScreen(
 
 /** Screen title row with a Back button; D-pad reachable like every other header. */
 @Composable
-private fun ScreenHeader(title: String, onBack: () -> Unit) {
+private fun ScreenHeader(title: String, onBack: () -> Unit, backModifier: Modifier) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -338,11 +340,14 @@ private fun ScreenHeader(title: String, onBack: () -> Unit) {
             title, style = MaterialTheme.typography.headlineLarge, color = TextPrimary,
             modifier = Modifier.weight(1f)
         )
-        androidx.tv.material3.Button(onClick = onBack) {
+        androidx.tv.material3.Button(onClick = onBack, modifier = backModifier) {
             androidx.tv.material3.Text(stringResource(R.string.action_back))
         }
     }
 }
+
+private const val GenreBack = "back"
+private const val GenreRadio = "radio"
 
 private val GenrePalette = listOf(
     Color(0xFF4A2545), // plum
@@ -366,10 +371,8 @@ internal fun genreCardColor(name: String): Color =
 @Composable
 private fun GenreTile(
     name: String,
-    id: String,
     artworkUrl: String?,
-    focusKeeper: com.hans.aura.ui.common.FocusKeeper,
-    onFocused: (String) -> Unit,
+    modifier: Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -381,15 +384,11 @@ private fun GenreTile(
     val base = remember(name) { genreCardColor(name) }
     val shape = AuraShapes.cardHero
     Box(
-        Modifier
+        modifier
             .height(GenreTileHeight)
             .fillMaxWidth()
-            .focusRequester(focusKeeper.requesterFor(id))
             // onFocusChanged BEFORE clickable, or the flag never flips.
-            .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused(id)
-            }
+            .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
             // Scale inside the focus target so bring-into-view sees stable bounds.
             .graphicsLayer {

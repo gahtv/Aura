@@ -15,12 +15,7 @@ import retrofit2.Response
  * SharedPreferences ("aura_cache") so they survive restarts — an in-memory
  * stamp alone would reset on every launch and always read as "just now".
  */
-object LibraryCache {
-    private const val TTL_MS = 24L * 60 * 60 * 1000
-    private const val PREFS = "aura_cache"
-    private const val KEY_LOADED = "last_loaded_ms"
-    private const val KEY_MANUAL = "last_manual_refresh_ms"
-
+class LibraryCache {
     private data class Entry(val savedAtMs: Long, val items: List<JellyfinItem>)
     private val store = ConcurrentHashMap<String, Entry>()
     private var disk: CacheDisk? = null
@@ -47,6 +42,7 @@ object LibraryCache {
             try {
                 Entry(row.savedAtMs, jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items))
             } catch (_: IllegalArgumentException) {
+                // Corrupt persisted cache row: drop it and let the caller refetch.
                 deleteList(fullKey)
                 null
             }
@@ -103,8 +99,6 @@ object LibraryCache {
         disk?.write { deleteList(fullKey) }
     }
 
-    internal fun tabKeyPrefix(kind: String, userId: String) = "lib_${kind.lowercase()}:$userId:"
-
     /** Drops every cached list whose (full, already suffixed) key matches.
      *  Needed for mutations that touch a whole FAMILY of keys — a favourite
      *  toggle invalidates every sorted/paged Tracks list, and the sort+dir
@@ -155,6 +149,7 @@ object LibraryCache {
                             jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items).any { it.id == itemId }
                         } == true
                     } catch (_: Exception) {
+                        // Unreadable cache row: evict conservatively since it may mention the item.
                         true
                     })
             }.forEach { deleteList(it) }
@@ -179,9 +174,21 @@ object LibraryCache {
             ?.putLong(KEY_LOADED, lastLoadedAtMs)
             ?.apply()
     }
+
+    companion object {
+        private const val TTL_MS = 24L * 60 * 60 * 1000
+        private const val PREFS = "aura_cache"
+        private const val KEY_LOADED = "last_loaded_ms"
+        private const val KEY_MANUAL = "last_manual_refresh_ms"
+
+        internal fun tabKeyPrefix(kind: String, userId: String) = "lib_${kind.lowercase()}:$userId:"
+    }
 }
 
-internal fun <T> Response<T>.invalidateHistoryOnSuccess(itemId: String): Response<T> {
-    if (isSuccessful) LibraryCache.evictPlaybackHistoryFromDisk(itemId)
+internal fun <T> Response<T>.invalidateHistoryOnSuccess(
+    itemId: String,
+    libraryCache: LibraryCache?
+): Response<T> {
+    if (isSuccessful) libraryCache?.evictPlaybackHistoryFromDisk(itemId)
     return this
 }

@@ -195,9 +195,14 @@ fun AtmosChip() {
 fun rememberAtmosAlbumIds(userId: String): Set<String> {
     var ids by remember { mutableStateOf<Set<String>>(emptySet()) }
     androidx.compose.runtime.LaunchedEffect(userId) {
-        ids = runCatching {
+        ids = try {
             SourceQueries.atmosAlbumIds()
-        }.getOrDefault(emptySet())
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Best-effort Atmos badge lookup: missing badges degrade gracefully without blocking the screen.
+            emptySet()
+        }
     }
     return ids
 }

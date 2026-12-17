@@ -35,14 +35,19 @@ Report correctness bugs before style issues.
   thread. Otherwise the request hangs.
 
 ### Playback and Atmos (`playback/`, `player/controller/`, `ui/player/`)
-- Streams are direct-play only. Flag any change that adds transcoding, decoding,
-  in-app volume, crossfade, gain or audio effects. Each of these breaks E-AC-3 JOC
-  bitstream passthrough. `TapAudioSink` (visualizer) is a read-only observer around the
-  stock sink, not an effect: flag any change that makes it alter, delay or reconfigure
-  audio, or that adds an `AudioProcessor`. `TrackWaveforms` decodes a separate copy of the
-  stream for the seek bar and never feeds the player.
-- `player.volume` stays at `1f`. `SetVolume` must not appear in the advertised
-  capabilities, and playback reports send `VolumeLevel = 100`.
+- Streams are direct-play only. Flag any change that adds transcoding, in-app volume,
+  crossfade or audio effects, or that forces a passthrough format to be decoded. Each of
+  these breaks E-AC-3 JOC bitstream passthrough.
+- The one allowed gain is volume normalization (`playback/VolumeNormalizer.kt`): off by
+  default, and applied only by an `AudioProcessor` inside `DefaultAudioSink`, which
+  Media3 runs for PCM output and never for encoded passthrough. Flag gain applied any
+  other way (player or `AudioTrack` volume, `LoudnessEnhancer`), and any `MediaItem`
+  builder that skips `setLoudness`.
+- `TapAudioSink` (visualizer) is a read-only observer around the sink, not an effect: flag
+  any change that makes it alter, delay or reconfigure audio. `TrackWaveforms` decodes a
+  separate copy of the stream for the seek bar and never feeds the player.
+- `player.volume` stays at `1f`, with normalization on too. `SetVolume` must not appear
+  in the advertised capabilities, and playback reports send `VolumeLevel = 100`.
 - Remote playback capabilities are advertised by `postCapabilities` in
   `playback/PlaybackRemote.kt`.
 - `AuthDataSourceFactory` must build the `Authorization` header on every
@@ -111,7 +116,7 @@ Report correctness bugs before style issues.
 - Room (`CacheDatabase`, `app/schemas/`): bumping the schema version needs an exported
   schema JSON and a migration, or a deliberate and documented destructive fallback.
 
-### Navigation and focus (`ui/nav/`, `ui/AppRoot.kt`, `ui/common/FocusSupport.kt`)
+### Navigation and focus (`ui/nav/`, `ui/AppRoot.kt`, `ui/common/FocusRuntime.kt`)
 - A new destination is a `Screen` case plus a `ScreenMeta` entry. Flag a new
   string-to-screen `when` that duplicates `NavSpec`.
 - Saveable-state keys (`home`, `albums`, `col:<id>`, `artist:<id>`, `genre:<name>`)
@@ -123,13 +128,18 @@ Report correctness bugs before style issues.
   in-memory counter.
 - BACK is handled in `MainActivity.dispatchKeyEvent`, then by `BackHandler`. BACK must
   return focus and scroll to exactly where they were.
+- Route per-family focus through the coordinator and runtime, using stable leaf IDs,
+  authored directional edges, and content fallbacks. Flag rail entry without an explicit
+  LEFT or BACK and handoffs that treat request success as proof of focus. Do not add
+  calls to the compatibility-only `FocusSupport.kt` helpers. See the
+  [focus migration guide](docs/focus-migration-guide.md) for tests and emulator tooling.
 - `.onFocusChanged {}` must come before `.clickable {}` / `.focusable()`.
 - A clickable control nested inside a focusable card or row can't be reached by D-pad.
   Flag it.
 - TV text fields need `singleLine = true` plus a `KeyboardOptions` imeAction. Material3
   `TextField`s in dialogs need an explicit `onPreviewKeyEvent` for DOWN.
-- Overlays are the last child of the screen-root `Box`, trap focus, and set
-  `OverlayVisibility.dialogOpen`.
+- In-app overlays are the last child of the screen-root `Box`. Modal scopes own focus
+  over the destination or rail, then return it to the opener or an authored fallback.
 - A `MutableStateFlow` counter used as an event trigger needs `.drop(1)`, or its
   initial value fires on cold start. That is how a 0-valued "open Now Playing" counter
   pushed the screen on every launch. Nullable request flows that are consumed and reset
@@ -145,6 +155,20 @@ Report correctness bugs before style issues.
 
 ## Conventions to enforce
 
+- Flag speculative abstractions (YAGNI): factory patterns, plugin seams, or decoder/adapter
+  infrastructure for hypothetical future features. Build for shipped features and concrete
+  backends; abstract only when a second concrete case exists.
+- Flag new global stateful singletons: instantiate stateful stores in `AppContainer` (or a
+  replaceable `SessionScope`) and pass them via constructors. New mutable global `object`
+  stores that need manual `.clear()` lists on sign-out or profile switch are violations.
+- Flag features added to oversized files (> ~350 lines) without refactoring first. Split
+  responsibilities into clean modules, keep tests green, then add the feature.
+- Flag silent `catch` / `runCatching` blocks: each must propagate an error state to the
+  UI/caller, retry with backoff, or carry a 1-line comment justifying why dropping the failure
+  is safe. Also flag comments that reference callers, symbols, or invariants that do not exist
+  in code—verify claims instead of trusting comments.
+- Flag hand-rolled protocols or security boundaries: raw TCP/HTTP parsers, custom auth
+  schemes, or custom serialization written from scratch when a small, standard library exists.
 - Dependency versions live only in `gradle/libs.versions.toml`, never in a module
   build file.
 - Use the tokens from `ui/theme/Tokens.kt` (`AuraSpacing`, `AuraTypography`,

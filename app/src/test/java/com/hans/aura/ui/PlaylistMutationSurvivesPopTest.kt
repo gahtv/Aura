@@ -64,7 +64,7 @@ class PlaylistMutationSurvivesPopTest {
         // cancellation observable off the test thread instead of running the
         // removing coroutine inline (where the latch below would block us).
         Dispatchers.setMain(Dispatchers.Default)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         originalSource = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by originalSource {
             override val id = "playlist-mutation-test"
@@ -88,7 +88,7 @@ class PlaylistMutationSurvivesPopTest {
                 // MediaRepository evicts the collection cache after a
                 // completed write; mirrored here so the test proves the
                 // coroutine got past the server edit, not merely started.
-                LibraryCache.evict("col:$playlistId")
+                app.container.session.libraryCache.evict("col:$playlistId")
                 removalCompleted.countDown()
             }
         })
@@ -101,7 +101,7 @@ class PlaylistMutationSurvivesPopTest {
         releaseRemoval.countDown()
         MusicSources.install(originalSource)
         app.jellyfin.auth.clear()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }
 
@@ -116,8 +116,8 @@ class PlaylistMutationSurvivesPopTest {
         }
         val viewModel = ViewModelProvider(store, factory)[CollectionViewModel::class.java]
 
-        LibraryCache.put("col:playlist", listOf(JellyfinItem(id = "track", type = "Audio")))
-        assertTrue("precondition: playlist tracks are cached", LibraryCache.peek("col:playlist") != null)
+        app.container.session.libraryCache.put("col:playlist", listOf(JellyfinItem(id = "track", type = "Audio")))
+        assertTrue("precondition: playlist tracks are cached", app.container.session.libraryCache.peek("col:playlist") != null)
 
         viewModel.removeFromPlaylist("track", 0)
         assertTrue("removal must reach the source", removalStarted.await(5, TimeUnit.SECONDS))
@@ -131,7 +131,7 @@ class PlaylistMutationSurvivesPopTest {
             "removal must complete after the ViewModel is cleared",
             removalCompleted.await(5, TimeUnit.SECONDS)
         )
-        assertNull("successful removal must evict col:<playlistId>", LibraryCache.peek("col:playlist"))
+        assertNull("successful removal must evict col:<playlistId>", app.container.session.libraryCache.peek("col:playlist"))
     }
 
     /**

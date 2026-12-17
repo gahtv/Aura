@@ -3,10 +3,10 @@ package com.hans.aura.ui.player
 import android.content.Context
 import android.os.SystemClock
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.hans.aura.R
-import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.ResumePoints
 import com.hans.aura.model.Track
 import com.hans.aura.data.Session
@@ -29,7 +29,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.hans.aura.ui.common.UiText
 
 /**
  * One entry in playback order with a stable per-entry [id] allocated
@@ -62,7 +64,6 @@ data class QueueEntry(
  */
 class PlayerConnection(
     context: Context,
-    private val jellyfin: JellyfinClient,
     private val sessionProvider: () -> Session?
 ) {
 
@@ -78,8 +79,6 @@ class PlayerConnection(
     private val playback = PlaybackController(context)
 
     private val autoplay = AutoplayPolicy(
-        jellyfin = jellyfin,
-        sessionProvider = sessionProvider,
         registry = registry,
         scope = scope,
         toMediaItem = ::toMediaItem
@@ -95,9 +94,13 @@ class PlayerConnection(
     @Volatile
     private var closed = false
 
+    @Volatile
+    private var connectFailure: Throwable? = null
+
     private var playStartTrace: PerfTrace.Section? = null
 
     private val _currentItem = MutableStateFlow<Track?>(null)
+    private val _hasLoadedMedia = MutableStateFlow(false)
     private val _isPlaying = MutableStateFlow(false)
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
     private val _queueReady = MutableStateFlow(false)
@@ -107,12 +110,16 @@ class PlayerConnection(
     private val _shuffleEnabled = MutableStateFlow(false)
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     private val _smartShuffle = MutableStateFlow(false)
+    private val _playbackError = MutableStateFlow<PlaybackError?>(null)
 
     /** True while the queue's upcoming items are in smart (least-played) order. */
     val smartShuffle: StateFlow<Boolean> = _smartShuffle
 
     val current: StateFlow<Track?> = _currentItem
+    /** True while the player holds a media item, independent of metadata resolution. */
+    val hasLoadedMedia: StateFlow<Boolean> = _hasLoadedMedia.asStateFlow()
     val isPlaying: StateFlow<Boolean> = _isPlaying
+    val playbackError: StateFlow<PlaybackError?> = _playbackError
     val clock: StateFlow<PlaybackAnchor> = playback.clock
     val durationMs: StateFlow<Long> = playback.durationMs
     val queue: StateFlow<List<Track>> = _queue
@@ -132,11 +139,15 @@ class PlayerConnection(
     init {
         playback.setListener(object : PlaybackController.Listener {
             override fun onAttached(c: MediaController) {
+                connectFailure = null
+                _hasLoadedMedia.value = c.currentMediaItem != null
                 syncItem(c, c.currentMediaItem?.mediaId)
                 readQueue(c)
             }
 
             override fun onMediaItemTransition(c: MediaController, mediaId: String?) {
+                _playbackError.value = null
+                _hasLoadedMedia.value = mediaId != null
                 syncItem(c, mediaId)
                 _queueIndex.value = c.currentMediaItemIndex
                 readUpcoming(c)
@@ -145,6 +156,7 @@ class PlayerConnection(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
                 if (isPlaying) {
+                    _playbackError.value = null
                     playStartTrace?.end()
                     playStartTrace = null
                 }
@@ -171,11 +183,32 @@ class PlayerConnection(
                 // state change — keep the queue screen in sync.
                 readQueue(c)
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _playbackError.value = error.toPlaybackError()
+            }
+
+            override fun onConnectFailed(error: Throwable) {
+                // Record the failure and surface it when the user initiates playback,
+                // rather than popping a focus-stealing error banner while browsing.
+                connectFailure = error
+            }
         })
         playback.connect()
     }
 
     private fun controller(): MediaController? = playback.controller.value
+
+    private fun controllerOrSurfaceError(): MediaController? {
+        controller()?.let { return it }
+        connectFailure?.let { err ->
+            _playbackError.value = PlaybackError(
+                message = UiText.Res(R.string.playback_error_service),
+                detail = err::class.java.simpleName
+            )
+        }
+        return null
+    }
 
     /** Resolve a mediaId to a Track, fetching from the server when the
      *  item wasn't queued by this UI (e.g. remote "Play On" casts). */
@@ -196,7 +229,8 @@ class PlayerConnection(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AuraLog.w(AuraTag.PLAY, "current-track metadata fetch failed for mediaId=$mediaId: ${e.message}", e)
                     return@launch
                 }
                 // Only publish if this is still the current item.
@@ -231,7 +265,8 @@ class PlayerConnection(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AuraLog.w(AuraTag.PLAY, "queue metadata fetch failed for ${missing.size} item(s): ${e.message}", e)
                     _queueReady.value = true
                     return@launch
                 }
@@ -278,8 +313,9 @@ class PlayerConnection(
         playWhenReady: Boolean = true,
         resume: Boolean? = null
     ) {
-        val c = controller() ?: return
+        val c = controllerOrSurfaceError() ?: return
         val session = sessionProvider() ?: return
+        _playbackError.value = null
 
         // Pressing the track that is ALREADY playing from this same list must not
         // restart it from zero — treat it as "show me what's playing". Requires
@@ -332,6 +368,7 @@ class PlayerConnection(
             startIndex,
             resumeMs ?: 0L
         )
+        _hasLoadedMedia.value = items.isNotEmpty()
         c.playWhenReady = playWhenReady
         c.prepare()
     }
@@ -339,9 +376,14 @@ class PlayerConnection(
     /** Late resume for items whose server playback state the browse query didn't return. */
     private fun resumeAfterFetch(c: MediaController, session: Session, item: Track) {
         scope.launch {
-            val full = runCatching {
+            val full = try {
                 SourceQueries.item(item.id) as? Track
-            }.getOrNull() ?: return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AuraLog.w(AuraTag.PLAY, "late resume fetch failed for item=${item.id}: ${e.message}", e)
+                return@launch
+            } ?: return@launch
             registry.put(full)
             AuraLog.d(
                 AuraTag.RESUME,
@@ -366,7 +408,7 @@ class PlayerConnection(
 
     /** Insert after the current track ("Play Next"); starts playback if idle. */
     fun playNext(items: List<Track>) {
-        val c = controller() ?: return
+        val c = controllerOrSurfaceError() ?: return
         val serverUrl = sessionProvider()?.serverUrl ?: return
         registry.putAll(items)
         val wasEmpty = c.mediaItemCount == 0
@@ -382,7 +424,7 @@ class PlayerConnection(
 
     /** Append at the end of the queue; starts playback if idle. */
     fun addToQueue(items: List<Track>) {
-        val c = controller() ?: return
+        val c = controllerOrSurfaceError() ?: return
         val serverUrl = sessionProvider()?.serverUrl ?: return
         registry.putAll(items)
         val wasEmpty = c.mediaItemCount == 0
@@ -396,6 +438,19 @@ class PlayerConnection(
     }
 
     fun playPause() { controller()?.let { if (it.isPlaying) it.pause() else it.play() } }
+
+    fun clearPlaybackError() {
+        _playbackError.value = null
+    }
+
+    /** Clear the error and retry the loaded item from where the player stopped. */
+    fun retryPlayback() = onMainThread {
+        _playbackError.value = null
+        val c = controller() ?: return@onMainThread
+        if (c.currentMediaItem == null) return@onMainThread
+        c.prepare()
+        c.play()
+    }
     fun next() { controller()?.seekToNextMediaItem() }
     fun previous() { controller()?.seekToPreviousMediaItem() }
     fun seekTo(ms: Long) { controller()?.seekTo(ms) }
@@ -557,11 +612,13 @@ class PlayerConnection(
         playback.setListener(null)
         playback.release()
         _currentItem.value = null
+        _hasLoadedMedia.value = false
         _isPlaying.value = false
         _queue.value = emptyList()
         _queueIndex.value = 0
         _upcoming.value = emptyList()
         _playOrder.value = emptyList()
+        _playbackError.value = null
         sleep.clear()
         scope.cancel()
     }
@@ -587,11 +644,14 @@ class PlayerConnection(
         val items = registry.clear()
         playback.setListener(null)
         playback.controller.value?.let { c ->
+            // Best-effort teardown: controller may already be dead when leaving the session.
             runCatching { c.stop() }
+            // Best-effort teardown: clearing items on an already-disconnected controller is safe to drop.
             runCatching { c.clearMediaItems() }
         }
         playback.release()
         _currentItem.value = null
+        _hasLoadedMedia.value = false
         _isPlaying.value = false
         _queue.value = emptyList()
         _queueIndex.value = 0
@@ -600,11 +660,13 @@ class PlayerConnection(
         _shuffleEnabled.value = false
         _repeatMode.value = Player.REPEAT_MODE_OFF
         _smartShuffle.value = false
+        _playbackError.value = null
         sleep.clear()
         registry.resetOrderState()
         autoplay.reset()
         // The ticker and any in-flight metadata fetch belong to the dead session.
         scope.cancel()
+        // Best-effort teardown: service may already be stopped or unbound on sign-out.
         runCatching {
             appContext.stopService(
                 android.content.Intent(appContext, PlaybackService::class.java)

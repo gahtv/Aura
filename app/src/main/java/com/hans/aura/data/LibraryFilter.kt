@@ -1,14 +1,8 @@
 package com.hans.aura.data
 
 import android.util.Log
-import java.util.Collections
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Library selection enforcement, at the DATA layer.
@@ -29,15 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * empties detail screens and breaks remote control.
  */
 object LibraryFilter {
-    private const val TAG = "AURA_LIBS"
-
-    /** Per-library page cap: one library may have to answer a deep page. */
-    private const val MAX_FETCH_PER_LIBRARY = 5000
-    private const val MAX_CURSOR_SHAPES = 4
-    // Only SortName browses reproduce server ordering; other sorts and search retain prefix merging.
-    private val INCREMENTAL_CURSOR_SORTS = setOf("SortName")
-    private val cursorCacheLock = Any()
-    private var cursors = newCursorCache()
+    internal val cursorStore = LibraryCursorStore()
     private val libraryListRefreshMutex = Mutex()
     private val libraryListCommitLock = Any()
     private var sessionGeneration: Long = 0L
@@ -45,153 +31,6 @@ object LibraryFilter {
     @Volatile private var lastLibraryListUserId: String? = null
     @Volatile private var lastLibraryListRefreshedAtMs: Long = 0L
     internal var now: () -> Long = System::currentTimeMillis
-
-    private fun newCursorCache() = LinkedHashMap<CursorKey, CursorState>(MAX_CURSOR_SHAPES, 0.75f, true)
-
-    private class ApiIdentity(val api: JellyfinApi) {
-        override fun equals(other: Any?): Boolean = other is ApiIdentity && api === other.api
-        override fun hashCode(): Int = System.identityHashCode(api)
-    }
-
-    private data class CursorKey(
-        val api: ApiIdentity,
-        val userId: String,
-        val query: ItemsQuery,
-        val libraries: List<LibraryRef>,
-        val suffix: String,
-        val artists: Boolean
-    )
-
-    private class SourceState {
-        val buffer = ArrayDeque<JellyfinItem>()
-        var fetched = 0
-        var total = 0
-        var exhausted = false
-    }
-
-    private class CursorState(sourceCount: Int) {
-        val mutex = Mutex()
-        var sources = List(sourceCount) { SourceState() }
-            private set
-        val merged = mutableListOf<JellyfinItem>()
-        val seen = HashSet<String>()
-
-        fun reset() {
-            sources = List(sources.size) { SourceState() }
-            merged.clear()
-            seen.clear()
-        }
-
-        fun response(q: ItemsQuery, failed: Set<Int>): ItemsResponse = ItemsResponse(
-            items = merged.drop(q.startIndex).take(q.limit),
-            totalRecordCount = sources.filterIndexed { index, _ -> index !in failed }.sumOf { it.total },
-            startIndex = q.startIndex
-        )
-
-        fun nextItem(comparator: Comparator<JellyfinItem>, failed: Set<Int>): JellyfinItem? {
-            var smallest: Int? = null
-            for ((index, source) in sources.withIndex()) {
-                if (index in failed || source.buffer.isEmpty()) continue
-                val previous = smallest
-                if (previous == null || comparator.compare(source.buffer.first(),
-                        sources[previous].buffer.first()) < 0) smallest = index
-            }
-            return smallest?.let { sources[it].buffer.removeFirst() }
-        }
-    }
-
-    private suspend fun cursorPage(
-        api: JellyfinApi,
-        userId: String,
-        q: ItemsQuery,
-        libs: List<LibraryRef>,
-        artists: Boolean = false,
-        sourceCount: Int = libs.size,
-        fetch: suspend (source: Int, offset: Int, limit: Int) -> ItemsResponse
-    ): ItemsResponse {
-        val key = CursorKey(ApiIdentity(api), userId, q.copy(startIndex = 0, limit = 0),
-            libs.toList(), cacheSuffix(), artists)
-        val state = synchronized(cursorCacheLock) {
-            cursors.getOrPut(key) { CursorState(sourceCount) }.also {
-                while (cursors.size > MAX_CURSOR_SHAPES) cursors.remove(cursors.keys.first())
-            }
-        }
-        return state.mutex.withLock {
-            try {
-                if (q.startIndex == 0) state.reset()
-                val failed = mutableMapOf<Int, Throwable>()
-                mergeForward(state, q, failed, fetch)
-                state.response(q, failed.keys).also {
-                    if (failed.isNotEmpty()) discardCursor(key, state)
-                }
-            } catch (e: Throwable) {
-                discardCursor(key, state)
-                throw e
-            }
-        }
-    }
-
-    private fun discardCursor(key: CursorKey, state: CursorState) {
-        synchronized(cursorCacheLock) {
-            if (cursors[key] === state) cursors.remove(key)
-        }
-        state.reset()
-    }
-
-    private suspend fun mergeForward(
-        state: CursorState,
-        q: ItemsQuery,
-        failed: MutableMap<Int, Throwable>,
-        fetch: suspend (source: Int, offset: Int, limit: Int) -> ItemsResponse
-    ) {
-        val comparator = requireNotNull(comparatorFor(q.sortBy, q.sortOrder))
-        while (state.merged.size.toLong() < q.startIndex.toLong() + q.limit) {
-            val restart = fillSources(state, q.limit, comparator, failed, fetch)
-            if (failed.size == state.sources.size) throw failed.values.first()
-            if (restart) {
-                // Rebuild the page without failed sources; never retain a partial cursor.
-                state.reset()
-                continue
-            }
-            val item = state.nextItem(comparator, failed.keys) ?: break
-            // Duplicate ids refer to the same item and carry identical comparator fields.
-            if (state.seen.add(item.id)) state.merged.add(item)
-        }
-    }
-
-    private suspend fun fillSources(
-        state: CursorState,
-        limit: Int,
-        comparator: Comparator<JellyfinItem>,
-        failed: MutableMap<Int, Throwable>,
-        fetch: suspend (source: Int, offset: Int, limit: Int) -> ItemsResponse
-    ): Boolean {
-        var restart = false
-        for ((index, source) in state.sources.withIndex()) {
-            if (index in failed || source.exhausted || source.buffer.isNotEmpty()) continue
-            val count = limit.coerceAtMost(MAX_FETCH_PER_LIBRARY - source.fetched)
-            try {
-                val response = fetch(index, source.fetched, count)
-                val rows = response.items.take(count).sortedWith(comparator)
-                source.buffer.addAll(rows)
-                source.fetched += rows.size
-                source.total = response.totalRecordCount
-                source.exhausted = rows.isEmpty() || source.fetched >= source.total ||
-                    source.fetched >= MAX_FETCH_PER_LIBRARY
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "paging source $index query failed: ${e.message}")
-                failed[index] = e
-                restart = true
-            }
-        }
-        return restart
-    }
-
-    /** Throttle: log the strategy once per distinct request shape, not per page. */
-    @Volatile
-    private var lastLogSignature: String? = null
 
     /** All parameters of a browse query, in the shape JellyfinApi.getItems takes. */
     data class ItemsQuery(
@@ -254,7 +93,7 @@ object LibraryFilter {
      * the emulator. Unknown/absent collectionType is always included, because a
      * mixed-content library can legitimately hold music.
      */
-    private fun librariesFor(includeItemTypes: String?): List<LibraryRef> {
+    internal fun librariesFor(includeItemTypes: String?): List<LibraryRef> {
         val libs = visibleLibraries()
         val wanted = includeItemTypes
             ?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }
@@ -341,6 +180,9 @@ object LibraryFilter {
         }
     }
 
+    internal val sessionGenerationSnapshot: Long
+        get() = synchronized(libraryListCommitLock) { sessionGeneration }
+
     /** Invalidates any in-flight library-list refresh started under an earlier session. */
     fun onSessionChanged() {
         synchronized(libraryListCommitLock) {
@@ -349,7 +191,7 @@ object LibraryFilter {
             lastLibraryListUserId = null
             lastLibraryListRefreshedAtMs = 0L
         }
-        synchronized(cursorCacheLock) { cursors = newCursorCache() }
+        cursorStore.resetCursors()
     }
 
     /**
@@ -358,111 +200,8 @@ object LibraryFilter {
      * to a known id set (Atmos hydration) is passed through untouched — that is
      * a direct item lookup, not a browse.
      */
-    suspend fun queryItems(api: JellyfinApi, userId: String, q: ItemsQuery): ItemsResponse {
-        // Playlists are user-owned virtual content, not library content: hiding
-        // a music library must not hide the playlists tab.
-        if (!isActive() || q.parentId != null || q.ids != null || q.includeItemTypes == "Playlist") {
-            return api.getItems(
-                userId = userId,
-                includeItemTypes = q.includeItemTypes,
-                excludeItemTypes = q.excludeItemTypes,
-                genres = q.genres,
-                filters = q.filters,
-                enableUserData = q.enableUserData,
-                recursive = q.recursive,
-                parentId = q.parentId,
-                artistIds = q.artistIds,
-                albumArtistIds = q.albumArtistIds,
-                searchTerm = q.searchTerm,
-                ids = q.ids,
-                sortBy = q.sortBy,
-                sortOrder = q.sortOrder,
-                limit = q.limit,
-                startIndex = q.startIndex,
-                fields = q.fields,
-                imageTypeLimit = q.imageTypeLimit,
-                nameStartsWithOrGreater = q.nameStartsWithOrGreater
-            )
-        }
-        val libs = librariesFor(q.includeItemTypes)
-        if (libs.isEmpty()) {
-            // Everything hidden: return nothing rather than falling back to an
-            // unfiltered query that would show what the user just switched off.
-            Log.w(TAG, "all libraries hidden — returning empty result for ${q.includeItemTypes}")
-            return ItemsResponse()
-        }
-        if (q.limit > 0 && q.sortBy in INCREMENTAL_CURSOR_SORTS && q.searchTerm == null) {
-            val cursorQuery = q.copy(fields = withSortName(q.fields))
-            val playlists = q.includeItemTypes?.contains("Playlist", ignoreCase = true) == true
-            logStrategy(q.includeItemTypes, libs)
-            return cursorPage(api, userId, q, libs, sourceCount = libs.size + if (playlists) 1 else 0) { index, offset, count ->
-                if (index < libs.size) {
-                    queryItems(api, userId, cursorQuery.copy(parentId = libs[index].id, startIndex = offset, limit = count))
-                } else {
-                    queryItems(api, userId, ItemsQuery(includeItemTypes = "Playlist", filters = q.filters,
-                        enableUserData = q.enableUserData, searchTerm = q.searchTerm, sortBy = q.sortBy,
-                        sortOrder = q.sortOrder, limit = count, startIndex = offset, fields = cursorQuery.fields,
-                        imageTypeLimit = q.imageTypeLimit, nameStartsWithOrGreater = q.nameStartsWithOrGreater))
-                }
-            }
-        }
-        val perLibraryLimit = (q.startIndex + q.limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
-        val fields = fieldsForMerge(q.fields, q.sortBy)
-        val responses = libs.map { lib ->
-            runCatching {
-                api.getItems(
-                    userId = userId,
-                    includeItemTypes = q.includeItemTypes,
-                    excludeItemTypes = q.excludeItemTypes,
-                    genres = q.genres,
-                    filters = q.filters,
-                    enableUserData = q.enableUserData,
-                    recursive = q.recursive,
-                    parentId = lib.id,
-                    artistIds = q.artistIds,
-                    albumArtistIds = q.albumArtistIds,
-                    searchTerm = q.searchTerm,
-                    ids = q.ids,
-                    sortBy = q.sortBy,
-                    sortOrder = q.sortOrder,
-                    limit = perLibraryLimit,
-                    startIndex = 0,
-                    fields = fields,
-                    imageTypeLimit = q.imageTypeLimit,
-                    nameStartsWithOrGreater = q.nameStartsWithOrGreater
-                )
-            }.onFailure {
-                if (it is CancellationException) throw it
-                Log.w(TAG, "library \"${lib.name}\" (${lib.id}) query failed: ${it.message}")
-            }
-        }
-        // Mixed-type queries (search) also ask for Playlists, which live in the
-        // server's virtual playlists view rather than inside a music library —
-        // without this they would vanish from results once anything is hidden.
-        val playlists = if (q.includeItemTypes?.contains("Playlist", ignoreCase = true) == true) {
-            listOf(
-                runCatching {
-                    api.getItems(
-                        userId = userId,
-                        includeItemTypes = "Playlist",
-                        filters = q.filters,
-                        enableUserData = q.enableUserData,
-                        recursive = true,
-                        searchTerm = q.searchTerm,
-                        sortBy = q.sortBy,
-                        sortOrder = q.sortOrder,
-                        limit = perLibraryLimit,
-                        startIndex = 0,
-                        fields = fields,
-                        imageTypeLimit = q.imageTypeLimit,
-                        nameStartsWithOrGreater = q.nameStartsWithOrGreater
-                    )
-                }.onFailure { if (it is CancellationException) throw it }
-            )
-        } else emptyList()
-        logStrategy(q.includeItemTypes, libs)
-        return merge(successfulResponses(responses + playlists), q)
-    }
+    suspend fun queryItems(api: JellyfinApi, userId: String, q: ItemsQuery): ItemsResponse =
+        queryItemsImpl(api, userId, q)
 
     /**
      * Bounded variant of [queryItems] for latency-sensitive callers such as the TV
@@ -475,90 +214,7 @@ object LibraryFilter {
         userId: String,
         q: ItemsQuery,
         timeoutMs: Long
-    ): ItemsResponse? {
-        if (timeoutMs <= 0L) return null
-        if (!isActive() || q.parentId != null) {
-            return withTimeoutOrNull(timeoutMs) { queryItems(api, userId, q) }
-        }
-        val libs = librariesFor(q.includeItemTypes)
-        if (libs.isEmpty()) {
-            Log.w(TAG, "all libraries hidden — returning empty result for ${q.includeItemTypes}")
-            return ItemsResponse()
-        }
-        val perLibraryLimit = (q.startIndex + q.limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
-        val fields = fieldsForMerge(q.fields, q.sortBy)
-        val includePlaylists = q.includeItemTypes?.contains("Playlist", ignoreCase = true) == true
-        val completed = Collections.synchronizedList(mutableListOf<Result<ItemsResponse>>())
-
-        val finishedInTime = withTimeoutOrNull(timeoutMs) {
-            coroutineScope {
-                val jobs = libs.map { lib ->
-                    async {
-                        val result = runCatching {
-                            api.getItems(
-                                userId = userId,
-                                includeItemTypes = q.includeItemTypes,
-                                excludeItemTypes = q.excludeItemTypes,
-                                genres = q.genres,
-                                filters = q.filters,
-                                enableUserData = q.enableUserData,
-                                recursive = q.recursive,
-                                parentId = lib.id,
-                                artistIds = q.artistIds,
-                                albumArtistIds = q.albumArtistIds,
-                                searchTerm = q.searchTerm,
-                                ids = q.ids,
-                                sortBy = q.sortBy,
-                                sortOrder = q.sortOrder,
-                                limit = perLibraryLimit,
-                                startIndex = 0,
-                                fields = fields,
-                                imageTypeLimit = q.imageTypeLimit,
-                                nameStartsWithOrGreater = q.nameStartsWithOrGreater
-                            )
-                        }.onFailure {
-                            if (it is CancellationException) throw it
-                            Log.w(TAG, "library \"${lib.name}\" (${lib.id}) query failed: ${it.message}")
-                        }
-                        completed.add(result)
-                    }
-                } + if (includePlaylists) {
-                    listOf(async {
-                        val result = runCatching {
-                            api.getItems(
-                                userId = userId,
-                                includeItemTypes = "Playlist",
-                                filters = q.filters,
-                                enableUserData = q.enableUserData,
-                                recursive = true,
-                                searchTerm = q.searchTerm,
-                                sortBy = q.sortBy,
-                                sortOrder = q.sortOrder,
-                                limit = perLibraryLimit,
-                                startIndex = 0,
-                                fields = fields,
-                                imageTypeLimit = q.imageTypeLimit,
-                                nameStartsWithOrGreater = q.nameStartsWithOrGreater
-                            )
-                        }.onFailure { if (it is CancellationException) throw it }
-                        completed.add(result)
-                    })
-                } else emptyList()
-                jobs.awaitAll()
-            }
-            true
-        } != null
-
-        val snapshot = synchronized(completed) { completed.toList() }
-        if (finishedInTime) {
-            logStrategy(q.includeItemTypes, libs)
-            return merge(successfulResponses(snapshot), q)
-        }
-        val partial = snapshot.mapNotNull { it.getOrNull() }
-        if (partial.isEmpty()) return null
-        val merged = merge(partial, q)
-        return merged.takeIf { it.items.isNotEmpty() }
-    }
+    ): ItemsResponse? = queryItemsBoundedImpl(api, userId, q, timeoutMs)
 
     /** Same treatment for the album-artist endpoint (Artists tab + Home shelf). */
     suspend fun queryAlbumArtists(
@@ -571,121 +227,16 @@ object LibraryFilter {
         fields: String = "PrimaryImageAspectRatio",
         imageTypeLimit: Int = 1,
         nameStartsWithOrGreater: String? = null
-    ): ItemsResponse {
-        if (!isActive()) {
-            return api.getAlbumArtists(
-                userId = userId, sortBy = sortBy, sortOrder = sortOrder,
-                limit = limit, startIndex = startIndex,
-                fields = fields, imageTypeLimit = imageTypeLimit,
-                nameStartsWithOrGreater = nameStartsWithOrGreater
-            )
-        }
-        val libs = librariesFor("MusicArtist")
-        if (libs.isEmpty()) {
-            Log.w(TAG, "all music libraries hidden — returning empty artist result")
-            return ItemsResponse()
-        }
-        if (limit > 0 && sortBy in INCREMENTAL_CURSOR_SORTS) {
-            logStrategy("MusicArtist", libs)
-            return cursorPage(api, userId, ItemsQuery(sortBy = sortBy, sortOrder = sortOrder,
-                limit = limit, startIndex = startIndex, fields = fields, imageTypeLimit = imageTypeLimit,
-                nameStartsWithOrGreater = nameStartsWithOrGreater),
-                libs, artists = true) { index, offset, count ->
-                api.getAlbumArtists(userId = userId, sortBy = sortBy, sortOrder = sortOrder,
-                    limit = count, startIndex = offset, fields = withSortName(fields), imageTypeLimit = imageTypeLimit,
-                    parentId = libs[index].id, nameStartsWithOrGreater = nameStartsWithOrGreater)
-            }
-        }
-        val perLibraryLimit = (startIndex + limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
-        val mergeFields = fieldsForMerge(fields, sortBy)
-        val responses = libs.map { lib ->
-            runCatching {
-                api.getAlbumArtists(
-                    userId = userId, sortBy = sortBy, sortOrder = sortOrder,
-                    limit = perLibraryLimit, startIndex = 0,
-                    fields = mergeFields, imageTypeLimit = imageTypeLimit,
-                    parentId = lib.id, nameStartsWithOrGreater = nameStartsWithOrGreater
-                )
-            }.onFailure {
-                if (it is CancellationException) throw it
-                Log.w(TAG, "library \"${lib.name}\" artist query failed: ${it.message}")
-            }
-        }
-        logStrategy("MusicArtist", libs)
-        return merge(successfulResponses(responses), ItemsQuery(sortBy = sortBy, sortOrder = sortOrder,
-            limit = limit, startIndex = startIndex))
-    }
-
-    private fun successfulResponses(results: List<Result<ItemsResponse>>): List<ItemsResponse> {
-        // An unreadable library must not kill the whole screen. Keep any answered
-        // page (including playlists); only a total failure must remain retryable.
-        val responses = results.mapNotNull { it.getOrNull() }
-        if (responses.isEmpty()) results.firstOrNull()?.getOrThrow()
-        return responses
-    }
-
-    /** Jellyfin omits DateCreated unless requested; the merge comparator needs it. */
-    private fun fieldsForMerge(fields: String, sortBy: String): String {
-        if (!sortBy.contains("DateCreated", ignoreCase = true) ||
-            fields.split(',').any { it.trim().equals("DateCreated", ignoreCase = true) }
-        ) return fields
-        return if (fields.isBlank()) "DateCreated" else "$fields,DateCreated"
-    }
-
-    /** Merge per-library pages: honour the requested sort, then the page window. */
-    private fun merge(responses: List<ItemsResponse>, q: ItemsQuery): ItemsResponse {
-        if (responses.isEmpty()) return ItemsResponse()
-        val all = responses.flatMap { it.items }.distinctBy { it.id }
-        val total = responses.sumOf { it.totalRecordCount }
-        val ordered = comparatorFor(q.sortBy, q.sortOrder)?.let { all.sortedWith(it) } ?: all
-        val page = ordered.drop(q.startIndex).take(q.limit)
-        return ItemsResponse(items = page, totalRecordCount = total, startIndex = q.startIndex)
-    }
-
-    private fun withSortName(fields: String): String =
-        if (fields.split(',').any { it.trim().equals("SortName", ignoreCase = true) }) fields
-        else listOf(fields, "SortName").filter { it.isNotBlank() }.joinToString(",")
-
-    /**
-     * Re-creates the server's ordering for the sort the caller asked for. Each
-     * per-library response is already sorted, so this only has to interleave
-     * them — i.e. compare on the same field the server sorted on. Sort fields
-     * we cannot reproduce (Random) return null and keep the server order.
-     */
-    private fun comparatorFor(sortBy: String, sortOrder: String): Comparator<JellyfinItem>? {
-        val desc = sortOrder.equals("Descending", ignoreCase = true)
-        val selectors: Array<(JellyfinItem) -> Comparable<*>?> = when {
-            sortBy.contains("Random", ignoreCase = true) -> return null
-            sortBy.contains("DatePlayed", ignoreCase = true) -> arrayOf({ it.userData?.lastPlayedDate }, { it.name.lowercase() })
-            sortBy.contains("DateCreated", ignoreCase = true) -> arrayOf({ it.dateCreated }, { it.name.lowercase() })
-            sortBy.contains("Runtime", ignoreCase = true) -> arrayOf({ it.runTimeTicks }, { it.name.lowercase() })
-            sortBy.contains("PlayCount", ignoreCase = true) -> arrayOf({ it.userData?.playCount }, { it.name.lowercase() })
-            sortBy.contains("AlbumArtist", ignoreCase = true) -> arrayOf({ it.albumArtist?.lowercase() ?: it.name.lowercase() }, { it.name.lowercase() })
-            sortBy.contains("Album", ignoreCase = true) -> arrayOf({ it.album?.lowercase() ?: it.name.lowercase() }, { it.name.lowercase() })
-            else -> arrayOf({ it.sortName?.lowercase() ?: it.name.lowercase() })
-        }
-        val cmp = Comparator<JellyfinItem> { a, b -> compareValuesBy(a, b, *selectors) }
-        return if (desc) cmp.reversed() else cmp
-    }
-
-    /** One AURA_LIBS line per distinct query shape, listing ids + strategy. */
-    private fun logStrategy(itemTypes: String?, libs: List<LibraryRef>) {
-        val signature = "$itemTypes|${libs.joinToString(",") { it.id }}"
-        if (signature == lastLogSignature) return
-        lastLogSignature = signature
-        Log.i(
-            TAG,
-            "strategy=per-library types=${itemTypes ?: "*"} visible=[${libs.joinToString(",") { it.id }}]" +
-                " hidden=[${hidden().sorted().joinToString(",")}]"
-        )
-    }
+    ): ItemsResponse = queryAlbumArtistsImpl(
+        api, userId, sortBy, sortOrder, limit, startIndex, fields, imageTypeLimit, nameStartsWithOrGreater
+    )
 
     /** Startup / settings-time breadcrumb: who is visible and who is hidden. */
     fun logState() {
         val libs = Prefs.knownLibraries
         val hiddenIds = hidden()
         Log.i(
-            TAG,
+            LIBS_TAG,
             if (hiddenIds.isEmpty()) {
                 "strategy=single (no hidden libraries) known=[${libs.joinToString(",") { it.id }}]"
             } else {
@@ -698,14 +249,11 @@ object LibraryFilter {
 
     /** Call after any change of the hidden set / library list. */
     fun clearCaches() {
-        synchronized(cursorCacheLock) { cursors = newCursorCache() }
+        cursorStore.resetCursors()
         synchronized(libraryListCommitLock) {
             lastLibraryListApi = null
             lastLibraryListUserId = null
             lastLibraryListRefreshedAtMs = 0L
         }
-        LibraryCache.clear()
-        PagedLibrary.clear()
-        AtmosCatalog.clear()
     }
 }

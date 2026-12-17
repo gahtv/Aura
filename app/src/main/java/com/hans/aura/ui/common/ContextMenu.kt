@@ -24,16 +24,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.composed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 import com.hans.aura.AuraApp
 import com.hans.aura.model.Track
 import com.hans.aura.ui.theme.AuraColors
@@ -64,39 +65,59 @@ data class ContextAction(
     val name: String,
     @param:StringRes val label: Int,
     val icon: Int? = null,
-    val onSelect: () -> Unit
+    val loadPicker: (suspend () -> List<Track>?)? = null,
+    val onSelect: () -> Unit = {}
 )
 
 /** What a long-press opens: title, subtitle and the available actions. */
 data class ContextMenuSpec(
     val title: String,
     val subtitle: String? = null,
-    val actions: List<ContextAction>
+    val actions: List<ContextAction>,
+    val restoreFocus: (() -> Unit)? = null
 )
 
 /** Global host: any screen can open the menu; AppRoot renders it on top. */
 object ContextMenuHost {
     var current by mutableStateOf<ContextMenuSpec?>(null)
     var pickerTracks by mutableStateOf<List<Track>?>(null)
-    // The focusable that long-pressed the menu open (its OWN requester, the
-    // row/card focusKeeper entry). Dismissal hands focus straight back to it:
+    // The focusable that long-pressed the menu open. Dismissal returns to it:
     // cleared focus used to fall to the nav rail, which expands on focus
     // (user-reported now that the rail stays pinned while overlays are up).
     var lastInvoker: FocusRequester? = null
     // The menu's invoker, carried over when an action replaces the menu with
     // the playlist picker: closing the picker hands focus back to it too.
     var pickerInvoker: FocusRequester? = null
+    internal var pickerRestoreFocus: (() -> Unit)? = null
 
     fun open(spec: ContextMenuSpec) {
         android.util.Log.d("AURA_MENU", "host.open \"${spec.title}\" actions=${spec.actions.map { it.name }}")
         current = spec
     }
-    fun openPicker(tracks: List<Track>, invoker: FocusRequester? = null) {
+    fun openPicker(tracks: List<Track>, invoker: FocusRequester? = null, restoreFocus: (() -> Unit)? = null) {
         android.util.Log.d("AURA_MENU", "picker open for ${tracks.size} track(s): ${tracks.map { it.name }}")
         pickerInvoker = invoker
+        pickerRestoreFocus = restoreFocus
         pickerTracks = tracks
+        current = null
+        lastInvoker = null
     }
-    fun close() { current = null; pickerTracks = null; lastInvoker = null; pickerInvoker = null }
+    fun close() {
+        val main = android.os.Looper.getMainLooper()
+        if (main != null && android.os.Looper.myLooper() != main) {
+            android.os.Handler(main).post { clear() }
+        } else {
+            clear()
+        }
+    }
+
+    private fun clear() {
+        current = null
+        pickerTracks = null
+        lastInvoker = null
+        pickerInvoker = null
+        pickerRestoreFocus = null
+    }
 }
 
 /**
@@ -109,7 +130,7 @@ object ContextMenuHost {
  */
 fun Modifier.contextMenuKeys(
     onLongPress: (() -> Unit)?,
-    // The long-pressed node's own focus requester (its focusKeeper entry).
+    // The long-pressed node's own focus requester.
     // Recorded when the long-press fires so menu dismissal can hand focus
     // straight back; null for non-menu long-presses (e.g. remove chips).
     invoker: FocusRequester? = null,
@@ -167,9 +188,18 @@ fun Modifier.contextMenuKeys(
  * action is focused on open, BACK dismisses.
  */
 @Composable
-fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
+fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) = OverlayFocusScope(spec) {
+    ContextMenuContent(spec, ContextMenuHost.lastInvoker, onDismiss)
+}
+
+@Composable
+private fun ContextMenuContent(spec: ContextMenuSpec, invoker: FocusRequester?, onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
-    val firstFocus = remember { FocusRequester() }
+    val focus = rememberOverlayFocus("context_menu")
+    val scope = rememberCoroutineScope()
+    var preparing by remember(spec) { mutableStateOf(false) }
+    var pickerError by remember(spec) { mutableStateOf(false) }
+    val actions = spec.actions.ifEmpty { listOf(ContextAction("Close", R.string.action_close) {}) }
     // The opening hold started off-menu. Only accept repeats and releases
     // that match a fresh key-down received by this menu.
     val pressedOk = remember(spec) { mutableSetOf<Pair<Key, Int>>() }
@@ -188,19 +218,16 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
             else -> false
         }
     }
+    focus.Entry("action:0", spec)
 
-    LaunchedEffect(Unit) {
-        firstFocus.requestFocusOnFrame()
-    }
-
-    Box(Modifier.fillMaxSize().background(AuraColors.Scrim).then(swallowOk)) {
+    Box(Modifier.fillMaxSize().focusTraceRegion("context_menu").background(AuraColors.Scrim).then(swallowOk)) {
         Column(
             Modifier
                 .align(Alignment.Center)
                 .widthIn(max = AuraSizes.contextMenuWidth)
                 .clip(AuraShapes.sheet)
                 .background(Surface)
-                .focusProperties { onExit = { cancelFocusChange() } }
+                .overlayInputTrap()
                 .padding(AuraSpacing.lg)
         ) {
             androidx.tv.material3.Text(spec.title, fontSize = AuraTypography.title, color = TextPrimary,
@@ -209,21 +236,45 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
                 androidx.tv.material3.Text(it, fontSize = AuraTypography.label, color = TextSecondary,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
+            if (preparing || pickerError) {
+                androidx.tv.material3.Text(
+                    stringResource(if (preparing) R.string.menu_loading_tracks else R.string.menu_tracks_failed),
+                    color = TextSecondary
+                )
+            }
             Spacer(Modifier.height(AuraSpacing.md))
             Column(
                 Modifier
                     .verticalScroll(rememberScrollState())
                     .fillMaxHeight(0.7f)
             ) {
-                spec.actions.forEachIndexed { i, action ->
+                actions.forEachIndexed { i, action ->
                     MenuAction(
                         label = stringResource(action.label),
                         icon = action.icon,
-                        modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
+                        modifier = focus.target(
+                            "action:$i",
+                            up = (i - 1).takeIf { it >= 0 }?.let { "action:$it" },
+                            down = (i + 1).takeIf { it < actions.size }?.let { "action:$it" }
+                        )
                     ) {
-                        android.util.Log.d("AURA_MENU", "select[$i]=${action.name}")
-                        onDismiss()
-                        action.onSelect()
+                        if (!preparing) {
+                            android.util.Log.d("AURA_MENU", "select[$i]=${action.name}")
+                            val load = action.loadPicker
+                            if (load == null) {
+                                onDismiss()
+                                action.onSelect()
+                            } else {
+                                preparing = true
+                                pickerError = false
+                                scope.launch {
+                                    val tracks = load()
+                                    preparing = false
+                                    if (tracks.isNullOrEmpty()) pickerError = true
+                                    else ContextMenuHost.openPicker(tracks, invoker, spec.restoreFocus)
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(AuraSpacing.xxs))
                 }
@@ -243,35 +294,37 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
  */
 @Composable
 fun ContextMenuHosts(app: AuraApp) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun restoreInvoker(invoker: FocusRequester?) {
-        if (invoker == null) return
-        // Claim the invoker BEFORE the overlay leaves composition. A direct
-        // grant bypasses the menu's exit trap, so the disposal focus search
-        // finds an already-focused node and never falls through to the rail
-        // — which expands on focus, even for a single frame.
-        val granted = try { invoker.requestFocus() } catch (_: IllegalStateException) { false }
-        if (!granted) scope.launch { invoker.requestFocusOnFrame() }
-    }
-    ContextMenuHost.current?.let { spec ->
-        ContextMenuOverlay(spec) {
-            val invoker = ContextMenuHost.lastInvoker
-            ContextMenuHost.lastInvoker = null
-            restoreInvoker(invoker)
-            ContextMenuHost.current = null
+    val spec = ContextMenuHost.current
+    val tracks = ContextMenuHost.pickerTracks
+    val invoker = if (tracks != null) ContextMenuHost.pickerInvoker else ContextMenuHost.lastInvoker
+    val runtime = LocalFocusRuntime.current
+    var compatibilityReturn by remember { mutableStateOf<FocusRequester?>(null) }
+    LaunchedEffect(spec, tracks, compatibilityReturn) {
+        if (spec == null && tracks == null) {
+            compatibilityReturn?.tryRequestFocus()
+            compatibilityReturn = null
         }
     }
-    ContextMenuHost.pickerTracks?.let { tracks ->
-        com.hans.aura.ui.playlist.PlaylistPickerDialog(
-            app = app,
-            tracksToAdd = tracks,
-            onDismiss = {
-                val invoker = ContextMenuHost.pickerInvoker
-                ContextMenuHost.pickerInvoker = null
-                restoreInvoker(invoker)
-                ContextMenuHost.pickerTracks = null
+    if (spec != null || tracks != null) {
+        val authoredReturn = if (tracks != null) ContextMenuHost.pickerRestoreFocus else spec?.restoreFocus
+        OverlayFocusScope(Unit, invoker, restoreAfterFrame = true, authoredReturn = authoredReturn) {
+            if (tracks != null) {
+                com.hans.aura.ui.playlist.PlaylistPickerContent(app, tracks) {
+                    if (runtime == null) compatibilityReturn = invoker
+                    ContextMenuHost.pickerInvoker = null
+                    ContextMenuHost.pickerRestoreFocus = null
+                    ContextMenuHost.pickerTracks = null
+                }
+            } else if (spec != null) {
+                key(spec) {
+                    ContextMenuContent(spec, invoker) {
+                        if (runtime == null) compatibilityReturn = invoker
+                        ContextMenuHost.lastInvoker = null
+                        ContextMenuHost.current = null
+                    }
+                }
             }
-        )
+        }
     }
 }
 

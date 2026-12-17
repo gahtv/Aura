@@ -53,14 +53,17 @@ class LibraryViewModelTest {
     private val queries = Channel<LibraryFilter.ItemsQuery>(Channel.UNLIMITED)
     private var atmosScan = CompletableDeferred<Set<String>>(emptySet())
     private lateinit var app: AuraApp
+    private val libraryCache get() = app.container.session.libraryCache
+    private val pagedLibrary get() = app.container.session.pagedLibrary
+    private val favorites get() = app.container.session.favorites
 
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = ApplicationProvider.getApplicationContext()
         AtmosFilter.setEnabled(false)
-        LibraryCache.clear()
-        PagedLibrary.clear()
+        libraryCache.clear()
+        pagedLibrary.clear()
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val id = "test"
@@ -80,8 +83,8 @@ class LibraryViewModelTest {
         store.clear()
         app.jellyfin.auth.clear()
         MusicSources.reset()
-        LibraryCache.clear()
-        PagedLibrary.clear()
+        libraryCache.clear()
+        pagedLibrary.clear()
         Dispatchers.resetMain()
     }
 
@@ -94,7 +97,7 @@ class LibraryViewModelTest {
         withTimeout(5000) { first.state.first { !it.loading && it.items.isNotEmpty() } }
         val key = first.state.value.cacheKey
         store.clear()
-        PagedLibrary.clear()
+        pagedLibrary.clear()
         val restored = model()
         withTimeout(5000) { restored.state.first { it.items == cached.toDomainItems() } }
         val live = listOf(JellyfinItem(id = "inserted", type = "MusicAlbum")) + (0 until 120).map { JellyfinItem(id = "$it", type = "MusicAlbum") }
@@ -109,7 +112,7 @@ class LibraryViewModelTest {
         assertEquals(live.map { it.id }, restored.state.value.items.map { it.id })
         assertEquals(restored.state.value.total, restored.state.value.items.size)
         assertFalse(restored.state.value.loading)
-        assertEquals(live, PagedLibrary.get(key)?.items)
+        assertEquals(live, pagedLibrary.get(key)?.items)
     }
 
     @Test
@@ -156,12 +159,12 @@ class LibraryViewModelTest {
         withTimeout(5000) { model.state.first { !it.loading } }
         try {
             // Another test may have left the sort on Random, with that empty page stored.
-            PagedLibrary.clear()
+            pagedLibrary.clear()
             model.onSortClick(SortMode.RANDOM)
             val drawn = listOf("3", "1", "2").map { JellyfinItem(id = it, type = "MusicAlbum") }
             withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = drawn, totalRecordCount = 3))
             withTimeout(5000) { model.state.first { !it.loading && it.items.size == 3 } }
-            PagedLibrary.removeItems(setOf("1"))
+            pagedLibrary.removeItems(setOf("1"))
             model.onLibraryRevision(1)
             assertEquals(listOf("3", "2"), model.state.value.items.map { it.id })
             assertEquals(2, model.state.value.total)
@@ -237,28 +240,28 @@ class LibraryViewModelTest {
             val existing = JellyfinItem(id = "existing", type = "Playlist")
             val model = loadPlaylists(existing)
             val activeKey = model.state.value.cacheKey
-            assertEquals(listOf(existing), LibraryCache.peek(activeKey))
-            assertEquals(listOf(existing), PagedLibrary.get(activeKey)?.items)
+            assertEquals(listOf(existing), libraryCache.peek(activeKey))
+            assertEquals(listOf(existing), pagedLibrary.get(activeKey)?.items)
             val otherSortKey = "lib_playlists:$userId:DateCreated:true"
             val otherUserKey = "lib_playlists:${userId}2:SortName:false"
             val albumsKey = "lib_albums:$userId:SortName:false"
             for (key in listOf(otherSortKey, otherUserKey, albumsKey)) {
-                LibraryCache.put(key, listOf(existing))
-                PagedLibrary.put(key, listOf(existing), total = 1)
+                libraryCache.put(key, listOf(existing))
+                pagedLibrary.put(key, listOf(existing), total = 1)
             }
-            LibraryCache.put("home_playlists:$userId", listOf(existing))
+            libraryCache.put("home_playlists:$userId", listOf(existing))
             server.enqueue(MockResponse().setBody("""{"Id":"new"}"""))
 
             val created = app.container.media.createPlaylist(userId, "New playlist", listOf("track"))
 
-            assertNull(LibraryCache.peek("home_playlists:$userId"))
+            assertNull(libraryCache.peek("home_playlists:$userId"))
             for (key in listOf(activeKey, otherSortKey)) {
-                assertNull("Stale first page: $key", LibraryCache.peek(key))
-                assertNull("Stale accumulated pages: $key", PagedLibrary.get(key))
+                assertNull("Stale first page: $key", libraryCache.peek(key))
+                assertNull("Stale accumulated pages: $key", pagedLibrary.get(key))
             }
             for (key in listOf(otherUserKey, albumsKey)) {
-                assertEquals(listOf(existing), LibraryCache.peek(key))
-                assertEquals(listOf(existing), PagedLibrary.get(key)?.items)
+                assertEquals(listOf(existing), libraryCache.peek(key))
+                assertEquals(listOf(existing), pagedLibrary.get(key)?.items)
             }
             withTimeout(5000) { requests.receive() }.complete(
                 ItemsResponse(items = listOf(existing, JellyfinItem(id = created.id, name = created.name, type = "Playlist")), totalRecordCount = 2)
@@ -296,8 +299,8 @@ class LibraryViewModelTest {
                 stalePage.complete(ItemsResponse(items = listOf(JellyfinItem(id = "stale", type = "MusicAlbum")), totalRecordCount = 2))
                 withTimeout(5000) { pageJob.join() }
                 assertEquals(expected, model.state.value.items)
-                assertEquals(expectedWire, LibraryCache.peek(refreshed.cacheKey))
-                assertEquals(expectedWire, PagedLibrary.get(refreshed.cacheKey)?.items)
+                assertEquals(expectedWire, libraryCache.peek(refreshed.cacheKey))
+                assertEquals(expectedWire, pagedLibrary.get(refreshed.cacheKey)?.items)
             } finally {
                 stalePage.complete(ItemsResponse())
             }
@@ -322,14 +325,14 @@ class LibraryViewModelTest {
                 id = "liked-track", type = "Audio",
                 userData = com.hans.aura.data.UserData(isFavorite = true)
             )
-            assertEquals(listOf(likedWire), PagedLibrary.get(key)?.items)
+            assertEquals(listOf(likedWire), pagedLibrary.get(key)?.items)
             val filter = server.takeRequest(5, TimeUnit.SECONDS)?.requestUrl?.queryParameter("Filters")
             assertEquals("IsFavorite", filter)
 
             server.enqueue(MockResponse().setBody("""{"IsFavorite":false}"""))
-            assertEquals(false, Favorites.toggle(app.jellyfin.api, userId, likedTrack))
-            assertNull(LibraryCache.peek(key))
-            assertNull(PagedLibrary.get(key))
+            assertEquals(false, favorites.toggle(app.jellyfin.api, userId, likedTrack))
+            assertNull(libraryCache.peek(key))
+            assertNull(pagedLibrary.get(key))
 
             server.enqueue(MockResponse().setBody("""{"Items":[],"TotalRecordCount":0}"""))
             model.refreshIfEvicted()
@@ -341,9 +344,11 @@ class LibraryViewModelTest {
     @Test
     fun `playlists list favorites first in either direction, except at random`() = runBlocking {
         val model = model("Playlists")
+        val ascendingKey = model.state.value.cacheKey
         suspend fun nextSort(): Pair<String, String> {
             val query = withTimeout(5000) { queries.receive() }
             withTimeout(5000) { requests.receive() }.complete(ItemsResponse())
+            withTimeout(5000) { model.state.first { !it.loading && it.total == 0 } }
             return query.sortBy to query.sortOrder
         }
         assertEquals("IsFavoriteOrLiked,SortName" to "Descending,Ascending", nextSort())
@@ -351,7 +356,9 @@ class LibraryViewModelTest {
         assertEquals("IsFavoriteOrLiked,SortName" to "Descending,Descending", nextSort())
         model.onSortClick(SortMode.RANDOM)
         assertEquals("Random" to "Ascending", nextSort())
-        // The chosen sort outlives the model.
+        // Revisit Title with a cold cache so it makes a request.
+        pagedLibrary.evictWhere { it.startsWith(ascendingKey) }
+        libraryCache.evict(ascendingKey)
         model.onSortClick(SortMode.TITLE)
         assertEquals("Descending,Ascending", nextSort().second)
     }
@@ -364,15 +371,15 @@ class LibraryViewModelTest {
             val b = JellyfinItem(id = "b", type = "Playlist")
             val key = "lib_playlists:$userId:SortName:false"
             val randomKey = "lib_playlists:$userId:Random:false"
-            PagedLibrary.put(key, listOf(a, b), total = 2)
-            PagedLibrary.put(randomKey, listOf(b, a), total = 2)
+            pagedLibrary.put(key, listOf(a, b), total = 2)
+            pagedLibrary.put(randomKey, listOf(b, a), total = 2)
             val model = model("Playlists")
             assertEquals(listOf("a", "b"), model.state.value.items.map { it.id })
 
             server.enqueue(MockResponse().setBody("""{"IsFavorite":true}"""))
-            assertEquals(true, Favorites.toggle(app.jellyfin.api, userId, model.state.value.items[1]))
-            assertNull(PagedLibrary.get(key))
-            assertEquals("a shuffle stays as it was drawn", listOf(b, a), PagedLibrary.get(randomKey)?.items)
+            assertEquals(true, favorites.toggle(app.jellyfin.api, userId, model.state.value.items[1]))
+            assertNull(pagedLibrary.get(key))
+            assertEquals("a shuffle stays as it was drawn", listOf(b, a), pagedLibrary.get(randomKey)?.items)
             assertEquals(listOf("a", "b"), model.state.value.items.map { it.id })
 
             model.refreshIfEvicted()
@@ -389,11 +396,11 @@ class LibraryViewModelTest {
             val userId = server.signIn()
             val key = "lib_liked:$userId:SortName:false"
             val tracks = List(65) { JellyfinItem(id = "track-$it", type = "Audio") }
-            PagedLibrary.put(key, tracks, total = 90)
+            pagedLibrary.put(key, tracks, total = 90)
             val model = model("Tracks", likedOnly = true)
             assertEquals(tracks.toDomainItems(), model.state.value.items)
 
-            PagedLibrary.evictWhere { it == key }
+            pagedLibrary.evictWhere { it == key }
             model.refreshIfEvicted()
             assertEquals(tracks.toDomainItems(), model.state.value.items)
             val request = server.takeRequest(5, TimeUnit.SECONDS)?.requestUrl
@@ -417,7 +424,7 @@ class LibraryViewModelTest {
         withTimeout(5000) { requests.receive() }.complete(ItemsResponse(items = firstPage, totalRecordCount = live.size))
         withTimeout(5000) { model.state.first { it.items.size == 60 && !it.loading } }
 
-        PagedLibrary.evictWhere { it.startsWith(model.state.value.cacheKey) }
+        pagedLibrary.evictWhere { it.startsWith(model.state.value.cacheKey) }
         model.loadNextPage()
         val query = withTimeout(5000) { queries.receive() }
         val response = withTimeout(5000) { requests.receive() }

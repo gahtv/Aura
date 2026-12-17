@@ -11,6 +11,7 @@ import com.hans.aura.model.Track
 import com.hans.aura.data.HomePins
 import com.hans.aura.data.Mixes
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.hans.aura.data.SourceQueries
@@ -90,24 +91,17 @@ object ContextMenus {
         onOpenArtist: ((Artist) -> Unit)?,
         onOpenCollection: ((CollectionItem) -> Unit)?,
         onRemoveFromPlaylist: (() -> Unit)? = null,
-        playlistMove: PlaylistMove? = null
+        playlistMove: PlaylistMove? = null,
+        restoreFocus: (() -> Unit)? = null
     ): ContextMenuSpec {
-        // Captured while the menu is built: dismissing the menu clears it
-        // before an action runs.
-        val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
-            ContextAction("Add to playlist", R.string.menu_add_to_playlist, R.drawable.ic_playlist_add) {
-                // The picker replaces the menu: close it first or it keeps
-                // stealing key focus from the picker.
-                ContextMenuHost.current = null
-                ContextMenuHost.openPicker(listOf(track), invoker)
-            },
+            ContextAction("Add to playlist", R.string.menu_add_to_playlist, R.drawable.ic_playlist_add, loadPicker = { listOf(track) }),
             ContextAction("Play next", R.string.menu_play_next, R.drawable.ic_queue_play_next) { player.playNext(listOf(track)) },
             ContextAction("Add to queue", R.string.menu_add_to_queue, R.drawable.ic_queue_music) { player.addToQueue(listOf(track)) },
             // InstantMix from this track: GET /Items/{trackId}/InstantMix,
             // ~50 tracks replacing the queue (AURA_MIX breadcrumb in Mixes).
             ContextAction("Start radio", R.string.menu_start_radio, R.drawable.ic_radio) {
-                val userId = app.jellyfin.auth.session?.userId
+                val userId = SourceQueries.session()?.userId
                 if (userId == null) {
                     Log.w(TAG, "start radio skipped: no session")
                 } else {
@@ -141,7 +135,7 @@ object ContextMenus {
             actions.add(
                 ContextAction("View album", R.string.menu_view_album, R.drawable.ic_album) {
                     scope.launch {
-                        runCatching { SourceQueries.item(albumId) }
+                        runCatchingCancellable { SourceQueries.item(albumId) }
                             .onSuccess { (it as? CollectionItem)?.let(onOpenCollection) }
                             .onFailure { Log.w(TAG, "view album $albumId failed: ${it.message}") }
                     }
@@ -153,11 +147,12 @@ object ContextMenus {
         }
         // Liked songs sit FIRST — above "Play next" and above the playlist
         // reorder rows (inserted after them so nothing can push it down).
-        actions.add(0, favoriteAction(app, scope, track))
+        actions.add(0, favoriteAction(app, track))
         return ContextMenuSpec(
             title = track.name,
             subtitle = track.artistNames.ifBlank { null },
-            actions = actions
+            actions = actions,
+            restoreFocus = restoreFocus
         )
     }
 
@@ -168,48 +163,43 @@ object ContextMenus {
         album: CollectionItem,
         onOpenArtist: ((Artist) -> Unit)?,
         // Runs just before an unpin, while the pinned card still exists.
-        onUnpin: (() -> Unit)? = null
+        onUnpin: (() -> Unit)? = null,
+        onPin: (() -> Unit)? = null
     ): ContextMenuSpec {
-        val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
             ContextAction("Play next", R.string.menu_play_next, R.drawable.ic_queue_play_next) {
-                scope.launch { albumTracks(app, album)?.let { player.playNext(it) } }
+                scope.launch { albumTracks(album)?.let { player.playNext(it) } }
             },
             ContextAction("Add to queue", R.string.menu_add_to_queue, R.drawable.ic_queue_music) {
-                scope.launch { albumTracks(app, album)?.let { player.addToQueue(it) } }
+                scope.launch { albumTracks(album)?.let { player.addToQueue(it) } }
             },
-            ContextAction("Add to playlist", R.string.menu_add_to_playlist, R.drawable.ic_playlist_add) {
-                scope.launch {
-                    ContextMenuHost.current = null
-                    val tracks = albumTracks(app, album)
-                    if (tracks == null) {
-                        Log.w(TAG, "add album ${album.id} to playlist skipped: no tracks")
-                    } else {
-                        ContextMenuHost.openPicker(tracks, invoker)
-                    }
-                }
-            }
+            ContextAction("Add to playlist", R.string.menu_add_to_playlist, R.drawable.ic_playlist_add, loadPicker = { albumTracks(album) })
         )
         val artistId = (album as? Album)?.artists?.firstOrNull()?.id
         viewArtistAction(scope, artistId, onOpenArtist)?.let(actions::add)
-        if (album is Playlist) pinAction(app, album, onUnpin)?.let(actions::add)
+        if (album is Playlist) pinAction(app, album, onUnpin, onPin)?.let(actions::add)
         return ContextMenuSpec(
             title = album.name,
             subtitle = (album as? Album)?.let { it.albumArtist ?: it.artistNames.ifBlank { null } },
-            actions = listOf(favoriteAction(app, scope, album)) + actions
+            actions = listOf(favoriteAction(app, album)) + actions
         )
     }
 
-    private fun pinAction(app: AuraApp, playlist: Playlist, onUnpin: (() -> Unit)?): ContextAction? {
-        val session = app.jellyfin.auth.session ?: return null
-        val pinned = playlist.id in HomePins.ids(session)
+    private fun pinAction(
+        app: AuraApp,
+        playlist: Playlist,
+        onUnpin: (() -> Unit)?,
+        onPin: (() -> Unit)?
+    ): ContextAction? {
+        val session = SourceQueries.session() ?: return null
+        val pinned = playlist.id in HomePins.ids(session.serverUrl, session.userId)
         return ContextAction(
             if (pinned) "Unpin from Home" else "Pin to Home",
             if (pinned) R.string.home_unpin else R.string.home_pin,
             R.drawable.ic_push_pin
         ) {
-            if (pinned) onUnpin?.invoke()
-            HomePins.toggle(session, playlist.id)
+            if (pinned) onUnpin?.invoke() else onPin?.invoke()
+            HomePins.toggle(session.serverUrl, session.userId, playlist.id)
         }
     }
 
@@ -221,7 +211,7 @@ object ContextMenus {
         if (artistId == null || onOpenArtist == null) return null
         return ContextAction("View artist", R.string.menu_view_artist, R.drawable.ic_person) {
             scope.launch {
-                runCatching { SourceQueries.item(artistId) }
+                runCatchingCancellable { SourceQueries.item(artistId) }
                     .onSuccess { (it as? Artist)?.let(onOpenArtist) }
                     .onFailure { Log.w(TAG, "view artist $artistId failed: ${it.message}") }
             }
@@ -235,17 +225,18 @@ object ContextMenus {
      */
     private fun favoriteAction(
         app: AuraApp,
-        scope: CoroutineScope,
         item: com.hans.aura.model.MediaItem
     ): ContextAction {
-        val liked = com.hans.aura.data.Favorites.isFavorite(item)
+        val liked = app.container.session.favorites.isFavorite(item)
         return ContextAction(
             if (liked) "Remove from favorites" else "Add to favorites",
             if (liked) R.string.favorite_remove else R.string.favorite_add,
             if (liked) R.drawable.ic_favorite_fill1 else R.drawable.ic_favorite
         ) {
-            scope.launch {
-                val userId = app.jellyfin.auth.session?.userId
+            // Session mutation scope: dismissing the menu or leaving the screen must not
+            // cancel the write; sign-out / profile switch still cancels it on reset.
+            app.container.mutations.scope.launch {
+                val userId = SourceQueries.session()?.userId
                 if (userId == null) {
                     Log.w(TAG, "favourite toggle skipped: no session")
                 } else {
@@ -283,7 +274,7 @@ object ContextMenus {
             )
             return
         }
-        runCatching {
+        runCatchingCancellable {
             app.container.media.movePlaylistItemToVisibleIndex(
                 move.playlistId, move.itemId, newIndex
             )
@@ -304,12 +295,12 @@ object ContextMenus {
     }
 
     /** All audio tracks of an album/playlist, newest last (play order). */
-    private suspend fun albumTracks(app: AuraApp, album: CollectionItem): List<Track>? {
-        if (app.jellyfin.auth.session?.userId.isNullOrBlank()) {
+    private suspend fun albumTracks(album: CollectionItem): List<Track>? {
+        if (SourceQueries.session()?.userId.isNullOrBlank()) {
             Log.w(TAG, "album tracks ${album.id} skipped: no session")
             return null
         }
-        return runCatching {
+        return runCatchingCancellable {
             SourceQueries.tracklist(album.id)
         }.onFailure { Log.w(TAG, "album tracks ${album.id} failed: ${it.message}") }
             .getOrNull()

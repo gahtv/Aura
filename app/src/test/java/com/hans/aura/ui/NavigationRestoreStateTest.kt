@@ -8,7 +8,6 @@ import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.nav.StackEntry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,32 +79,32 @@ class NavigationRestoreStateTest {
     }
 
     // ---------------------------------------------------------------------
-    // Restored focus
+    // Restored stack
     // ---------------------------------------------------------------------
 
     @Test
-    fun restoredMultiEntryStackRequestsFocusForItsTopEntry() {
+    fun restoredMultiEntryStackKeepsItsTopEntryWithoutARailReturn() {
         val nav = restored(Screen.Home, collection)
-        assertTrue(nav.pendingFocus)
-        assertEquals(0, nav.focusTick)
+        assertEquals(collection, nav.top)
+        assertEquals(null, nav.railReturnFrom)
     }
 
     @Test
-    fun restoredSingleEntryHomeStackKeepsColdStartFocusBehavior() {
+    fun restoredSingleEntryHomeStackDoesNotRequestARailReturn() {
         val nav = restored(Screen.Home)
-        assertFalse(nav.pendingFocus)
-        assertEquals(0, nav.focusTick)
+        assertEquals(Screen.Home, nav.top)
+        assertEquals(null, nav.railReturnFrom)
     }
 
     @Test
-    fun startScreenOtherThanHomeRequestsFocusAndResumesItsLibraryCategory() {
+    fun startScreenOtherThanHomeResumesItsLibraryCategory() {
         val nav = restored(Screen.Playlists)
-        assertTrue(nav.pendingFocus)
+        assertEquals(Screen.Playlists, nav.top)
         assertEquals(Screen.Playlists, nav.lastLibraryTab)
 
         nav.back()
         assertEquals(Screen.Home, nav.top)
-        assertFalse(nav.pendingFocus)
+        assertEquals(null, nav.railReturnFrom)
     }
 
     @Test
@@ -119,11 +118,12 @@ class NavigationRestoreStateTest {
     }
 
     @Test
-    fun pushStillRequestsFocus() {
+    fun pushDoesNotRequestARailReturn() {
         val nav = restored(Screen.Home)
-        assertFalse(nav.pendingFocus)
+        assertEquals(null, nav.railReturnFrom)
 
         nav.push(Screen.Queue)
-        assertTrue(nav.pendingFocus)
+        assertEquals(Screen.Queue, nav.top)
+        assertEquals(null, nav.railReturnFrom)
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -57,11 +57,14 @@ import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
 import com.hans.aura.ui.common.ErrorPane
+import com.hans.aura.ui.common.FocusMaterializer
 import com.hans.aura.ui.common.LocalArtworkTransition
+import com.hans.aura.ui.common.LocalDestinationActive
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.common.MotionArtwork
-import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.artworkRequest
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.rememberBioFocus
 import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.nowplaying.AtmosBadge
@@ -73,6 +76,8 @@ import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.TextSecondary
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
+
+private data class RemovalFocus(val index: Int, val tracks: List<Track>, val inputEpoch: Long)
 
 /**
  * Album or playlist detail: 2-column split layout.
@@ -86,8 +91,6 @@ fun CollectionScreen(
     collection: CollectionItem,
     player: PlayerConnection,
     onBack: () -> Unit,
-    focusTick: Int = 0,
-    initialFocus: Boolean = false,
     onOpenArtist: (Artist) -> Unit = {},
     viewModel: CollectionViewModel = viewModel(
         factory = viewModelFactory {
@@ -95,7 +98,7 @@ fun CollectionScreen(
         }
     )
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
     val contentReady = state.tracks != null || state.error != null
     LaunchedEffect(contentReady) { if (contentReady) { withFrameNanos { }; PerfTrace.endScreenLoad() } }
@@ -105,7 +108,7 @@ fun CollectionScreen(
     }
     AuraDynamicTheme(artUrl) {
         CollectionContent(
-            app, collection, player, onBack, focusTick, initialFocus, onOpenArtist, viewModel, state
+            app, collection, player, onBack, onOpenArtist, viewModel, state
         )
     }
 }
@@ -116,19 +119,23 @@ private fun CollectionContent(
     collection: CollectionItem,
     player: PlayerConnection,
     onBack: () -> Unit,
-    focusTick: Int,
-    initialFocus: Boolean,
     onOpenArtist: (Artist) -> Unit,
     viewModel: CollectionViewModel,
     state: CollectionUiState
 ) {
-    val session = app.jellyfin.auth.session ?: return
+    val session = com.hans.aura.data.SourceQueries.session() ?: return
     val tracks = state.tracks
-    var showBio by remember { mutableStateOf(false) }
+    val bioFocus = rememberBioFocus()
     var sourceBio by remember(collection.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(collection.id) {
-        sourceBio = runCatching { com.hans.aura.data.MusicSources.current?.albumBio(collection.id) }
-            .getOrNull()
+        sourceBio = try {
+            com.hans.aura.data.MusicSources.current?.albumBio(collection.id)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Best-effort editorial bio fetch: fall back to the item's overview field on failure.
+            null
+        }
     }
     val bio = sourceBio?.takeIf { it.isNotBlank() } ?: state.overview
     val currentId by player.current.collectAsState()
@@ -142,17 +149,53 @@ private fun CollectionContent(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val contentFocus = remember { FocusRequester() }
-    val playButtonFocus = remember { FocusRequester() }
-    val bioFocus = remember { FocusRequester() }
-    val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
-    var focusedTrackId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val atmosFiltered = shown is Album && com.hans.aura.data.AtmosFilter.on
     val shownTracks = if (atmosFiltered) tracks?.let { it.filter { track -> com.hans.aura.data.AtmosFilter.keep(track) } } else tracks
     val entryOccurrences = remember(shownTracks) { shownTracks?.let(::entryOccurrences) }
-    com.hans.aura.ui.common.RestoreFocusOnBack(focusTick, contentFocus, focusedTrackId, focusKeeper,
-        ready = !shownTracks.isNullOrEmpty(),
-        cancelled = shownTracks.isNullOrEmpty() && (shownTracks != null || state.error != null))
-    com.hans.aura.ui.common.InitialFocusOnPush(initialFocus, playButtonFocus)
+    val keys = remember(shownTracks) { detailTrackKeys(shownTracks.orEmpty()) }
+    val removable = shown is Playlist && !state.editInFlight
+    val listState = rememberLazyListState()
+    val multiDisc = shown is Album && tracks.orEmpty().spansSeveralDiscs()
+    val rows = remember(shownTracks, multiDisc) { tracklistRows(shownTracks.orEmpty(), multiDisc) }
+    val runtime = LocalFocusRuntime.current
+    val focusScope = LocalFocusScope.current
+    val active = LocalDestinationActive.current
+    var removalFocus by remember { mutableStateOf<RemovalFocus?>(null) }
+    val removal = removalFocus
+    val removalSettled = removal != null && !state.editInFlight &&
+        (tracks !== removal.tracks || state.editError != null)
+    val replacement = removal?.takeIf { active && removalSettled && runtime?.inputEpoch == it.inputEpoch }
+        ?.let { keys.getOrNull(it.index.coerceAtMost(keys.lastIndex)) ?: "play" }
+    LaunchedEffect(active, removalSettled, replacement) {
+        if (!active || (removalSettled && replacement == null)) removalFocus = null
+    }
+    val focusRows = remember(keys, removable) { keys.map { DetailRow(it, removable) } }
+    val loadError = state.error != null && shownTracks == null
+    val inlineError = if (shownTracks != null) state.editError ?: state.error else null
+    val graph = DetailGraph(
+        actions = if (shown is Playlist) listOf("play", "shuffle", DetailBack)
+            else listOf("play", "shuffle", "radio", DetailBack),
+        bio = bio != null,
+        rows = focusRows,
+        retry = loadError || (inlineError != null && state.editInFlight)
+    )
+    val focus = DetailFocus(
+        graph,
+        stageEntry = shownTracks == null && !loadError,
+        blocked = bioFocus.open,
+        replacement = replacement,
+        onReplacementHandled = { removalFocus = null }
+    )
+
+    if (runtime != null && focusScope != null) {
+        FocusMaterializer(runtime, focusScope, DetailBody) { key ->
+            val trackIndex = focusRows.indexOfFirst { key.value in it.leaves }
+            val index = rows.indexOfFirst { row ->
+                row is TracklistRow.Track && row.position == trackIndex
+            }
+            if (index >= 0) listState.scrollToItem(index)
+        }
+    }
 
     val colors = MaterialTheme.colorScheme
     DetailBackdrop(
@@ -228,7 +271,7 @@ private fun CollectionContent(
                     }
                 }
                 bio?.let { text ->
-                    BioPreview(text, Modifier.focusRequester(bioFocus)) { showBio = true }
+                    BioPreview(text, bioFocus.PreviewModifier(focus(DetailBio)), bioFocus::show)
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
                 FlowRow(
@@ -238,16 +281,17 @@ private fun CollectionContent(
                     ConnectedActions(buildList {
                         add(ConnectedAction(
                             label = stringResource(R.string.action_play),
-                            modifier = Modifier.focusRequester(playButtonFocus),
+                            modifier = focus("play"),
                             primary = true,
                             onClick = { tracks?.let { player.playQueue(it, 0, resume = false) } }
                         ))
                         add(ConnectedAction(
                             label = stringResource(R.string.action_shuffle),
+                            modifier = focus("shuffle"),
                             onClick = { tracks?.let { player.playQueue(it.shuffled(), 0, resume = false) } }
                         ))
                         if (shown !is Playlist) {
-                            add(ConnectedAction(label = stringResource(R.string.action_radio), onClick = {
+                            add(ConnectedAction(label = stringResource(R.string.action_radio), modifier = focus("radio"), onClick = {
                                 scope.launch {
                                     Mixes.playMix(
                                         media = app.container.media,
@@ -260,7 +304,9 @@ private fun CollectionContent(
                         }
                     })
                     androidx.tv.material3.Button(
-                        modifier = Modifier.focusProperties { right = contentFocus },
+                        modifier = focus(DetailBack).then(
+                            if (runtime == null) Modifier.focusProperties { right = contentFocus } else Modifier
+                        ),
                         onClick = onBack
                     ) { androidx.tv.material3.Text(stringResource(R.string.action_back)) }
                 }
@@ -274,8 +320,7 @@ private fun CollectionContent(
             ) {
                 // Edit failures outlive a successful reload (state.error), so
                 // prefer them until the next edit asks for user attention.
-                val inlineError = state.editError ?: state.error
-                if (inlineError != null && shownTracks != null) {
+                if (inlineError != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -294,7 +339,7 @@ private fun CollectionContent(
                         // stays disabled until a load proves the new order.
                         // Ordinary load errors keep their ErrorPane retry.
                         if (state.editInFlight) {
-                            androidx.tv.material3.Button(onClick = { viewModel.retry() }) {
+                            androidx.tv.material3.Button(modifier = focus(DetailRetry), onClick = { viewModel.retry() }) {
                                 androidx.tv.material3.Text(stringResource(R.string.action_retry))
                             }
                         }
@@ -305,7 +350,8 @@ private fun CollectionContent(
                     state.error != null && shownTracks == null -> ErrorPane(
                         message = stringResource(R.string.error_load),
                         detail = state.error?.resolve(),
-                        onRetry = { viewModel.retry() }
+                        onRetry = { viewModel.retry() },
+                        retryModifier = if (runtime != null) focus(DetailRetry) else null
                     )
                     shownTracks == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         androidx.tv.material3.Text(stringResource(R.string.loading), color = colors.onSurfaceVariant)
@@ -317,21 +363,18 @@ private fun CollectionContent(
                         )
                     }
                     else -> LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .focusRequester(contentFocus)
-                            .focusRestorer()
-                            .focusProperties { left = playButtonFocus },
+                            .then(if (runtime == null) Modifier.focusRequester(contentFocus) else Modifier),
                         contentPadding = PaddingValues(bottom = AuraSizes.bottomBarClearance)
                     ) {
-                        val multiDisc = shown is Album && tracks.orEmpty().spansSeveralDiscs()
-                        val rows = tracklistRows(shownTracks, multiDisc)
                         itemsIndexed(
                             items = rows,
-                            key = { idx, row ->
+                            key = { _, row ->
                                 when (row) {
                                     is TracklistRow.Disc -> "disc_${row.number}"
-                                    is TracklistRow.Track -> "track_${row.track.id}_$idx"
+                                    is TracklistRow.Track -> focusRows[row.position].key
                                 }
                             },
                             contentType = { _, row ->
@@ -346,35 +389,40 @@ private fun CollectionContent(
                             // A playlist can repeat a song: each entry gets its
                             // own focus id so focus returns to the exact entry.
                             val occurrence = entryOccurrences?.getOrNull(i) ?: 0
+                            val rowFocus = focusRows[i]
                             // A removal in flight owns the list until its
                             // refresh lands: no further occurrence may be
                             // resolved against the pre-edit order.
                             val removeFromPlaylist: (() -> Unit)? =
-                                if (shown is Playlist && !state.editInFlight) {
+                                if (removable) {
                                     {
+                                        if (runtime != null && tracks != null) {
+                                            removalFocus = RemovalFocus(i, tracks, runtime.inputEpoch)
+                                        }
                                         viewModel.removeFromPlaylist(
                                             trackId = track.id,
                                             occurrence = occurrence
                                         )
                                     }
                                 } else null
-                            TrackRow(
+                            DetailTrackRow(
+                                row = rowFocus,
+                                graph = graph,
+                                focus = focus,
                                 index = number,
                                 track = track,
                                 isCurrent = track.id == currentId?.id,
                                 atmos = track.albumId?.let { it in atmosAlbumIds } == true,
                                 onClick = { player.playQueue(shownTracks, i, resume = true) },
-                                focusKeeper = focusKeeper,
-                                onFocused = { focusedTrackId = it },
-                                focusId = trackRowFocusId(track.id, occurrence),
                                 onRemove = removeFromPlaylist,
-                                onLongPress = {
+                                onMenu = { restoreFocus ->
                                     com.hans.aura.ui.common.ContextMenuHost.open(
                                         com.hans.aura.ui.common.ContextMenus.forTrack(
                                             app, player, scope, track,
                                             onOpenArtist = onOpenArtist,
                                             onOpenCollection = null,
                                             onRemoveFromPlaylist = removeFromPlaylist,
+                                            restoreFocus = restoreFocus,
                                             // A move resolves a visible row
                                             // against the server list; while an
                                             // edit is in flight that list is
@@ -399,18 +447,7 @@ private fun CollectionContent(
             }
         }
 
-        val shownBio = bio
-        if (showBio && shownBio != null) {
-            com.hans.aura.ui.common.BioDialog(
-                title = shown.name,
-                subtitle = (shown as? Album)?.albumArtist,
-                text = shownBio,
-                onDismiss = {
-                    showBio = false
-                    scope.launch { bioFocus.requestFocusOnFrame() }
-                }
-            )
-        }
+        bioFocus.Dialog(shown.name, (shown as? Album)?.albumArtist, bio, focusScope?.let { graph.id(it, DetailBio) })
     }
 }
 
@@ -449,10 +486,10 @@ internal fun entryOccurrences(tracks: List<Track>): IntArray {
     return IntArray(tracks.size) { i -> seen.merge(tracks[i].id, 1, Int::plus)!! - 1 }
 }
 
-/** First entry keeps the plain track id; later repeats of it get their own. */
 internal fun trackRowFocusId(trackId: String, occurrence: Int): String =
     if (occurrence == 0) trackId else "$trackId#$occurrence"
 
+/** First entry keeps the plain track id; later repeats of it get their own. */
 internal fun subtitle(resources: Resources, collection: CollectionItem, tracks: List<Track>?): String {
     val expected = (collection as? Album)?.childCount ?: (collection as? Playlist)?.childCount ?: 0
     val count = tracks?.size ?: expected

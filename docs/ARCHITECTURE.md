@@ -99,6 +99,7 @@ playback/           PlaybackService (ExoPlayer, AuthDataSourceFactory, PlaybackR
                     PausedAudioOutput (releases a paused passthrough AudioTrack),
                     AudioTap + SpectrumAnalyzer (read-only PCM for the visualizer),
                     TrackWaveforms (decoded track shapes, disk cache)
+                    VolumeNormalizer (optional loudness gain, PCM output only)
 
 player/controller/  PlaybackController (MediaController, listeners, PlaybackAnchor clock),
                     QueueRegistry (in-process item registry + queue snapshot),
@@ -212,17 +213,17 @@ Consequences that are easy to break:
 - Saveable-state keys stay **byte-identical** to the pre-refactor format (`home`, `albums`,
   `col:<id>`, `artist:<id>`, `genre:<name>`); focus restore depends on them.
 - `ui/nav/NavActions.kt` defines `NavActions` (back, tab, search, settings, now playing,
-  queue, genres, genre, collection, artist) and `NavState`, which owns the stack,
-  `pendingFocus` (set on push so a new screen claims focus) and `focusTick` (bumped on pop
-  so the revealed screen pulls focus back into content). Screens receive individual
-  callbacks from `AppRoot`; nothing navigates by calling a global.
+  queue, genres, genre, collection, artist) and `NavState`, which owns the stack.
+  The active entry's focus scope owns content entry and restoration. A pop from
+  rail-opened Now Playing has an explicit one-shot return to the rail. Screens receive
+  individual callbacks from `AppRoot`; nothing navigates by calling a global.
 - The stack is a `SnapshotStateList<StackEntry>` hosted by `NavDisplay`. Each `StackEntry`
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
 - A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
-  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
-  `pendingFocus`, so its content claims focus once loaded.
+  `NavSpec.startScreen`. A restored stack wins. The active destination establishes
+  focus when its content is ready.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations
@@ -239,10 +240,9 @@ Consequences that are easy to break:
   its stack after process death, while a switch to another profile starts fresh.
 
 `ui/AppRoot.kt` is the shell: auth gate, the destination host, the side navigation rail
-and the overlay hosts. `NavigationRail.kt` replaces the top bar: it expands when focused,
-offers root destinations, Search and Now Playing, and shows the current track when one
-is available. It is hidden on Now Playing only; it stays pinned while overlays are up
-(their focus traps keep D-pad focus inside the overlay).
+and the overlay hosts. `NavigationRail.kt` offers root destinations, Search and Now Playing,
+and shows the current track when one is available. Its compact column stays visible behind
+in-app overlays and is hidden on Now Playing.
 The non-screen wiring sits beside it in
 `ui/shell/`: `MirrorWiring` (publish state, honour remote navigation), `DebugWiring` (the
 debug extras) and `SessionActions.endSession` (session teardown).
@@ -254,18 +254,42 @@ to content, pop, dismiss overlay, or go from a root tab to Home) or the default 
 
 Screen state survives BACK through the two `NavDisplay` entry decorators (per-entry
 saveable state and ViewModel store) plus the session-scoped `SaveableStateHolder` for tab
-roots, keyed by `NavSpec.key` (byte-identical to the old keys). Exact-focus restore is a
-second layer: `FocusKeeper`
-(`ui/common/FocusSupport.kt`) holds per-item `FocusRequester`s, each card/row reports the
-focused id via `onFocused`, and `RestoreFocusOnBack` waits until the active destination
-has focusable content. It requests the saved item on a frame, falling back to the container
-when the target is unavailable.
+roots, keyed by `NavSpec.key` (byte-identical to the old keys). The focus runtime restores
+the remembered leaf separately from navigation and scroll state.
 
-Overlays are the last child of a screen-root `Box`, trap focus with
-`FocusRequester.Cancel`, and request focus shortly after composition. The
-navigation rail stays drawn while overlays are up — the focus trap, not rail
-visibility, keeps D-pad focus inside the dialog (user decision: the rail only
-comes off on Now Playing).
+### Focus system
+
+`ui/common/FocusCoordinator.kt` is the platform-independent state machine. It resolves
+input for the current owner and tracks target eligibility, observed focus, and one pending
+handoff. `FocusRuntime.kt` is the Android/Compose bridge: the activity supplies key and
+window events; destinations, modals and the rail register scopes; placed Compose leaves
+report their actual focus via observers.
+
+An open modal owns focus ahead of the destination and rail; the topmost modal wins.
+Otherwise the active destination owns content focus unless the user explicitly activates
+the rail. The rail can own input until the user returns to content or changes destination,
+but it is never a recovery target. Expansion requires an authored LEFT or BACK action
+(including BACK returning to a rail-opened destination's rail item); missing or lost
+content focus never opens it.
+
+Each family defines its own entry, directional boundaries and return targets using stable
+scope, region and item IDs. This includes Home and login, Library and Genres, detail,
+Search, Settings, dialogs and other overlays, and playback surfaces. Families define
+targets for loading, empty and error states where applicable. The runtime can reveal a
+lazy item within a bounded handoff, then requests it; a successful request is not enough.
+The handoff completes only after the intended target is observed focused. Later input,
+ownership changes and inactive windows cancel stale work. Dismissing a modal or returning
+from the rail restores the original leaf when eligible, otherwise an authored content
+fallback.
+
+`FocusKeeper`, `RestoreFocusOnBack`, `InitialFocusOnPush`, `requestFocusOnFrame` and
+the old navigation tick adapter in `FocusSupport.kt` are compatibility-only, pending a
+separate removal change. Do not use them for new UI.
+
+Test the coordinator in isolation, then exercise feature contracts in Robolectric with
+paired D-pad events and assertions on the actual focused node. Use [scripts/focus](../scripts/focus/README.md)
+for reproducible TV fixture replays, debug `AuraFocus` traces and screenshots. See the
+[focus migration guide](focus-migration-guide.md) for API examples and verification steps.
 
 ## Motion and transitions
 
@@ -311,14 +335,15 @@ Media3's `pause()` keeps a passthrough `AudioTrack` open, which holds the TV's H
 output and degrades other apps; resume paths must therefore prepare again from
 `STATE_IDLE`.
 
-Media3 `MediaItem`s carry the media ID, stream URI and basic display metadata. The full
+Media3 `MediaItem`s carry the media ID, stream URI, basic display metadata and the
+server's loudness values. The full
 domain `Track` lives in `QueueRegistry`. If remote playback ("Play On") supplies an
 unknown ID, `syncItem` resolves it rather than assuming the queue was started locally.
 
-Streams are direct-played: no transcoding, no decoding in-app, so the E-AC-3 JOC bitstream
-reaches the AVR untouched. Volume is therefore not an app concern — `SetVolume` is absent
-from advertised capabilities, inbound volume commands are logged and dropped, and playback
-reports carry `VolumeLevel = 100`.
+Streams are direct-played: no transcoding, and passthrough formats are not decoded in-app, so
+the E-AC-3 JOC bitstream reaches the AVR untouched. Volume is therefore not an app concern —
+`SetVolume` is absent from advertised capabilities, inbound volume commands are logged and
+dropped, and playback reports carry `VolumeLevel = 100`.
 
 `PlaybackRemote.postCapabilities` sends a JSON body when the Jellyfin socket opens.
 
@@ -349,6 +374,29 @@ bytes per track in `cacheDir/waveforms` (at most 3,000 files, least recently use
 Player and output are not involved. Dolby/DTS tracks and tracks over an hour keep the plain
 seek bar. `endSession` and `switchSession` both clear the cache. `WavySeekBar` draws either
 shape in the same focus node, so a late waveform cannot drop focus.
+
+### Volume normalization
+
+Settings > Playback > Volume normalization (`Prefs.volumeNormalization`: Off, Track, Album; Off by
+default) is the one exception to "no gain in the app", and it only exists for PCM output.
+
+- **Data** — Jellyfin's `NormalizationGain` and, since 12.0, `AlbumNormalizationGain` (dB to
+  -18 LUFS) are on every audio item. `setLoudness` copies them into the `MediaItem` extras, so
+  they reach the service however the queue was started. Every `MediaItem` builder must call it.
+  Each mode falls back to the other value, then to unity.
+- **PCM only** — the gain is an `AudioProcessor` in `DefaultAudioSink`. Media3 builds the processor
+  chain only when the sink's input is PCM; a passthrough `AudioTrack` gets the encoded
+  buffers directly. The decision follows the actual output, not the file type, and
+  `player.volume` stays `1f` in every mode.
+- **Track boundaries** — `NormalizingAudioRenderer` tags each track's `Format` with its gain. The
+  format reaches the sink with that track's first sample, after the previous track has
+  drained from the processors, which is how Media3 applies gapless trimming. Player
+  volume would change while the end of the previous track is still in the `AudioTrack` buffer.
+- **Range** — -24 to +6 dB. Jellyfin sends no peak value, so boosted samples above about
+  -2 dBFS go through a soft limiter. Attenuation is a plain multiply.
+- **Off, or no data** — the processor is inactive and Media3 leaves it out of the chain.
+
+The mode is read when the player starts reading a track, so a change applies from the next one.
 
 ### Queue behaviour
 
@@ -567,9 +615,10 @@ translation segments. Cue-only/inline-only Jellyfin lines without `Start` do not
 `LyricLine.endMs` / `TimedLyricLine.endMs` carry explicit line ends from TTML,
 Jellyfin cues or enhanced LRC; `foldBlankLines` folds blank synced rows into the
 previous line's end. `lyricBreaks` requires a gap of at least 4 seconds after all
-earlier vocals (including timed adlibs) end. `LyricsPane` gives the active break's
-non-focusable dots the current-line scroll anchor and removes current-line styling
-from the ended lyric. See [lyrics formats and timing](LYRICS.md) for edge cases.
+earlier vocals (including timed adlibs) end. `LyricsPane` anchors the non-focusable
+countdown during the gap and starts scrolling the next lyric before it lights up.
+Focus stays on a lyric rather than moving to the countdown. See
+[lyrics formats and timing](LYRICS.md) for edge cases.
 
 Search runs one query with `IncludeItemTypes=Audio,MusicAlbum,MusicArtist,Playlist` and splits
 results client-side into three stacked shelves — no tabs. The field auto-focuses on entry,
@@ -583,6 +632,22 @@ picking any other sort or filter clears the letter first.
 
 ## Guardrails
 
+- **No speculative abstractions (YAGNI)** — build for shipped features and concrete backends.
+  Do not add factory patterns, plugin seams, or decoder/adapter infrastructure for hypothetical
+  future features; abstract only when a second concrete case exists.
+- **No new global stateful singletons** — instantiate stateful stores in `AppContainer` (or a
+  replaceable `SessionScope`) and pass them via constructors. Do not add new mutable global
+  `object` stores that require manual `.clear()` lists on sign-out or profile switch.
+- **Cap file sizes (~350 lines) and refactor before adding** — before adding a feature to an
+  oversized file (> ~350 lines), split its responsibilities into clean modules first, keep
+  tests green, and only then add the new feature.
+- **No silent catch blocks or unverified comments** — every `catch` / `runCatching` must either
+  propagate an error state to the UI/caller, retry with backoff, or carry a 1-line comment
+  justifying why dropping the failure is safe. Never trust comments—verify referenced callers,
+  symbols, and invariants exist in code.
+- **No hand-rolled protocols or security boundaries** — never write raw TCP/HTTP parsers,
+  custom auth schemes, or custom serialization from scratch when a small, standard library
+  exists.
 - `gradle/libs.versions.toml` — every dependency coordinate; no versions in the module file.
 - `app/lint-baseline.xml` + `abortOnError = true` — existing findings are frozen, a **new**
   lint error fails the build. Shrink the baseline over time rather than fixing 200 findings.

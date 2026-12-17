@@ -1,10 +1,14 @@
 package com.hans.aura.ui.shell
 
 import android.content.ComponentName
+import androidx.compose.ui.focus.FocusRequester
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Session
+import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.common.ContextMenuHost
+import com.hans.aura.ui.common.ContextMenuSpec
 import com.hans.aura.ui.player.PlayerConnection
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,11 +33,31 @@ class SessionActionsTest {
         app = ApplicationProvider.getApplicationContext()
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         app.jellyfin.auth.clear()
-        player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        ContextMenuHost.close()
+        player = PlayerConnection(app) { app.jellyfin.auth.session }
     }
 
     @After
-    fun tearDown() = app.jellyfin.auth.clear()
+    fun tearDown() {
+        ContextMenuHost.close()
+        app.jellyfin.auth.clear()
+    }
+
+    private fun openMenuAndPicker() {
+        ContextMenuHost.open(ContextMenuSpec(title = "Open menu", actions = emptyList()))
+        ContextMenuHost.lastInvoker = FocusRequester()
+        ContextMenuHost.openPicker(
+            listOf(Track(id = "t1", name = "Track 1", durationMs = 180_000L)),
+            FocusRequester()
+        )
+    }
+
+    private fun assertMenuClosed() {
+        assertNull(ContextMenuHost.current)
+        assertNull(ContextMenuHost.pickerTracks)
+        assertNull(ContextMenuHost.lastInvoker)
+        assertNull(ContextMenuHost.pickerInvoker)
+    }
 
     @Test
     fun `signing out removes only the current profile and keeps the server address`() {
@@ -74,5 +98,25 @@ class SessionActionsTest {
         assertNull(app.jellyfin.auth.session)
         assertNull(app.jellyfin.auth.lastServerUrl)
         assertTrue(app.jellyfin.auth.profilesForServer(alex.serverUrl).isEmpty())
+    }
+
+    @Test
+    fun `ending a session closes an open context menu and playlist picker`() {
+        app.jellyfin.auth.save(alex)
+        openMenuAndPicker()
+
+        endSession(app, player, SessionExit.SIGN_OUT) {}
+
+        assertMenuClosed()
+    }
+
+    @Test
+    fun `switching profiles closes an open context menu and playlist picker`() {
+        app.jellyfin.auth.save(alex)
+        openMenuAndPicker()
+
+        switchSession(app, player, sam) {}
+
+        assertMenuClosed()
     }
 }

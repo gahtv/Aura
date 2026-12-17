@@ -30,7 +30,8 @@ internal fun LibraryIndexSetting(app: AuraApp) {
     SettingsToggleRow(
         title = stringResource(R.string.index_title),
         subtitle = if (on) statusText(status) else stringResource(R.string.index_off),
-        checked = on
+        checked = on,
+        focusKey = "library_index"
     ) {
         on = !on
         Prefs.libraryIndex = on

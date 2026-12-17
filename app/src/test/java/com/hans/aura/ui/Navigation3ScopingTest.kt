@@ -2,6 +2,7 @@ package com.hans.aura.ui
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -32,6 +33,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
@@ -82,9 +85,10 @@ class Navigation3ScopingTest {
 
     @After
     fun tearDown() {
+        compose.runOnIdle { focusRuntime.close() }
         MusicSources.reset()
         app.jellyfin.auth.clear()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
     }
 
     // ---------------------------------------------------------------------
@@ -320,6 +324,7 @@ class Navigation3ScopingTest {
     }
 
     private val app = ApplicationProvider.getApplicationContext<AuraApp>()
+    private val focusRuntime = FocusRuntime()
 
     /** Installs a deterministic source and returns what it was asked to do. */
     private fun installFakeSource(): FakeCounts {
@@ -386,16 +391,21 @@ class Navigation3ScopingTest {
         AtmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.init(app)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
     }
 
     private fun renderApp() {
-        compose.setContent { AuraTheme { AppRoot() } }
+        compose.setContent {
+            AuraTheme { CompositionLocalProvider(LocalFocusRuntime provides focusRuntime) { AppRoot() } }
+        }
+        compose.runOnIdle { focusRuntime.windowActive(true) }
         waitForText("Album album-a")
     }
 
-    private fun openAlbum(id: String) {
-        compose.onAllNodes(hasText("Album $id", substring = true) and hasClickAction())[0].performClick()
+    private fun openAlbum(id: String, name: String = "Album $id") {
+        val albums = compose.onAllNodes(hasText(name, substring = true) and hasClickAction())
+        compose.waitUntil(timeoutMillis = 10_000) { albums.fetchSemanticsNodes().isNotEmpty() }
+        albums[0].performClick()
         waitForText("Track 1")
     }
 
@@ -523,7 +533,7 @@ class Navigation3ScopingTest {
         waitForText("Album album-a profile b")
         assertTrue(counts.homeShelfLoads.get() > shelvesBefore)
 
-        openAlbum("album-a")
+        openAlbum("album-a", name = "Album album-a profile b")
         // Entry-scoped ViewModel: fresh after the switch (2 = once before,
         // once after), even though the same album id was opened.
         assertEquals(2, counts.tracks("album-a").get())

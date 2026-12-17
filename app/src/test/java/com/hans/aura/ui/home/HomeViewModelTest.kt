@@ -47,7 +47,7 @@ class HomeViewModelTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = ApplicationProvider.getApplicationContext()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val hasPlayHistory = false
@@ -68,7 +68,7 @@ class HomeViewModelTest {
     fun tearDown() {
         store.clear()
         MusicSources.reset()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }
 
@@ -110,7 +110,7 @@ class HomeViewModelTest {
     @Test
     fun `cached recent albums are reused by Atmos without an album query`() = runBlocking {
         val uid = app.jellyfin.auth.session?.userId ?: ""
-        LibraryCache.put("home_new:$uid", listOf(album))
+        app.container.session.libraryCache.put("home_new:$uid", listOf(album))
         val model = model()
         withTimeout(5000) { scanStarted.await() }
         scan.complete(setOf(album.id))
@@ -130,7 +130,7 @@ class HomeViewModelTest {
         scan.complete(emptySet())
         val done = withTimeout(5000) { model.state.first { !it.loading } }
         assertNull(done.artists)
-        assertNull(LibraryCache.peek("home_artists:"))
+        assertNull(app.container.session.libraryCache.peek("home_artists:"))
         assertEquals(emptyList<JellyfinItem>(), done.playlists)
         assertEquals(emptyList<JellyfinItem>(), done.recentAlbums)
         assertEquals(emptyList<JellyfinItem>(), done.atmosAlbums)

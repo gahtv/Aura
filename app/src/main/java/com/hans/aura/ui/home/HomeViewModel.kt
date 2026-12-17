@@ -9,7 +9,6 @@ import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.HomePins
 import com.hans.aura.data.HomeSection
-import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.MusicSources
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.toUiText
@@ -159,9 +158,10 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
     // double-load what init already fetched.
     private var refreshKeySeen = 0
 
-    // Cache-key scope. The user id exists on every backend (non-Jellyfin builds
-    // install a synthetic session), so the keys stay as they were.
-    private val userId: String get() = app.jellyfin.auth.session?.userId ?: ""
+    // Cache-key scope; every backend provides a session snapshot.
+    private val userId: String get() = SourceQueries.session()?.userId ?: ""
+    private val ownerSession = sessionIdentity()
+    private fun sessionIdentity() = SourceQueries.session()?.let { it.serverUrl to it.userId }
 
     // Its own scope: this collector lives as long as the model, while the jobs
     // in viewModelScope are loads that finish.
@@ -170,17 +170,16 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
     init {
         _state.value = HomeUiState().arranged(HomeLayouts.current.value, currentPins())
         load()
-        // Home stays alive behind the other tabs, so edits made in Settings or a
-        // playlist menu reach it here. The replayed first value changes nothing.
+        // Home stays alive behind the other tabs, so edits reach it here; ignore emissions after session change.
         layoutScope.launch {
             combine(HomeLayouts.current, HomePins.revision) { layout, _ -> layout }
-                .collect { onLayout(it, currentPins()) }
+                .collect { if (sessionIdentity() == ownerSession) onLayout(it, currentPins()) }
         }
     }
 
     override fun onCleared() = layoutScope.cancel()
 
-    private fun currentPins(): List<String> = HomePins.ids(app.jellyfin.auth.session)
+    private fun currentPins(): List<String> = SourceQueries.session()?.let { HomePins.ids(it.serverUrl, it.userId) }.orEmpty()
 
     private fun onLayout(layout: HomeLayout, pins: List<String>) {
         if (_state.value.layout == layout && _state.value.pins == pins) return
@@ -239,7 +238,7 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
             try {
                 withContext(Dispatchers.IO) { fetchMissing(uid) }
                 val channelItems = (_state.value.atmosAlbums.orEmpty() + _state.value.recentAlbums.orEmpty())
-                val serverUrl = app.jellyfin.auth.session?.serverUrl.orEmpty()
+                val serverUrl = SourceQueries.session()?.serverUrl.orEmpty()
                 if (channelItems.isNotEmpty() && serverUrl.isNotBlank()) {
                     withContext(Dispatchers.IO) {
                         com.hans.aura.tvchannel.HomeChannelPublisher.publish(app, channelItems, serverUrl, channelEpoch)
@@ -284,10 +283,7 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
                 // A lookup by id: a playlist deleted on the server is just not in the answer.
                 val items = shelf("pinned") {
                     SourceQueries.playlists(
-                        LibraryFilter.ItemsQuery(
-                            includeItemTypes = "Playlist", ids = pins.joinToString(","),
-                            recursive = true, limit = pins.size
-                        ), cacheKey = pinnedCacheKey(uid, pins)
+                        ids = pins, limit = pins.size, cacheKey = pinnedCacheKey(uid, pins)
                     ).items
                 }
                 if (items != null) _state.update {

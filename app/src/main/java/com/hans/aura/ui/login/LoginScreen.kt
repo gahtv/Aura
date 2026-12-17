@@ -10,6 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,13 +64,24 @@ import com.hans.aura.AuraApp
 import com.hans.aura.R
 import com.hans.aura.ui.common.AuraTextField
 import com.hans.aura.ui.common.UiText
-import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.resolve
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusRecovery
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,7 +103,22 @@ fun LoginScreen(
     /** Debug deep link: render the Quick Connect panel with this fake code. */
     debugDemoCode: String? = null,
     /** Debug deep link: start a real Quick Connect against the filled URL. */
-    debugStartQuickConnect: Boolean = false
+    debugStartQuickConnect: Boolean = false,
+    focusSuspended: Boolean = false
+) {
+    CoordinatedFocusScope("login", ScopeKind.Destination) {
+        LoginForm(app, onSignedIn, initialServerUrl, debugDemoCode, debugStartQuickConnect, focusSuspended)
+    }
+}
+
+@Composable
+private fun LoginForm(
+    app: AuraApp,
+    onSignedIn: () -> Unit,
+    initialServerUrl: String?,
+    debugDemoCode: String?,
+    debugStartQuickConnect: Boolean,
+    focusSuspended: Boolean
 ) {
     // Prefilled after "Sign in again" (the server address survives the
     // sign-out); empty after "Change server" / a fresh install.
@@ -100,21 +129,40 @@ fun LoginScreen(
     var busy by remember { mutableStateOf(false) }
     var qcPanel by remember { mutableStateOf<QuickConnectPanel?>(null) }
     var qcJob by remember { mutableStateOf<Job?>(null) }
-    val cancelFocus = remember { FocusRequester() }
+    val runtime = LocalFocusRuntime.current
+    val focusScope = LocalFocusScope.current
+    var qcOrigin by remember { mutableStateOf<FocusId?>(null) }
+    var restoreCodeOpener by remember { mutableStateOf(false) }
+    var lastFocused by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val imeVisible = loginImeVisible()
+    val keyboard = LocalSoftwareKeyboardController.current
+    BackHandler(enabled = imeVisible && qcPanel == null) { keyboard?.hide() }
     var fieldsFocused by remember { mutableStateOf(false) }
     var keepKeyboardOpen by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible) {
         keepKeyboardOpen = imeVisible && fieldsFocused
     }
 
-    // With the URL already provided, send the cursor straight to the username
-    // field — otherwise the user has to tab past a field they don't need.
-    val usernameFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        if (initialServerUrl.isNullOrBlank()) return@LaunchedEffect
-        usernameFocus.requestFocusOnFrame()
+    val savedProfiles = remember(serverUrl) { app.jellyfin.auth.profilesForServer(serverUrl) }
+    val canSignIn = !busy && serverUrl.isNotBlank() && username.isNotBlank()
+    val canUseCode = !busy && serverUrl.isNotBlank()
+    val graph = LoginFocusGraph(savedProfiles.map { "profile:${it.userId}" }, canSignIn, canUseCode)
+    if (runtime != null && focusScope != null) {
+        val entry = if (initialServerUrl.isNullOrBlank()) ServerField else UsernameField
+        val preferred = lastFocused?.takeIf { it in graph.targets } ?: if (busy) PasswordField else entry
+        val candidates = (listOf(preferred) + graph.targets).distinct().map { LoginFocusGraph.id(focusScope, it) }
+        FocusRecovery(runtime, focusScope, if (qcPanel == null && !focusSuspended) candidates else emptyList())
+        LaunchedEffect(qcPanel, busy, restoreCodeOpener, focusSuspended) {
+            if (qcPanel == null && !busy && !focusSuspended && restoreCodeOpener) {
+                restoreCodeOpener = false
+                val origin = qcOrigin ?: LoginFocusGraph.id(focusScope, SignInWithCode)
+                if (origin.key.value in graph.targets) {
+                    lastFocused = origin.key.value
+                    runtime.enter(origin)
+                }
+            }
+        }
     }
 
     fun cancelQuickConnect() {
@@ -122,6 +170,7 @@ fun LoginScreen(
         qcJob = null
         if (qcPanel != null) android.util.Log.i("AURA_QC", "cancelled by user")
         qcPanel = null
+        restoreCodeOpener = true
     }
 
     /**
@@ -138,23 +187,32 @@ fun LoginScreen(
         }
         busy = true
         error = null
+        qcOrigin = runtime?.actualTarget()?.takeIf { it.scope == focusScope }
         qcJob = scope.launch {
-            val api = app.jellyfin.apiForServer(server)
-            val enabled = runCatching { api.quickConnectEnabled() }.getOrElse { e ->
+            val api = runCatchingCancellable { app.jellyfin.apiForServer(server) }.getOrElse {
+                busy = false
+                error = UiText.Res(R.string.login_error_invalid_server)
+                restoreCodeOpener = true
+                return@launch
+            }
+            val enabled = runCatchingCancellable { api.quickConnectEnabled() }.getOrElse { e ->
                 busy = false
                 error = UiText.Res(R.string.login_error_unreachable, listOf(e.message))
+                restoreCodeOpener = true
                 android.util.Log.i("AURA_QC", "enabled check failed: ${e.message}")
                 return@launch
             }
             if (!enabled) {
                 busy = false
                 error = UiText.Res(R.string.quick_connect_error_disabled)
+                restoreCodeOpener = true
                 android.util.Log.i("AURA_QC", "disabled on $server")
                 return@launch
             }
-            val res = runCatching { api.quickConnectInitiate() }.getOrElse { e ->
+            val res = runCatchingCancellable { api.quickConnectInitiate() }.getOrElse { e ->
                 busy = false
                 error = UiText.Res(R.string.quick_connect_error_start, listOf(e.message))
+                restoreCodeOpener = true
                 android.util.Log.i("AURA_QC", "initiate failed: ${e.message}")
                 return@launch
             }
@@ -162,20 +220,22 @@ fun LoginScreen(
             if (code.isNullOrBlank() || res.secret.isBlank()) {
                 busy = false
                 error = UiText.Res(R.string.quick_connect_error_no_code)
+                restoreCodeOpener = true
                 android.util.Log.i("AURA_QC", "initiate returned no code/secret")
                 return@launch
             }
             busy = false
             qcPanel = QuickConnectPanel(code = code, serverUrl = server, secret = res.secret, demo = false)
-            android.util.Log.i("AURA_QC", "pending code=$code server=$server")
+            android.util.Log.i("AURA_QC", "waiting for approval")
 
             // Poll for up to ~4 minutes; the user has to pick up another device.
             repeat(120) {
                 delay(2000)
-                val state = runCatching { api.quickConnectConnect(res.secret) }.getOrNull()
+                // A failed poll is transient and retried next tick; cancellation is rethrown.
+                val state = runCatchingCancellable { api.quickConnectConnect(res.secret) }.getOrNull()
                 if (state?.authenticated == true) {
                     android.util.Log.i("AURA_QC", "authorised — exchanging the secret for a token")
-                    runCatching { app.jellyfin.signInWithQuickConnect(server, res.secret) }
+                    runCatchingCancellable { app.jellyfin.signInWithQuickConnect(server, res.secret) }
                         .onSuccess { s ->
                             android.util.Log.i(
                                 "AURA_QC",
@@ -188,6 +248,7 @@ fun LoginScreen(
                             android.util.Log.i("AURA_QC", "token exchange failed: ${e.message}")
                             qcPanel = null
                             error = UiText.Res(R.string.quick_connect_error_finish, listOf(e.message))
+                            restoreCodeOpener = true
                         }
                     return@launch
                 }
@@ -195,6 +256,7 @@ fun LoginScreen(
             android.util.Log.i("AURA_QC", "timed out waiting for authorisation")
             qcPanel = null
             error = UiText.Res(R.string.quick_connect_error_timeout)
+            restoreCodeOpener = true
         }
     }
 
@@ -214,8 +276,7 @@ fun LoginScreen(
 
     // Debug deep link: --es aura_debug_screen quickconnect --es aura_debug_auth
     // qcstart runs the real initiate/poll flow against the prefilled URL, so the
-    // end-to-end path is testable without driving the D-pad through the form
-    // (a focused TextField eats arrow keys).
+    // end-to-end path is testable without driving the D-pad through the form.
     LaunchedEffect(debugStartQuickConnect) {
         if (debugStartQuickConnect) {
             android.util.Log.i("AURA_QC", "debug start for server=${serverUrl.trim()}")
@@ -229,7 +290,7 @@ fun LoginScreen(
         busy = true
         error = null
         scope.launch {
-            runCatching { app.jellyfin.signIn(serverUrl, username, password) }
+            runCatchingCancellable { app.jellyfin.signIn(serverUrl, username, password) }
                 .onSuccess { onSignedIn() }
                 .onFailure { e ->
                     error = when {
@@ -246,6 +307,7 @@ fun LoginScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AuraSizes.loginHorizontalInset),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
@@ -262,19 +324,19 @@ fun LoginScreen(
                 fontSize = AuraTypography.body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            val savedProfiles = remember(serverUrl) {
-                app.jellyfin.auth.profilesForServer(serverUrl)
-            }
             if (savedProfiles.isNotEmpty()) {
                 Spacer(Modifier.height(AuraSpacing.lg))
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     savedProfiles.forEach { profile ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
+                            modifier = graph.modifier(runtime, focusScope, "profile:${profile.userId}", qcPanel == null) {
+                                lastFocused = it
+                            }
                                 .clip(AuraShapes.control)
                                 .clickable {
                                     app.jellyfin.auth.save(profile)
@@ -321,7 +383,10 @@ fun LoginScreen(
                     onValueChange = { serverUrl = it },
                     placeholder = "http://server:8096",
                     imeAction = ImeAction.Next,
-                    keepKeyboardOpen = keepKeyboardOpen
+                    keepKeyboardOpen = keepKeyboardOpen,
+                    modifier = graph.modifier(runtime, focusScope, ServerField, qcPanel == null, imeVisible) {
+                        lastFocused = it
+                    }
                 )
                 LoginTextField(
                     value = username,
@@ -329,7 +394,9 @@ fun LoginScreen(
                     placeholder = stringResource(R.string.login_username),
                     imeAction = ImeAction.Next,
                     keepKeyboardOpen = keepKeyboardOpen,
-                    modifier = Modifier.focusRequester(usernameFocus)
+                    modifier = graph.modifier(runtime, focusScope, UsernameField, qcPanel == null, imeVisible) {
+                        lastFocused = it
+                    }
                 )
                 LoginTextField(
                     value = password,
@@ -338,6 +405,9 @@ fun LoginScreen(
                     secure = true,
                     imeAction = ImeAction.Done,
                     keepKeyboardOpen = keepKeyboardOpen,
+                    modifier = graph.modifier(runtime, focusScope, PasswordField, qcPanel == null, imeVisible) {
+                        lastFocused = it
+                    },
                     onKeyboardAction = { submitPassword() }
                 )
             }
@@ -350,8 +420,10 @@ fun LoginScreen(
 
             Button(
                 onClick = { submitPassword() },
-                enabled = !busy && serverUrl.isNotBlank() && username.isNotBlank(),
-                modifier = Modifier.width(AuraSizes.loginFormWidth)
+                enabled = canSignIn && qcPanel == null,
+                modifier = graph.modifier(runtime, focusScope, SignIn, qcPanel == null) {
+                    lastFocused = it
+                }.width(AuraSizes.loginFormWidth)
             ) {
                 Text(stringResource(if (busy) R.string.login_signing_in else R.string.login_sign_in))
             }
@@ -359,8 +431,10 @@ fun LoginScreen(
             // Sign in from a phone/computer: no password typed on the TV remote.
             Button(
                 onClick = { startQuickConnect() },
-                enabled = !busy && serverUrl.isNotBlank(),
-                modifier = Modifier.width(AuraSizes.loginFormWidth)
+                enabled = canUseCode && qcPanel == null,
+                modifier = graph.modifier(runtime, focusScope, SignInWithCode, qcPanel == null) {
+                    lastFocused = it
+                }.width(AuraSizes.loginFormWidth)
             ) {
                 Text(stringResource(R.string.login_with_code))
             }
@@ -368,13 +442,33 @@ fun LoginScreen(
 
         // Quick Connect panel — screen root, over the form, holding focus.
         qcPanel?.let { panel ->
-            BackHandler { cancelQuickConnect() }
-            LaunchedEffect(panel) {
-                cancelFocus.requestFocusOnFrame()
+            CoordinatedFocusScope("quick_connect", ScopeKind.Modal) {
+                QuickConnectOverlay(panel, ::cancelQuickConnect, focusSuspended)
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickConnectOverlay(panel: QuickConnectPanel, onCancel: () -> Unit, focusSuspended: Boolean) {
+    BackHandler(onBack = onCancel)
+    val runtime = LocalFocusRuntime.current
+    val scope = LocalFocusScope.current
+    val cancelModifier = if (runtime != null && scope != null) {
+        val cancel = FocusId(scope, QuickConnectRegion, TargetKey(CancelCode))
+        FocusRecovery(runtime, scope, if (focusSuspended) emptyList() else listOf(cancel))
+        Modifier.coordinatedFocusTarget(runtime, cancel, ownsMovement = true) {
+            if (it == Dpad.Ok || it == Dpad.Back) Edge.DelegateToSystem else Edge.Stay
+        }
+    } else {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(focus) { focus.requestFocus() }
+        Modifier.focusRequester(focus)
+    }
             Box(
                 Modifier
                     .fillMaxSize()
+                    .focusTraceRegion("quick_connect")
                     .background(AuraColors.DialogScrimSoft),
                 contentAlignment = Alignment.Center
             ) {
@@ -423,13 +517,11 @@ fun LoginScreen(
                     )
                     Spacer(Modifier.height(AuraSpacing.lg))
                     Button(
-                        onClick = { cancelQuickConnect() },
-                        modifier = Modifier.focusRequester(cancelFocus)
+                        onClick = onCancel,
+                        modifier = cancelModifier
                     ) { Text(stringResource(R.string.action_cancel)) }
                 }
             }
-        }
-    }
 }
 
 @Composable

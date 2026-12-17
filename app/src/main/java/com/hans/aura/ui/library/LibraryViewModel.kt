@@ -10,6 +10,7 @@ import com.hans.aura.R
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.LibraryCache
 import com.hans.aura.data.SourceQueries
+import com.hans.aura.di.LibraryViewPrefs
 import com.hans.aura.model.MediaItem
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.toUiText
@@ -50,24 +51,6 @@ fun sortModesFor(kind: String): List<SortMode> = when (kind) {
     else -> listOf(SortMode.TITLE, SortMode.DATE_ADDED, SortMode.RANDOM) // Playlists
 }
 
-/** Session-scoped: the chosen sort survives navigating away and back. */
-private object LibrarySortPrefs {
-    private val byKind = mutableMapOf<String, SortMode>()
-    fun get(key: String, kind: String): SortMode = byKind[key] ?: sortModesFor(kind).first()
-    fun set(kind: String, mode: SortMode) { byKind[kind] = mode }
-}
-
-/**
- * "Only Atmos" per-view filter (the icon pill). Session-scoped and separate from
- * the Settings preference: the pill is for "just show me the Atmos ones here",
- * the preference is for "never show me anything else anywhere".
- */
-private object LibraryAtmosPrefs {
-    private val byKind = mutableMapOf<String, Boolean>()
-    fun get(kind: String): Boolean = byKind[kind] ?: false
-    fun set(kind: String, on: Boolean) { byKind[kind] = on }
-}
-
 /**
  * State of one browse tab: paging, the four filter/sort axes (sort, direction,
  * Liked, per-view Atmos, A-Z letter) and the Atmos badge catalog.
@@ -99,12 +82,13 @@ data class LibraryUiState(
 class LibraryViewModel(
     private val app: AuraApp,
     private val kind: String,
-    likedOnly: Boolean = false
+    likedOnly: Boolean = false,
+    private val viewPrefs: LibraryViewPrefs = app.container.session.libraryViewPrefs
 ) : ViewModel() {
 
     private val preferenceKey = if (likedOnly) "Liked" else kind
     private val capable = kind == "Albums" || kind == "Tracks"
-    private val initialSort = LibrarySortPrefs.get(preferenceKey, kind)
+    private val initialSort = viewPrefs.sortMode(preferenceKey, kind)
 
     private val _state = MutableStateFlow(
         LibraryUiState(
@@ -112,7 +96,7 @@ class LibraryViewModel(
             sort = initialSort,
             desc = initialSort.defaultDesc,
             likedOnly = likedOnly,
-            atmosView = capable && LibraryAtmosPrefs.get(preferenceKey)
+            atmosView = capable && viewPrefs.atmosOverride(preferenceKey)
         )
     )
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
@@ -123,9 +107,9 @@ class LibraryViewModel(
     // AppRoot's refreshKey starts at 0; the first LaunchedEffect(0) must not
     // double-load what init already fetched.
     private var refreshKeySeen = 0
-    private var libraryRevisionSeen = app.container.media.libraryRevisions.value
+    private var libraryRevisionSeen = SourceQueries.libraryRevision()
 
-    private val userId: String get() = app.jellyfin.auth.session?.userId ?: ""
+    private val userId: String get() = SourceQueries.session()?.userId ?: ""
     private val playlistUserId = userId.takeIf { kind == "Playlists" }
     private var playlistRevisionSeen = 0L
 
@@ -133,7 +117,7 @@ class LibraryViewModel(
         reload()
         if (playlistUserId != null) {
             viewModelScope.launch {
-                app.container.media.playlistRevisions.collect {
+                SourceQueries.playlistRevisions().collect {
                     if (playlistUserId == userId && playlistRevisionSeen != currentPlaylistRevision()) reload()
                 }
             }
@@ -141,7 +125,7 @@ class LibraryViewModel(
     }
 
     private fun currentPlaylistRevision(): Long =
-        playlistUserId?.let { app.container.media.playlistRevisions.value[it] } ?: 0L
+        playlistUserId?.let { SourceQueries.playlistRevision(it) } ?: 0L
 
     /** Settings > Refresh library (and a library-selection change) bumps this. */
     fun onRefreshKey(key: Int) {
@@ -156,7 +140,7 @@ class LibraryViewModel(
     fun refreshIfEvicted() {
         val current = _state.value
         if (!(current.likedOnly || kind == "Playlists") || !current.initialized || current.loading ||
-            current.error != null || app.container.media.hasCachedPage(current.cacheKey)
+            current.error != null || SourceQueries.hasCachedPage(current.cacheKey)
         ) return
 
         val generation = ++loadGeneration
@@ -179,7 +163,7 @@ class LibraryViewModel(
         if (current.error != null) return
         if (current.sort == SortMode.RANDOM) {
             // Only deleted items have left the stored page.
-            app.container.media.cachedPage(current.cacheKey)?.let { page ->
+            SourceQueries.cachedPage(current.cacheKey)?.let { page ->
                 _state.update { it.copy(items = page.items, total = page.total) }
             }
             return
@@ -206,7 +190,7 @@ class LibraryViewModel(
         if (mode == current.sort && mode != SortMode.RANDOM) {
             _state.update { it.copy(letter = null, desc = !it.desc) }
         } else if (mode != current.sort) {
-            LibrarySortPrefs.set(preferenceKey, mode)
+            viewPrefs.setSortMode(preferenceKey, mode)
             _state.update { it.copy(letter = null, sort = mode, desc = mode.defaultDesc) }
         } else {
             _state.update { it.copy(letter = null) }
@@ -218,7 +202,7 @@ class LibraryViewModel(
         val current = _state.value
         current.letter?.let { logAz("cleared reason=atmos kind=$kind was=$it") }
         val next = !current.atmosView
-        LibraryAtmosPrefs.set(preferenceKey, next)
+        viewPrefs.setAtmosOverride(preferenceKey, next)
         Log.d("AURA_ATMOS", "view=${if (next) "on" else "off"} kind=$kind")
         _state.update { it.copy(letter = null, atmosView = next) }
         reload()
@@ -230,7 +214,7 @@ class LibraryViewModel(
      */
     fun selectLetter(letter: String) {
         Log.d("AURA_AZ", "letter=$letter kind=$kind")
-        LibrarySortPrefs.set(kind, SortMode.TITLE)
+        viewPrefs.setSortMode(kind, SortMode.TITLE)
         _state.update {
             it.copy(letter = letter, sort = SortMode.TITLE, desc = false, jumpTick = it.jumpTick + 1)
         }
@@ -253,7 +237,7 @@ class LibraryViewModel(
     private fun reload(resetViewport: Boolean = false) {
         val generation = ++loadGeneration
         playlistRevisionSeen = currentPlaylistRevision()
-        libraryRevisionSeen = app.container.media.libraryRevisions.value
+        libraryRevisionSeen = SourceQueries.libraryRevision()
         loadJob?.cancel()
         val current = _state.value
         val effective = current.atmosCapable && (current.atmosView || AtmosFilter.on)
@@ -273,7 +257,7 @@ class LibraryViewModel(
         scanAtmos()
         loadJob = viewModelScope.launch {
             if (!isCurrentLoad(generation)) return@launch
-            val cached = app.container.media.cachedLibraryPage(key, current.sort.sortBy)
+            val cached = SourceQueries.cachedLibraryPage(key, current.sort.sortBy)
             if (cached != null) {
                 _state.update { it.copy(items = cached.items, total = cached.total, initialized = true) }
                 return@launch
@@ -289,9 +273,9 @@ class LibraryViewModel(
     private suspend fun loadPage(key: String, generation: Long, replaceLoadedRange: Boolean = false) {
         if (!isCurrentLoad(generation)) return
         val snapshot = _state.value
-        val refreshCachedPage = app.container.media.cachedPageRequiresRefresh(key)
+        val refreshCachedPage = SourceQueries.cachedPageRequiresRefresh(key)
         val accumulatedPageMissing = !replaceLoadedRange && snapshot.items.isNotEmpty() &&
-            !app.container.media.hasCachedPage(key)
+            !SourceQueries.hasCachedPage(key)
         val replace = replaceLoadedRange || refreshCachedPage || accumulatedPageMissing
         if (snapshot.loading || (!replace && snapshot.items.size >= snapshot.total)) return
         _state.update { it.copy(loading = true) }
@@ -302,7 +286,7 @@ class LibraryViewModel(
             else -> PAGE_SIZE
         }
         runCatching {
-            app.container.media.libraryPage(
+            SourceQueries.libraryPage(
                 key = key,
                 kind = kind,
                 sortBy = snapshot.sort.sortBy,

@@ -84,7 +84,12 @@ class AuthStore(context: Context) {
     val savedSessions: List<Session>
         get() {
             val raw = prefs.getString(KEY_SAVED_SESSIONS, null) ?: return emptyList()
+            // Best-effort decode: corrupt saved-sessions JSON drops to empty list so sign-in stays usable.
             return runCatching { json.decodeFromString(sessionsSerializer, raw) }
+                .onFailure { e ->
+                    // Never log raw JSON or exception message here because saved sessions contain access tokens.
+                    android.util.Log.w("AURA_AUTH", "saved sessions decode failed (${e::class.java.simpleName})")
+                }
                 .getOrDefault(emptyList())
                 .map(::normalizeSession)
         }
@@ -178,6 +183,12 @@ class AuthStore(context: Context) {
             val base = "MediaBrowser Client=\"$appName\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
                 "DeviceId=\"$deviceId\", Version=\"$version\""
             return session?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
+        }
+
+        fun authHeader(snapshot: SourceSessionSnapshot?, appName: String, version: String): String {
+            val base = "MediaBrowser Client=\"$appName\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
+                "DeviceId=\"${snapshot?.deviceId.orEmpty()}\", Version=\"$version\""
+            return snapshot?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
         }
 
         /** Direct-play URL: /Audio/{id}/stream.{container}?static=true serves the original bitstream untouched. */

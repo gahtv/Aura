@@ -31,19 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -76,8 +68,7 @@ import com.hans.aura.ui.theme.TextSecondary
 internal fun LiveTransportBar(
     player: PlayerConnection,
     isPlaying: Boolean,
-    playPauseFocus: FocusRequester,
-    onOpenPeek: (FocusRequester) -> Boolean,
+    focusModifier: @Composable (String) -> Modifier,
     favorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onRadio: (() -> Unit)? = null,
@@ -88,8 +79,7 @@ internal fun LiveTransportBar(
     TransportBarContent(
         player = player,
         isPlaying = isPlaying,
-        playPauseFocus = playPauseFocus,
-        onOpenPeek = onOpenPeek,
+        focusModifier = focusModifier,
         favorite = favorite,
         onToggleFavorite = onToggleFavorite,
         onRadio = onRadio,
@@ -98,38 +88,7 @@ internal fun LiveTransportBar(
         seekSection = {
             val position = rememberPlaybackPosition(player)
             val duration by player.durationMs.collectAsState()
-            SeekSection({ position.value }, duration, isPlaying, playPauseFocus, player::seekBy, waveform)
-        }
-    )
-}
-
-@Composable
-internal fun TransportBar(
-    player: PlayerConnection,
-    position: Long,
-    duration: Long,
-    isPlaying: Boolean,
-    playPauseFocus: FocusRequester,
-    onOpenPeek: (FocusRequester) -> Boolean,
-    favorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null,
-    onRadio: (() -> Unit)? = null,
-    dimMode: Boolean = false,
-    onToggleDimMode: (() -> Unit)? = null,
-    waveform: TrackWaveform? = null
-) {
-    TransportBarContent(
-        player = player,
-        isPlaying = isPlaying,
-        playPauseFocus = playPauseFocus,
-        onOpenPeek = onOpenPeek,
-        favorite = favorite,
-        onToggleFavorite = onToggleFavorite,
-        onRadio = onRadio,
-        dimMode = dimMode,
-        onToggleDimMode = onToggleDimMode,
-        seekSection = {
-            SeekSection({ position }, duration, isPlaying, playPauseFocus, player::seekBy, waveform)
+            SeekSection({ position.value }, duration, isPlaying, focusModifier("seek"), player::seekBy, waveform)
         }
     )
 }
@@ -139,14 +98,14 @@ private fun SeekSection(
     position: () -> Long,
     duration: Long,
     isPlaying: Boolean,
-    playPauseFocus: FocusRequester,
+    modifier: Modifier,
     onSeek: (Long) -> Unit,
     waveform: TrackWaveform? = null
 ) {
     WavySeekBar(
         progress = { if (duration > 0) position().toFloat() / duration else 0f },
         isPlaying = isPlaying,
-        modifier = Modifier.focusProperties { down = playPauseFocus },
+        modifier = modifier,
         waveform = waveform,
         onSeek = onSeek
     )
@@ -173,8 +132,7 @@ private fun SeekSection(
 private fun TransportBarContent(
     player: PlayerConnection,
     isPlaying: Boolean,
-    playPauseFocus: FocusRequester,
-    onOpenPeek: (FocusRequester) -> Boolean,
+    focusModifier: @Composable (String) -> Modifier,
     favorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onRadio: (() -> Unit)? = null,
@@ -184,16 +142,6 @@ private fun TransportBarContent(
 ) {
     val shuffleEnabled by player.shuffleEnabled.collectAsState()
     val repeatMode by player.repeatMode.collectAsState()
-    val shuffleFocus = remember { FocusRequester() }
-    val repeatFocus = remember { FocusRequester() }
-
-    fun peekOnDown(origin: FocusRequester) = Modifier
-        .focusRequester(origin)
-        .onPreviewKeyEvent { event ->
-            event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
-                event.nativeKeyEvent.repeatCount == 0 && onOpenPeek(origin)
-        }
-
     Column {
         seekSection()
         Spacer(Modifier.height(AuraSpacing.lg))
@@ -202,11 +150,11 @@ private fun TransportBarContent(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TransportIconButton(R.drawable.ic_skip_previous, stringResource(R.string.np_previous)) {
+            TransportIconButton(R.drawable.ic_skip_previous, stringResource(R.string.np_previous), modifier = focusModifier("previous")) {
                 player.previous()
             }
             Spacer(Modifier.width(AuraSpacing.md))
-            TransportIconButton(R.drawable.ic_replay_10, stringResource(R.string.np_back_10)) {
+            TransportIconButton(R.drawable.ic_replay_10, stringResource(R.string.np_back_10), modifier = focusModifier("rewind")) {
                 player.seekTo((player.currentPositionMs() - 10_000).coerceAtLeast(0))
             }
             Spacer(Modifier.width(AuraSpacing.md))
@@ -217,19 +165,17 @@ private fun TransportBarContent(
                 iconSize = AuraSizes.transportIconLarge,
                 filled = true,
                 squircle = isPlaying,
-                modifier = Modifier
-                    .focusRequester(playPauseFocus)
-                    .focusProperties { down = shuffleFocus }
+                modifier = focusModifier("play")
             ) {
                 player.playPause()
             }
             Spacer(Modifier.width(AuraSpacing.md))
-            TransportIconButton(R.drawable.ic_forward_10, stringResource(R.string.np_forward_10)) {
+            TransportIconButton(R.drawable.ic_forward_10, stringResource(R.string.np_forward_10), modifier = focusModifier("forward")) {
                 val dur = player.durationMs.value.coerceAtLeast(1)
                 player.seekTo((player.currentPositionMs() + 10_000).coerceIn(0, dur))
             }
             Spacer(Modifier.width(AuraSpacing.md))
-            TransportIconButton(R.drawable.ic_skip_next, stringResource(R.string.np_next)) {
+            TransportIconButton(R.drawable.ic_skip_next, stringResource(R.string.np_next), modifier = focusModifier("next")) {
                 player.next()
             }
         }
@@ -243,7 +189,7 @@ private fun TransportBarContent(
                 icon = R.drawable.ic_shuffle,
                 label = stringResource(R.string.np_shuffle),
                 active = shuffleEnabled,
-                modifier = peekOnDown(shuffleFocus)
+                modifier = focusModifier("shuffle")
             ) {
                 player.setShuffle(!shuffleEnabled)
             }
@@ -256,7 +202,7 @@ private fun TransportBarContent(
                     else -> stringResource(R.string.repeat_off)
                 },
                 active = repeatMode != Player.REPEAT_MODE_OFF,
-                modifier = peekOnDown(repeatFocus)
+                modifier = focusModifier("repeat")
             ) {
                 player.setRepeat(nextRepeatMode(repeatMode))
             }
@@ -265,6 +211,7 @@ private fun TransportBarContent(
                 // Heart for the CURRENT track: filled accent when liked.
                 TransportHeartButton(
                     favorite = favorite,
+                    modifier = focusModifier("favorite"),
                     onClick = onToggleFavorite
                 )
             }
@@ -274,14 +221,15 @@ private fun TransportBarContent(
                 // buttons, sat in the transport row next to the heart. No
                 // `active` state — pressing it starts a new mix, it is not a
                 // toggle.
-                NpControlButton(label = stringResource(R.string.action_radio), onClick = radio)
+                NpControlButton(label = stringResource(R.string.action_radio), modifier = focusModifier("radio"), onClick = radio)
             }
             onToggleDimMode?.let { toggleDim ->
                 Spacer(Modifier.width(AuraSpacing.lg))
                 TransportIconButton(
                     icon = R.drawable.ic_bedtime,
                     label = stringResource(R.string.np_dim_mode),
-                    active = dimMode
+                    active = dimMode,
+                    modifier = focusModifier("dim")
                 ) {
                     toggleDim()
                 }
@@ -388,7 +336,7 @@ private fun playPauseShape(playing: Boolean): Shape {
  * TransportIconButton; the liked state keeps the accent tint at rest.
  */
 @Composable
-private fun TransportHeartButton(favorite: Boolean, onClick: () -> Unit) {
+private fun TransportHeartButton(favorite: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     val plate by animateColorAsState(
@@ -412,7 +360,7 @@ private fun TransportHeartButton(favorite: Boolean, onClick: () -> Unit) {
     )
     val label = stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add)
     Box(
-        Modifier
+        modifier
             .size(AuraSizes.transportButtonPlate)
             .graphicsLayer {
                 scaleX = grow

@@ -25,13 +25,15 @@ import retrofit2.HttpException
 class PlaylistRemovalTest {
     private val server = MockWebServer()
     private lateinit var client: JellyfinClient
+    private lateinit var media: MediaRepository
 
     @Before
     fun setUp() {
         server.start()
         client = JellyfinClient(ApplicationProvider.getApplicationContext<Context>())
         client.auth.save(Session(server.url("/").toString(), "user", "test", "token", "device"))
-        MusicSources.install(JellyfinSource(client, MediaRepository(client)))
+        media = MediaRepository(client)
+        MusicSources.install(JellyfinSource(client, media))
     }
 
     @After
@@ -173,7 +175,7 @@ class PlaylistRemovalTest {
 
     @Test
     fun `a lost read response is a definite failure and keeps the cache`() = runBlocking {
-        LibraryCache.put("col:p", listOf(JellyfinItem(id = "A", type = "Audio")))
+        media.libraryCache.put("col:p", listOf(JellyfinItem(id = "A", type = "Audio")))
         // Malformed status line, same as below: the GET reaches the server but
         // no write does, so the visible list is still valid.
         server.enqueue(MockResponse().setStatus("BOGUS"))
@@ -181,13 +183,13 @@ class PlaylistRemovalTest {
         val error = runCatching { SourceQueries.removeFromPlaylist("p", "A", 0) }.exceptionOrNull()
         assertEditFailure(error, PlaylistEditOutcome.FAILED, IOException::class.java)
         assertEquals("only the pre-read may be sent", 1, server.requestCount)
-        assertNotNull("no write was attempted: col:<playlistId> stays valid", LibraryCache.peek("col:p"))
+        assertNotNull("no write was attempted: col:<playlistId> stays valid", media.libraryCache.peek("col:p"))
     }
 
     @Test
     fun `a lost write response surfaces as an unknown edit and evicts the list`() = runBlocking {
-        LibraryCache.put("col:p", listOf(JellyfinItem(id = "A", type = "Audio")))
-        assertNotNull("precondition: the stale list is cached", LibraryCache.peek("col:p"))
+        media.libraryCache.put("col:p", listOf(JellyfinItem(id = "A", type = "Audio")))
+        assertNotNull("precondition: the stale list is cached", media.libraryCache.peek("col:p"))
 
         playlist("A", "A", "B")
         allEntries("A", "A", "B")
@@ -198,13 +200,13 @@ class PlaylistRemovalTest {
 
         val error = runCatching { SourceQueries.removeFromPlaylist("p", "A", 1) }.exceptionOrNull()
         assertEditFailure(error, PlaylistEditOutcome.UNKNOWN, IOException::class.java)
-        assertNull("a lost response must evict col:<playlistId>", LibraryCache.peek("col:p"))
+        assertNull("a lost response must evict col:<playlistId>", media.libraryCache.peek("col:p"))
     }
 
     @Test
     fun `a write with an unknown outcome evicts the cached playlist`() = runBlocking {
-        LibraryCache.put("col:p", listOf(JellyfinItem(id = "A", type = "Audio")))
-        assertNotNull("precondition: the stale list is cached", LibraryCache.peek("col:p"))
+        media.libraryCache.put("col:p", listOf(JellyfinItem(id = "A", type = "Audio")))
+        assertNotNull("precondition: the stale list is cached", media.libraryCache.peek("col:p"))
 
         playlist("A", "A", "B")
         allEntries("A", "A", "B")
@@ -217,7 +219,7 @@ class PlaylistRemovalTest {
 
         // A 5xx may hide a committed edit: the next read must reconcile with
         // the server instead of serving the pre-edit order.
-        assertNull("unknown outcome must evict col:<playlistId>", LibraryCache.peek("col:p"))
+        assertNull("unknown outcome must evict col:<playlistId>", media.libraryCache.peek("col:p"))
     }
 
     @Test

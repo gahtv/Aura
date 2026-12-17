@@ -7,60 +7,50 @@ import android.view.KeyEvent
 import com.hans.aura.data.DeviceNames
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.serverConfig
+import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.engine.*
+import io.ktor.server.request.path
 import java.lang.ref.WeakReference
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.URLDecoder
 import java.util.UUID
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Mirror link server: lets a remote control see which screen Aura is on, read
  * and drive the queue, and ask Aura to navigate.
  *
- *   GET  /state                                 -> screen, playback, queue
- *   POST /navigate?screen=collection&itemId=…   -> 204
- *   POST /control?action=pause                  -> 204
- *   POST /input?key=down                        -> 204
- *   POST /pair/request?name=<device>            -> {"token":"…"} (after on-TV consent)
- *   GET  /health                                -> ok
+ *   GET  /state, POST /navigate, POST /control, POST /input
+ *   POST /pair/request?name=<device> -> {"token":"…"} (after on-TV consent)
+ *   GET  /health -> ok
  *
- * Pairing follows the USB-debugging model: a device asks, the TV shows a prompt
- * naming the request, and only an explicit Allow mints a token. Everything but
- * /health and /pair requires that token in `X-Aura-Token`.
+ * Pairing follows USB-debugging: a device asks, the TV shows a prompt naming
+ * the request, and only an explicit Allow mints a token. Everything but
+ * GET /health and POST /pair/request requires `X-Aura-Token`.
  *
- * Lifecycle: [init] from the app container (application context, device name,
- * stored token), [start] from the Activity, [bind] the Activity for synthetic
- * input and [bindPlayer] once a player exists. [unbind] / [unbindPlayer] clear
- * those references so a finishing Activity is never dispatched into and a dead
- * PlayerConnection is never read.
+ * Lifecycle: [init] from the app container, [start] from the Activity, [bind]
+ * the Activity for synthetic input and [bindPlayer] once a player exists;
+ * [unbind] / [unbindPlayer] clear those references on disposal.
  */
 object MirrorServer {
     private const val PORT = 8099
     private const val PREFS = "aura_mirror"
     private const val PAIR_TIMEOUT_MS = 90_000L
     private const val READ_TIMEOUT_MS = 2_000
+    private const val READ_TIMEOUT_SECONDS = READ_TIMEOUT_MS / 1000
+    private const val MAX_INITIAL_LINE_LENGTH = 4096
+    private const val MAX_HEADER_SIZE = 8192
 
     data class Snapshot(
-        val screen: String,
-        val itemId: String? = null,
-        val title: String? = null,
-        val lyrics: Boolean = false
+        val screen: String, val itemId: String? = null, val title: String? = null, val lyrics: Boolean = false
     )
 
     data class Nav(val screen: String, val itemId: String? = null)
@@ -84,12 +74,13 @@ object MirrorServer {
     @Volatile private var activityRef: WeakReference<android.app.Activity>? = null
     @Volatile private var token: String? = null
     private var appContext: Context? = null
+    private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefsLock = Any()
     private val pairingLock = Any()
-    private val pairRequestLock = Any()
+    private val pairRequestLock = Mutex()
 
-    private data class QueueEntry(val id: String, val title: String, val artist: String)
+    internal data class QueueEntry(val id: String, val title: String, val artist: String)
     @Volatile private var queue: List<QueueEntry> = emptyList()
     @Volatile private var queueIndex: Int = 0
 
@@ -188,140 +179,113 @@ object MirrorServer {
     fun start() {
         if (started) return
         started = true
-        Thread({
-            val workers = ThreadPoolExecutor(
-                8, 8, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(16),
-                { task -> Thread(task, "aura-mirror-client").apply { isDaemon = true } }
-            )
-            try {
-                ServerSocket(PORT).use { server ->
-                    AuraLog.i(AuraTag.MIRROR, "listening on 0.0.0.0:$PORT")
-                    while (true) {
-                        val socket = server.accept()
-                        try {
-                            socket.soTimeout = READ_TIMEOUT_MS
-                            workers.execute { handle(socket) }
-                        } catch (_: RejectedExecutionException) {
-                            socket.close()
-                        }
+        try {
+            val config = serverConfig {
+                parentCoroutineContext = CoroutineExceptionHandler { _, error ->
+                    AuraLog.w(AuraTag.MIRROR, "server error: ${error.message}")
+                }
+                module { mirrorRoutes { call, endpoint -> handleMirror(call, endpoint) } }
+            }
+            server = embeddedServer(
+                Netty,
+                rootConfig = config,
+                configure = {
+                    configureMirrorTransport(
+                        readTimeoutSeconds = READ_TIMEOUT_SECONDS,
+                        maxInitialLineLength = MAX_INITIAL_LINE_LENGTH,
+                        maxHeaderSize = MAX_HEADER_SIZE
+                    )
+                    connector {
+                        host = "0.0.0.0"
+                        port = PORT
                     }
                 }
-            } catch (t: Throwable) {
-                AuraLog.w(AuraTag.MIRROR, "server stopped: ${t.message}")
-                started = false
-            } finally {
-                workers.shutdownNow()
-            }
-        }, "aura-mirror").apply { isDaemon = true }.start()
+            ).start(wait = false)
+            AuraLog.i(AuraTag.MIRROR, "listening on 0.0.0.0:$PORT")
+        } catch (t: Throwable) {
+            runCatching { server?.stop(0, 0) } // best-effort cleanup of unbound socket on start failure
+            server = null
+            AuraLog.w(AuraTag.MIRROR, "server stopped: ${t.message}")
+            started = false
+        }
     }
 
-    // ---------------- HTTP ----------------
-
-    private fun handle(socket: Socket) {
-        socket.use { s ->
-            try {
-                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-                val out = s.getOutputStream().bufferedWriter()
-
-                val requestLine = reader.readLine() ?: return
-                val headers = mutableMapOf<String, String>()
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (line.isBlank()) break
-                    val idx = line.indexOf(':')
-                    if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] =
-                        line.substring(idx + 1).trim()
+    private suspend fun handleMirror(call: ApplicationCall, endpoint: MirrorEndpoint?) {
+        val request = call.request
+        val query = request.queryParameters.entries()
+            .associate { it.key to it.value.firstOrNull().orEmpty() }
+        val currentToken = token
+        // An unpaired device must not be able to do anything: comparing a
+        // missing header against a null token would otherwise let null == null
+        // through.
+        val authorised = currentToken != null && request.headers["X-Aura-Token"] == currentToken
+        if (endpoint?.isOpen != true && !authorised) {
+            AuraLog.w(AuraTag.MIRROR, "rejected ${endpoint?.canonicalPath ?: request.path()}: bad token")
+            call.respondMirror(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""")
+            return
+        }
+        when (endpoint) {
+            MirrorEndpoint.HEALTH ->
+                call.respondMirror(HttpStatusCode.OK, "ok", MIRROR_CONTENT_TYPE_TEXT)
+            MirrorEndpoint.PAIR_REQUEST -> {
+                val name = query["name"]?.takeIf { it.isNotBlank() }
+                val issued = promptAndPair(name)
+                if (issued == null) {
+                    call.respondMirror(HttpStatusCode.Forbidden, """{"error":"denied"}""")
+                } else {
+                    call.respondMirror(HttpStatusCode.OK, pairJson(issued, deviceName()))
                 }
-
-                val parts = requestLine.split(" ")
-                val method = parts.getOrNull(0) ?: "GET"
-                val target = parts.getOrNull(1) ?: "/"
-                val path = target.substringBefore('?')
-                val query = parseQuery(target.substringAfter('?', ""))
-
-                fun reply(code: Int, body: String = "", type: String = "application/json") {
-                    out.write("HTTP/1.0 $code\r\nContent-Type: $type\r\nCache-Control: no-store\r\n" +
-                        "Content-Length: ${body.toByteArray().size}\r\n\r\n$body")
-                }
-
-                val open = path == "/health" || path == "/pair/request"
-                // An unpaired device must not be able to do anything: comparing
-                // a missing header against a null token would otherwise let
-                // null == null through.
-                val currentToken = token
-                val authorised = currentToken != null && headers["x-aura-token"] == currentToken
-                if (!open && !authorised) {
-                    AuraLog.w(AuraTag.MIRROR, "rejected $path: bad token")
-                    reply(401, """{"error":"unauthorized"}""")
-                    out.flush()
-                    return
-                }
-
-                when {
-                    path == "/health" -> reply(200, "ok", "text/plain")
-
-                    path == "/pair/request" && method == "POST" -> {
-                        val name = query["name"]?.takeIf { it.isNotBlank() }
-                        val issued = promptAndPair(name)
-                        if (issued == null) reply(403, """{"error":"denied"}""")
-                        else reply(
-                            200,
-                            buildJsonObject {
-                                put("token", issued)
-                                put("device", deviceName())
-                            }.toString()
-                        )
-                    }
-
-                    path == "/state" -> reply(200, stateJson())
-
-                    path == "/navigate" && method == "POST" -> {
-                        request(query["screen"] ?: "home", query["itemId"])
-                        reply(204)
-                    }
-
-                    path == "/control" && method == "POST" -> {
-                        val ok = control(query["action"] ?: "", query)
-                        reply(if (ok) 204 else 400)
-                    }
-
-                    path == "/input" && method == "POST" -> {
-                        val key = query["key"] ?: ""
-                        val ok = handleInput(key)
-                        AuraLog.i(AuraTag.MIRROR, "input $key ok=$ok")
-                        reply(if (ok) 204 else 400)
-                    }
-
-                    else -> reply(404)
-                }
-                out.flush()
-            } catch (t: Throwable) {
-                AuraLog.w(AuraTag.MIRROR, "request failed: ${t.message}")
             }
+            MirrorEndpoint.STATE ->
+                call.respondMirror(HttpStatusCode.OK, stateJson())
+            MirrorEndpoint.NAVIGATE -> {
+                request(query["screen"] ?: "home", query["itemId"])
+                call.respondMirror(HttpStatusCode.NoContent)
+            }
+            MirrorEndpoint.CONTROL ->
+                call.respondMirror(mirrorStatus(control(query["action"] ?: "", query)))
+            MirrorEndpoint.INPUT -> {
+                val key = query["key"] ?: ""
+                val ok = handleInput(key)
+                AuraLog.i(AuraTag.MIRROR, "input $key ok=$ok")
+                call.respondMirror(mirrorStatus(ok))
+            }
+            null -> call.respondMirror(HttpStatusCode.NotFound)
         }
     }
 
     /**
-     * Blocks the calling HTTP thread while the TV shows the prompt. Times out to
-     * a denial, so a remote that is ignored never ends up paired by accident.
+     * Suspends the calling request coroutine while the TV shows the prompt.
+     * Times out to a denial, so a remote that is ignored never ends up paired by
+     * accident. A [Mutex] serializes prompts without blocking worker threads.
      */
-    private fun promptAndPair(name: String?): String? = synchronized(pairRequestLock) {
+    private suspend fun promptAndPair(name: String?): String? = pairRequestLock.withLock {
         val logName = name ?: "Unknown device"
-        val deferred = CompletableDeferred<Boolean>()
+        val pending = CompletableDeferred<Boolean>()
         synchronized(pairingLock) {
-            pendingPair = deferred
+            pendingPair = pending
             _pairing.value = PairingRequest(name)
         }
         AuraLog.i(AuraTag.MIRROR, "pairing request from $logName")
 
-        val allowed = runBlocking { withTimeoutOrNull(PAIR_TIMEOUT_MS) { deferred.await() } } ?: false
-        synchronized(pairingLock) {
-            pendingPair = null
-            _pairing.value = null
+        val allowed = try {
+            withTimeoutOrNull(PAIR_TIMEOUT_MS) { pending.await() }
+        } catch (e: CancellationException) {
+            AuraLog.w(AuraTag.MIRROR, "pairing cancelled for $logName: ${e.message}")
+            throw e
+        } finally {
+            synchronized(pairingLock) {
+                if (pendingPair === pending) pendingPair = null
+                _pairing.value = null
+            }
+        }
+        if (allowed == null) {
+            AuraLog.i(AuraTag.MIRROR, "pairing timed out for $logName")
+            return@withLock null
         }
         if (!allowed) {
             AuraLog.i(AuraTag.MIRROR, "pairing denied for $logName")
-            return@synchronized null
+            return@withLock null
         }
 
         val issued = UUID.randomUUID().toString().replace("-", "")
@@ -334,41 +298,14 @@ object MirrorServer {
         issued
     }
 
-    private fun stateJson(): String {
-        val snap = _state.value
-        val snapshotQueue = queue
-        val snapshotIndex = queueIndex
-        return buildJsonObject {
-            put("deviceName", deviceName())
-            put("screen", snap.screen)
-            put("itemId", snap.itemId)
-            put("title", snap.title)
-            put("lyrics", snap.lyrics)
-            put("queueIndex", snapshotIndex)
-            put("queue", JsonArray(snapshotQueue.map {
-                buildJsonObject {
-                    put("id", it.id)
-                    put("title", it.title)
-                    put("artist", it.artist)
-                }
-            }))
-            put("playing", player?.isPlaying?.value ?: false)
-            put("positionMs", player?.currentPositionMs() ?: 0L)
-            put("durationMs", player?.durationMs?.value ?: 0L)
-            put("shuffle", player?.shuffleEnabled?.value ?: false)
-            put("repeat", player?.repeatMode?.value ?: 0)
-            put("trackId", player?.current?.value?.id)
-            put("trackTitle", player?.current?.value?.name)
-            put("trackArtist", player?.current?.value?.artistNames)
-        }.toString()
-    }
+    private fun stateJson(): String =
+        stateJson(deviceName(), _state.value, queue, queueIndex, player)
 
     // ---------------- playback / input ----------------
 
     private fun control(action: String, query: Map<String, String>): Boolean {
         val p = player ?: return false
-        val known = setOf("play", "pause", "playpause", "next", "prev", "seek", "skip", "shuffle", "repeat")
-        if (action !in known) return false
+        if (action !in CONTROL_ACTIONS) return false
 
         // Every PlayerConnection call must happen on the main thread — Media3
         // throws "Player is accessed on the wrong thread" from an HTTP worker,
@@ -402,30 +339,14 @@ object MirrorServer {
     }
 
     private fun handleInput(key: String): Boolean {
-        val code = when (key) {
-            "up" -> KeyEvent.KEYCODE_DPAD_UP
-            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
-            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
-            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
-            "select" -> KeyEvent.KEYCODE_DPAD_CENTER
-            "back" -> KeyEvent.KEYCODE_BACK
-            "playpause" -> return control("playpause", emptyMap())
-            else -> null
-        }
+        if (key == "playpause") return control("playpause", emptyMap())
         // "home" is app-level: Android's HOME needs a system permission, and
         // leaving Aura is never what a music remote means by home.
         if (key == "home") {
             request("home", null)
             return true
         }
-        if (code == null) return false
+        val code = mirrorInputKeyCode(key) ?: return false
         return dispatchKey(code)
     }
-
-    private fun parseQuery(raw: String): Map<String, String> =
-        raw.split('&').filter { it.contains('=') }.associate { pair ->
-            val key = pair.substringBefore('=')
-            val value = URLDecoder.decode(pair.substringAfter('='), "UTF-8")
-            key to value
-        }
 }

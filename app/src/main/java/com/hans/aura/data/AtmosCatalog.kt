@@ -16,7 +16,7 @@ import kotlinx.serialization.encodeToString
  * With libraries hidden the scan runs per VISIBLE library (ParentId), so a
  * hidden library's tracks never contribute — and never get fetched at all.
  */
-object AtmosCatalog {
+class AtmosCatalog {
 
     /** Album ids AND track ids that carry at least one Atmos audio stream. */
     data class Catalog(
@@ -59,6 +59,7 @@ object AtmosCatalog {
                     Catalog(jellyfinJson.decodeFromString<Set<String>>(row.albumIds),
                         jellyfinJson.decodeFromString<Set<String>>(row.trackIds))
                 } catch (_: IllegalArgumentException) {
+                    // Corrupt persisted catalog JSON: drop it and rescan the server.
                     deleteAtmos(key)
                     null
                 }
@@ -141,6 +142,5 @@ object AtmosCatalog {
         generation++
         cache.clear()
         disk?.write { clearAtmos() }
-        AtmosFilter.adopt(Catalog())
     }
 }

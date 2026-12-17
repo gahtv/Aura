@@ -23,7 +23,8 @@ personal project; this list follows what gets used in a real living room.
 
 ### Browsing
 - **Side navigation rail** — Home, Library, Genres, Liked, Search, Settings, with
-  Now Playing pinned at the bottom.
+  Now Playing pinned at the bottom. The [focus system](ARCHITECTURE.md#focus-system)
+  keeps the rail collapsed unless opened explicitly.
 - **Library** — albums, artists, tracks and playlists with sorting, paging and A–Z jump;
   artist bios, popular tracks and similar artists.
 - **Playlists** — create, add, remove and reorder.

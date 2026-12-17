@@ -53,7 +53,7 @@ class SearchShelfFocusTest {
         val source = requireNotNull(MusicSources.current)
         val tipDismissed = Prefs.searchRemoteTipDismissed
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app, app.jellyfin) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
         app.jellyfin.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
         Prefs.searchRemoteTipDismissed = true
         MusicSources.install(object : MusicSource by source {
@@ -65,7 +65,7 @@ class SearchShelfFocusTest {
         try {
             compose.setContent {
                 AuraTheme {
-                    SearchScreen(app, player, focusTick = 0, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
+                    SearchScreen(app, player, onBack = {}, onOpenCollection = {}, onOpenArtist = {})
                 }
             }
             compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Aurora")

@@ -24,16 +24,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.InitialFocusOnPush
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.common.formatDuration
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
@@ -64,10 +65,7 @@ import com.hans.aura.ui.theme.TextSecondary
  * Focus behaviour, which is the whole point on a D-pad-only remote:
  *  - the parent renders this as the LAST child of the screen-root Box, so it
  *    covers the transport row that opened it;
- *  - the first row claims focus ~100ms after composition (with retries,
- *    because a request before first layout silently does nothing);
- *  - focus is TRAPPED (exit = Cancel), so UP/DOWN can never land on an
- *    invisible control behind the panel;
+ *  - the modal owns its row focus until dismissed;
  *  - the key that opened the peek is still held for a moment, so DOWN repeats
  *    and any OK release are swallowed for a grace window ([graceUntil]) —
  *    without that the first row got clicked by the same press.
@@ -80,49 +78,59 @@ internal fun QueuePeekOverlay(
     graceUntil: Long,
     onExtend: () -> Unit,
     onCollapse: () -> Unit,
-    onJump: (Int) -> Unit
+    onJump: (Int) -> Unit,
+    entryKeys: List<String> = emptyList()
+) {
+    val keys = entryKeys.ifEmpty {
+        val occurrences = mutableMapOf<String, Int>()
+        upcoming.map {
+            val occurrence = occurrences.getOrDefault(it.id, 0) + 1
+            occurrences[it.id] = occurrence
+            "${it.id}:$occurrence"
+        }
+    }
+    val content: @Composable (Modifier) -> Unit = { dispatch ->
+        QueuePeekContents(upcoming, keys, total, graceUntil, onExtend, onCollapse, onJump, dispatch)
+    }
+    if (LocalFocusRuntime.current == null) {
+        PlayerFocusWindow(ScopeKind.Modal, content = content)
+    } else {
+        CoordinatedFocusScope(focusToken, ScopeKind.Modal) { content(Modifier) }
+    }
+}
+
+@Composable
+private fun QueuePeekContents(
+    upcoming: List<Track>,
+    keys: List<String>,
+    total: Int,
+    graceUntil: Long,
+    onExtend: () -> Unit,
+    onCollapse: () -> Unit,
+    onJump: (Int) -> Unit,
+    dispatch: Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    val firstFocus = remember { FocusRequester() }
-    var focusedRow by remember { mutableStateOf(0) }
+    val focus = playerFocus("queue_peek")
     var pendingRow by remember { mutableStateOf<Int?>(null) }
-    val rowFocus = remember(upcoming.size) {
-        List(upcoming.size) { if (it == 0) firstFocus else FocusRequester() }
-    }
-    LaunchedEffect(upcoming.size, pendingRow) {
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focus.scope) { keys.firstOrNull()?.let(focus::enter) }
+    LaunchedEffect(keys, pendingRow) {
+        if (focusedKey != null && focusedKey !in keys) keys.firstOrNull()?.let(focus::enter)
         val row = pendingRow ?: return@LaunchedEffect
-        if (row < upcoming.size) {
-            rowFocus[row].requestFocus()
+        keys.getOrNull(row)?.let {
+            focus.enter(it)
             pendingRow = null
         }
     }
-    // focusToken changes on every OPEN (not on extend), so extending does not
-    // yank focus back to the top row.
-    androidx.compose.runtime.key(focusToken) {
-        InitialFocusOnPush(true, firstFocus, ready = upcoming.isNotEmpty())
-    }
 
     Box(
-        Modifier
+        dispatch
             .fillMaxSize()
+            .focusTraceRegion("queue_peek")
             .onPreviewKeyEvent { e ->
                 val stillHeld = android.os.SystemClock.uptimeMillis() < graceUntil
-                when {
-                    // The held DOWN (its repeats) and an OK release from the
-                    // press that opened the peek must not drive the list.
-                    stillHeld && (e.key == Key.DirectionDown ||
-                        e.key == Key.DirectionCenter || e.key == Key.Enter) -> true
-                    e.type != KeyEventType.KeyDown -> false
-                    e.key == Key.DirectionDown && focusedRow == upcoming.lastIndex -> {
-                        if (upcoming.size < total) {
-                            pendingRow = focusedRow + 1
-                            onExtend()
-                        }
-                        true
-                    }
-                    e.key == Key.DirectionUp && focusedRow == 0 -> { onCollapse(); true }
-                    else -> false
-                }
+                stillHeld && (e.key == Key.DirectionCenter || e.key == Key.Enter)
             }
     ) {
         Column(
@@ -157,7 +165,7 @@ internal fun QueuePeekOverlay(
                 Spacer(Modifier.weight(1f))
                 androidx.tv.material3.Text(
                     pluralStringResource(
-                        if (upcoming.size > 3) R.plurals.peek_queued_more else R.plurals.peek_queued,
+                        if (upcoming.size == 3 && total > 3) R.plurals.peek_queued_more else R.plurals.peek_queued,
                         total,
                         total
                     ),
@@ -166,13 +174,27 @@ internal fun QueuePeekOverlay(
                 )
             }
             upcoming.forEachIndexed { i, track ->
+                val key = keys[i]
                 PeekRow(
                     track = track,
-                    modifier = Modifier.focusRequester(rowFocus[i]).focusProperties {
-                        up = rowFocus.getOrNull(i - 1) ?: FocusRequester.Cancel
-                        down = rowFocus.getOrNull(i + 1) ?: FocusRequester.Cancel
+                    modifier = focus.leaf(key, action = {
+                        if (it == "collapse") onCollapse() else {
+                            pendingRow = i + 1
+                            onExtend()
+                        }
+                    }) {
+                        when (it) {
+                            Dpad.Up -> if (i == 0) Edge.Run("collapse") else focus.move(keys[i - 1])
+                            Dpad.Down -> when {
+                                android.os.SystemClock.uptimeMillis() < graceUntil -> Edge.Stay
+                                i < keys.lastIndex -> focus.move(keys[i + 1])
+                                keys.size < minOf(total, 5) -> Edge.Run("extend")
+                                else -> Edge.Stay
+                            }
+                            else -> Edge.Stay
+                        }
                     }.onFocusChanged {
-                        if (it.isFocused) focusedRow = i
+                        if (it.isFocused) focusedKey = key
                     }
                 ) {
                     onJump(i)

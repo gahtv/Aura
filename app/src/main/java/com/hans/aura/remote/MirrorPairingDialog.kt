@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,8 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -31,7 +28,10 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.hans.aura.R
 import com.hans.aura.ui.theme.AuraShapes
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.OverlayFocusScope
+import com.hans.aura.ui.common.focusTraceRegion
+import com.hans.aura.ui.common.overlayInputTrap
+import com.hans.aura.ui.common.rememberOverlayFocus
 
 /**
  * On-TV consent prompt for a device that wants to control Aura.
@@ -62,17 +62,15 @@ fun MirrorPairingOverlay(
     deviceName: String,
     onAllow: () -> Unit,
     onDeny: () -> Unit
-) {
+) = OverlayFocusScope(Unit) {
     BackHandler { onDeny() }
-
-    val allowFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        allowFocus.requestFocusOnFrame()
-    }
+    val focus = rememberOverlayFocus("mirror_pairing")
+    focus.Entry("allow")
 
     Box(
         Modifier
             .fillMaxSize()
+            .focusTraceRegion("mirror_pairing")
             .background(Color(0xCC000000)),
         contentAlignment = Alignment.Center
     ) {
@@ -82,6 +80,7 @@ fun MirrorPairingOverlay(
                 .clip(AuraShapes.dialog)
                 .background(Color(0xFF171512))
                 .border(1.dp, Color(0xFF2E2921), AuraShapes.dialog)
+                .overlayInputTrap()
                 .padding(32.dp)
         ) {
             Text(
@@ -106,8 +105,8 @@ fun MirrorPairingOverlay(
                 Modifier.padding(top = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                PairingButton(stringResource(R.string.pairing_deny), focusRequester = null, onClick = onDeny)
-                PairingButton(stringResource(R.string.pairing_allow), focusRequester = allowFocus, onClick = onAllow)
+                PairingButton(stringResource(R.string.pairing_deny), focus.target("deny", right = "allow"), onClick = onDeny)
+                PairingButton(stringResource(R.string.pairing_allow), focus.target("allow", left = "deny"), onClick = onAllow)
             }
         }
     }
@@ -116,14 +115,14 @@ fun MirrorPairingOverlay(
 @Composable
 private fun PairingButton(
     label: String,
-    focusRequester: FocusRequester?,
+    modifier: Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = AuraShapes.control
 
     Box(
-        Modifier
+        modifier
             .clip(shape)
             .background(if (focused) Color(0xFF3E362D) else Color(0xFF221D18))
             .then(
@@ -131,7 +130,6 @@ private fun PairingButton(
                 else Modifier.border(1.dp, Color(0xFF2E2921), shape)
             )
             .onFocusChanged { focused = it.isFocused }
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 34.dp, vertical = 14.dp)
     ) {

@@ -1,7 +1,10 @@
 package com.hans.aura.data
 
 import androidx.core.text.HtmlCompat
+import com.hans.aura.model.MediaItem
+import com.hans.aura.model.MediaPage
 import com.hans.aura.model.Track as MediaTrack
+import kotlinx.coroutines.flow.Flow
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
@@ -21,10 +24,11 @@ import java.util.concurrent.ConcurrentHashMap
 class JellyfinSource(
     private val client: JellyfinClient,
     private val media: MediaRepository,
+    private val lrclib: Lrclib = media.sessionScope.lrclib,
     private val fetchLyrics: (suspend (String) -> List<LyricLine>?)? = null,
-    private val lookupLyrics: suspend (JellyfinItem) -> List<LyricLine> = { Lrclib.lookup(it) },
-    private val cachedWebLyrics: (String) -> List<LyricLine>? = { Lrclib.cached(it)?.lines },
-    private val searchWebLyrics: suspend (MediaTrack) -> List<Lrclib.Candidate> = { Lrclib.search(it) }
+    private val lookupLyrics: suspend (JellyfinItem) -> List<LyricLine> = { lrclib.lookup(it) },
+    private val cachedWebLyrics: (String) -> List<LyricLine>? = { lrclib.cached(it)?.lines },
+    private val searchWebLyrics: suspend (MediaTrack) -> List<Lrclib.Candidate> = { lrclib.search(it) }
 ) : MusicSource {
 
     override val id: String = "jellyfin"
@@ -33,6 +37,27 @@ class JellyfinSource(
 
     override val hasPlayHistory: Boolean = true
     override val playHistoryItemType: String = "Audio"
+    override val supportsInstantMix: Boolean = true
+
+    override fun sessionSnapshot(): SourceSessionSnapshot? {
+        val s = client.auth.session ?: return null
+        return SourceSessionSnapshot(
+            serverUrl = s.serverUrl,
+            userId = s.userId,
+            accessToken = s.accessToken,
+            deviceId = client.deviceId,
+            userName = s.userName
+        )
+    }
+
+    override suspend fun instantMix(seedId: String, userId: String, limit: Int): List<JellyfinItem> =
+        client.api.instantMix(
+            itemId = seedId,
+            userId = userId,
+            limit = limit,
+            fields = "PrimaryImageAspectRatio,MediaSources,UserData",
+            enableUserData = true
+        ).items
 
     private val bios = ConcurrentHashMap<String, String>()
     private val serverLyrics = ConcurrentHashMap<Pair<String, Boolean>, List<LyricLine>>()
@@ -46,7 +71,17 @@ class JellyfinSource(
     override suspend fun albumBio(itemId: String): String? = bio(itemId)
 
     private suspend fun bio(itemId: String): String? {
-        if (!bios.containsKey(itemId)) item(itemId)
+        if (!bios.containsKey(itemId)) {
+            try {
+                item(itemId)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                // Best-effort editorial bio fetch: fall back to no bio on server/network failure.
+                android.util.Log.w("AURA_DETAIL", "bio fetch failed for item=$itemId: ${e.message}")
+                return null
+            }
+        }
         return bios[itemId]?.takeIf { it.isNotBlank() }
     }
 
@@ -60,7 +95,7 @@ class JellyfinSource(
         }
     }
 
-    fun cachedWebLyricsFound(itemId: String): Boolean? = webLyricsFound[itemId]
+    override fun cachedWebLyricsFound(itemId: String): Boolean? = webLyricsFound[itemId]
 
     override val supportsProviderLyrics: Boolean = true
 
@@ -76,16 +111,18 @@ class JellyfinSource(
         // Server lyric providers are optional plugins (and LrcLib's is often rate limited),
         // so an empty search can ask LRCLIB directly and upload the pick instead.
         if (!searchWeb || (server as? ProviderLyricsResult.Success)?.value?.isEmpty() != true) return server
-        val track = item(itemId)?.toDomainItem() as? MediaTrack ?: return server
-        return ProviderLyricsResult.Success(searchWebLyrics(track).mapNotNull { candidate ->
-            val lines = LyricsStore.parseLyricsText(candidate.lrc)
-            val synced = lines.any { it.isSynced }
-            val id = "lrclib:${candidate.id}"
-            webLyricMatches[id] = WebLyricMatch(candidate.lrc, if (synced) "lyrics.lrc" else "lyrics.txt")
-            providerMatch(
-                id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() }, candidate.title
-            )
-        })
+        return providerLyricsRequest {
+            val track = item(itemId)?.toDomainItem() as? MediaTrack ?: return@providerLyricsRequest emptyList()
+            searchWebLyrics(track).mapNotNull { candidate ->
+                val lines = LyricsStore.parseLyricsText(candidate.lrc)
+                val synced = lines.any { it.isSynced }
+                val id = "lrclib:${candidate.id}"
+                webLyricMatches[id] = WebLyricMatch(candidate.lrc, if (synced) "lyrics.lrc" else "lyrics.txt")
+                providerMatch(
+                    id, "LRCLIB", lines, candidate.album, candidate.durationSec?.let { (it * 1000).toLong() }, candidate.title
+                )
+            }
+        }
     }
 
     private fun providerMatch(
@@ -186,6 +223,33 @@ class JellyfinSource(
 
     override fun storePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean) =
         media.rawStorePage(key, items, total, requiresRefresh)
+
+    override suspend fun libraryPage(
+        key: String,
+        kind: String,
+        sortBy: String,
+        desc: Boolean,
+        likedOnly: Boolean,
+        atmos: Boolean,
+        letter: String?,
+        startIndex: Int,
+        limit: Int,
+        replace: Boolean,
+        valid: () -> Boolean
+    ): MediaPage<MediaItem> = media.libraryPage(
+        key, kind, sortBy, desc, likedOnly, atmos, letter, startIndex, limit, replace, valid
+    )
+
+    override suspend fun cachedLibraryPage(key: String, sortBy: String): MediaPage<MediaItem>? =
+        media.cachedLibraryPage(key, sortBy)
+
+    override fun libraryRevision(): Long = media.libraryRevisions.value
+
+    override fun libraryRevisions(): Flow<Long> = media.libraryRevisions
+
+    override fun playlistRevision(userId: String): Long = media.playlistRevisions.value[userId] ?: 0L
+
+    override fun playlistRevisions(): Flow<Map<String, Long>> = media.playlistRevisions
 
     override suspend fun item(itemId: String): JellyfinItem? = media.rawItem(itemId)?.also { item ->
         bios[itemId] = item.overview?.let {

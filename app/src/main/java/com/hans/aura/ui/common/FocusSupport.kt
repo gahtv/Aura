@@ -18,11 +18,12 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import com.hans.aura.BuildConfig
 import androidx.compose.ui.input.key.type
 
 private val LocalFocusNavigationTick = compositionLocalOf { 0 }
 
-/** Pending handoffs yield to subsequent remote navigation, including in the top bar. */
+/** Compatibility-only navigation tick adapter; use [FocusRuntime] for new focus work. */
 @Composable
 fun FocusHandoffHost(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     var navigationTick by remember { mutableIntStateOf(0) }
@@ -40,6 +41,8 @@ fun FocusHandoffHost(modifier: Modifier = Modifier, content: @Composable BoxScop
 }
 
 /**
+ * Compatibility-only; use [FocusRuntime] for new handoffs.
+ *
  * Tries now, then on up to eight frames. This allows restored lazy scroll state
  * and its next layout/composition passes to attach the item without a timed wait.
  * An immediate request can precede the owner's initial focus assignment, so
@@ -47,10 +50,12 @@ fun FocusHandoffHost(modifier: Modifier = Modifier, content: @Composable BoxScop
  * a rejected request or an unattached target consumes another frame of the budget.
  * Callers must wait for focusable content before requesting a group.
  */
-suspend fun FocusRequester.requestFocusOnFrame(maxFrames: Int = 8): Boolean {
+suspend fun FocusRequester.requestFocusOnFrame(maxFrames: Int = 8, traceReason: String? = null): Boolean {
     require(maxFrames >= 0)
     fun tryFocus(): Boolean = try {
-        requestFocus()
+        if (BuildConfig.DEBUG && traceReason != null) {
+            FocusTrace.because(traceReason) { requestFocus() }
+        } else requestFocus()
     } catch (_: IllegalStateException) {
         false
     }
@@ -63,7 +68,7 @@ suspend fun FocusRequester.requestFocusOnFrame(maxFrames: Int = 8): Boolean {
     return false
 }
 
-/** Tracks which item last held focus in a screen so BACK can restore it exactly. */
+/** Compatibility-only per-item requester store; new destinations use [FocusRuntime]. */
 class FocusKeeper {
     private val requesters = mutableMapOf<String, FocusRequester>()
 
@@ -74,6 +79,8 @@ class FocusKeeper {
 }
 
 /**
+ * Compatibility-only; new destinations restore through [FocusRuntime].
+ *
  * Pulls focus into a screen's content group after BACK navigation.
  * Restores the exact previously-focused item when known; otherwise falls back
  * to the content group after allowing lazy layout to attach the saved item.
@@ -100,12 +107,16 @@ fun RestoreFocusOnBack(
         if (cancelled || navigationTick != entryNavigationTick) requested = true
         if (focusTick <= 0 || !ready || requested) return@LaunchedEffect
         val target = focusedId?.let { id -> keeper?.requesterFor(id) }
-        if (target?.requestFocusOnFrame() != true) containerRequester.requestFocusOnFrame()
+        if (target?.requestFocusOnFrame(traceReason = "restore") != true) {
+            containerRequester.requestFocusOnFrame(traceReason = "restore_fallback")
+        }
         requested = true
     }
 }
 
 /**
+ * Compatibility-only; new destinations enter through [FocusRuntime].
+ *
  * Pushed screens on TV get no automatic focus — without this, a newly opened
  * screen has no focused item and D-pad presses do nothing until focus is
  * found by accident. Runs once per screen entry.
@@ -135,12 +146,12 @@ fun InitialFocusOnPush(
         }
         if (!ready || cancelled) {
             if (!focusedFallback) {
-                focusedFallback = fallbackRequester?.requestFocusOnFrame() == true
+                focusedFallback = fallbackRequester?.requestFocusOnFrame(traceReason = "initial_fallback") == true
             }
             if (cancelled) requested = true
             return@LaunchedEffect
         }
-        requester.requestFocusOnFrame()
+        requester.requestFocusOnFrame(traceReason = "initial_push")
         requested = true
     }
 }

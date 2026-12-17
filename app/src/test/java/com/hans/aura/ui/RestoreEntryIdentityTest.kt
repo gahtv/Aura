@@ -77,7 +77,7 @@ class RestoreEntryIdentityTest {
     fun tearDown() {
         MusicSources.reset()
         app.jellyfin.auth.clear()
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
         AppIntents.request.value = null
         DebugNav.request.value = null
     }
@@ -287,7 +287,7 @@ class RestoreEntryIdentityTest {
         AtmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.init(app)
-        LibraryCache.clear()
+        app.container.session.libraryCache.clear()
     }
 
     private fun switchToProfile(name: String) {

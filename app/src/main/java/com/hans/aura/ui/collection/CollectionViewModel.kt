@@ -16,6 +16,7 @@ import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.toUiText
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -217,7 +218,7 @@ class CollectionViewModel(
                 }
             }
             if (!force && _state.value.tracks != null) return@launch
-            runCatching { DetailPresenter.loadCollectionTracks(collection) }
+            runCatchingCancellable { DetailPresenter.loadCollectionTracks(collection) }
                 .onSuccess { tracks ->
                     _state.update {
                         it.copy(
@@ -247,7 +248,7 @@ class CollectionViewModel(
 
     private fun scanAtmos() {
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { SourceQueries.atmosAlbumIds() } }
+            runCatchingCancellable { withContext(Dispatchers.IO) { SourceQueries.atmosAlbumIds() } }
                 .onSuccess { ids -> _state.update { it.copy(atmosAlbumIds = ids) } }
                 .onFailure { Log.w(TAG, "atmos scan failed: ${it.message}") }
         }

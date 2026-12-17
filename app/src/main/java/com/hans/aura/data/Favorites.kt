@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 
 /**
  * Liked songs / favourite albums.
@@ -24,24 +25,26 @@ import androidx.compose.runtime.setValue
  * survive restarts anyway because they live on the server and come back in
  * every item's UserData.
  */
-object Favorites {
-    private const val TAG = "AURA_FAV"
-
-    /** Hard ceiling on the client-side favourite scan (library selection on). */
-    private const val MAX_SCAN = 20_000
-
+class Favorites(
+    private val libraryCache: LibraryCache = LibraryCache(),
+    private val pagedLibrary: PagedLibrary = PagedLibrary()
+) {
     /** id -> isFavorite, for items toggled this session. Wins over UserData. */
     private var overrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
 
     /** When each override was made, as a [mark]; [IN_FLIGHT] until the server has answered. */
     private val madeAt = HashMap<String, Long>()
+
+    /** Per-item token identifying the toggle that currently owns [madeAt]. */
+    private val toggleTokens = HashMap<String, Long>()
     private var lastMark = 0L
-    private const val IN_FLIGHT = Long.MAX_VALUE
+    private var nextToggleToken = 0L
 
     @Synchronized
     fun clear() {
         overrides = emptyMap()
         madeAt.clear()
+        toggleTokens.clear()
     }
 
     /** A point in time that [settle] can compare toggles with. */
@@ -86,6 +89,42 @@ object Favorites {
         madeAt[itemId] = if (inFlight) IN_FLIGHT else ++lastMark
     }
 
+    /** Publishes an in-flight override and returns the token that owns it. */
+    @Synchronized
+    private fun beginToggle(itemId: String, value: Boolean): Long {
+        val token = ++nextToggleToken
+        toggleTokens[itemId] = token
+        overrides = overrides + (itemId to value)
+        madeAt[itemId] = IN_FLIGHT
+        return token
+    }
+
+    /**
+     * Drops an abandoned in-flight override only if it is still the one this
+     * toggle published. A newer toggle has a different token and keeps its
+     * own optimistic state.
+     */
+    @Synchronized
+    private fun abandonToggle(itemId: String, value: Boolean, token: Long) {
+        if (toggleTokens[itemId] != token) return
+        toggleTokens.remove(itemId)
+        if (overrides[itemId] == value && madeAt[itemId] == IN_FLIGHT) {
+            overrides = overrides - itemId
+            madeAt.remove(itemId)
+        }
+    }
+
+    /**
+     * Settles [token]'s override only if it still owns [itemId]. A newer toggle
+     * has a different token, so a late answer must not overwrite or roll it back.
+     */
+    @Synchronized
+    private fun settleToggle(itemId: String, value: Boolean, token: Long): Boolean {
+        if (toggleTokens[itemId] != token) return false
+        set(itemId, value)
+        return true
+    }
+
     /**
      * Flips the favourite state for [item] optimistically and persists it to
      * the server. Returns the NEW state on success, null when it was reverted.
@@ -104,29 +143,35 @@ object Favorites {
     ): Boolean? {
         val before = isFavorite(item)
         val now = !before
-        set(item.id, now, inFlight = true)
+        val token = beginToggle(item.id, now)
         val resp: retrofit2.Response<UserData> = try {
             if (now) api.markFavorite(item.id, userId) else api.unmarkFavorite(item.id, userId)
+        } catch (c: CancellationException) {
+            // Keep structured cancellation intact; retire this toggle's unconfirmed override
+            // so a later refresh trusts the server again instead of an abandoned IN_FLIGHT mark.
+            abandonToggle(item.id, now, token)
+            throw c
         } catch (t: Throwable) {
-            set(item.id, before)
+            if (!settleToggle(item.id, before, token)) return null
             Log.w(TAG, "item=${item.id} now=$before code=ERR error=${t.message}")
             return null
         }
         if (!resp.isSuccessful) {
-            set(item.id, before)
+            if (!settleToggle(item.id, before, token)) return null
+            // Best-effort error body for logging; the status code already drives the rollback.
             val body = runCatching { resp.errorBody()?.string()?.take(200) }.getOrNull()
             Log.w(TAG, "item=${item.id} now=$before code=${resp.code()} error=$body")
             return null
         }
-        // Trust the server's echoed UserData when it arrives.
-        set(item.id, resp.body()?.isFavorite ?: now)
+        // Trust the server's echoed UserData when it arrives; ignore it if a newer toggle owns the item.
+        if (!settleToggle(item.id, resp.body()?.isFavorite ?: now, token)) return null
         val after = isFavorite(item.id)
         Log.d(TAG, "item=${item.id} now=$after code=${resp.code()}")
         try {
             store(after)
         } finally {
             evictCaches(userId, item)
-            LibraryCache.clearDiskLists()
+            libraryCache.clearDiskLists()
         }
         return after
     }
@@ -146,8 +191,8 @@ object Favorites {
      * be cached under multiple sorts and library selections.
      */
     private fun evictCaches(userId: String, item: MediaItem) {
-        LibraryCache.evict("home_recent:$userId")
-        (item as? Track)?.albumId?.let { LibraryCache.evict("col:$it") }
+        libraryCache.evict("home_recent:$userId")
+        (item as? Track)?.albumId?.let { libraryCache.evict("col:$it") }
         fun isLikedAtmosKey(key: String) = key.substringBefore('#').endsWith(":fav")
         fun isAffectedPage(key: String): Boolean =
             key.startsWith("lib_tracks:$userId:") || key.startsWith("lib_liked:$userId:") ||
@@ -156,11 +201,11 @@ object Favorites {
                     ":Random:" !in key) ||
                 (key.startsWith("lib_atmos_tracks:$userId:") && isLikedAtmosKey(key))
 
-        LibraryCache.evictWhere { key ->
+        libraryCache.evictWhere { key ->
             isAffectedPage(key) ||
                 (key.startsWith("atmos_audio:$userId:") && isLikedAtmosKey(key))
         }
-        PagedLibrary.evictWhere(::isAffectedPage)
+        pagedLibrary.evictWhere(::isAffectedPage)
         Log.d(TAG, "evict item=${item.id} album=${(item as? Track)?.albumId ?: "-"} userId=$userId")
     }
 
@@ -223,5 +268,13 @@ object Favorites {
             totalRecordCount = all.size,
             startIndex = startIndex
         )
+    }
+
+    private companion object {
+        const val TAG = "AURA_FAV"
+
+        /** Hard ceiling on the client-side favourite scan (library selection on). */
+        const val MAX_SCAN = 20_000
+        const val IN_FLIGHT = Long.MAX_VALUE
     }
 }

@@ -3,6 +3,7 @@ package com.hans.aura.data
 import com.hans.aura.model.Track as MediaTrack
 import android.util.Log
 import com.hans.aura.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -32,32 +33,16 @@ import kotlin.math.roundToLong
  * Headers: `Lrclib-App-Id` (BuildConfig.LRCLIB_APP_ID, omitted when a build has
  * no .env) and `Lrclib-Client: Aura <version> (https://github.com/gahtv/Aura)`.
  */
-object Lrclib {
-
-    private const val TAG = "AURA_LRCLIB"
-    private const val HOST = "lrclib.net"
-    private const val CLIENT = "Aura ${BuildConfig.VERSION_NAME} (https://github.com/gahtv/Aura)"
-    private const val APP_ID = BuildConfig.LRCLIB_APP_ID
-
-    /** Result selection: a candidate may miss by this much before it is treated as a different recording. */
-    private const val DURATION_TOLERANCE_S = 2.0
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        coerceInputValues = true
-    }
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(8, TimeUnit.SECONDS)
-        .build()
+class Lrclib {
 
     /** Per-track in-process cache, including instrumental matches and authoritative misses. */
     private val cache = ConcurrentHashMap<String, LyricsResult>()
 
-    private val trackListSerializer = ListSerializer(Track.serializer())
+    /** Number of cached track lookup outcomes (logged when a session ends). */
+    val size: Int get() = cache.size
+
+    /** Drops all cached track lookup outcomes (called on session end / profile switch). */
+    fun clear() = cache.clear()
 
     @Serializable
     private data class Track(
@@ -103,6 +88,8 @@ object Lrclib {
         if (track.isBlank()) return@withContext emptyList()
         try {
             candidates(fetchSearch(primaryArtist(item), track), (item.durationMs / 1000.0).roundToLong())
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Log.w(TAG, "AURA_LRCLIB search item=${item.id} ${e.javaClass.simpleName}: ${e.message}")
             emptyList()
@@ -125,6 +112,8 @@ object Lrclib {
         cache[item.id]?.let { return logAndReturn(item, it, "cached") }
         val parsed = try {
             load()
+        } catch (c: CancellationException) {
+            throw c
         } catch (t: Throwable) {
             // Never cache an error: a transient network failure should be
             // retryable the next time this track is opened.
@@ -167,6 +156,7 @@ object Lrclib {
             }
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return null
+            // Best-effort third-party JSON parse: malformed LRCLIB body falls back to search/no-lyrics.
             return runCatching { parseResponse(body) }.getOrNull()
         }
     }
@@ -184,6 +174,7 @@ object Lrclib {
             }
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return emptyList()
+            // Best-effort third-party JSON parse: malformed LRCLIB search response treats track as unfound.
             return runCatching { json.decodeFromString(trackListSerializer, body) }.getOrDefault(emptyList())
         }
     }
@@ -238,5 +229,29 @@ object Lrclib {
             return LyricsStore.parseLyricsText(raw)
         }
         return emptyList()
+    }
+
+    companion object {
+        private const val TAG = "AURA_LRCLIB"
+        private const val HOST = "lrclib.net"
+        private const val CLIENT = "Aura ${BuildConfig.VERSION_NAME} (https://github.com/gahtv/Aura)"
+        private const val APP_ID = BuildConfig.LRCLIB_APP_ID
+
+        /** Result selection: a candidate may miss by this much before it is treated as a different recording. */
+        private const val DURATION_TOLERANCE_S = 2.0
+
+        private val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+        }
+
+        private val client = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
+            .build()
+
+        private val trackListSerializer = ListSerializer(Track.serializer())
     }
 }

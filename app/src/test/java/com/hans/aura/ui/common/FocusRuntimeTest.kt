@@ -9,12 +9,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,5 +82,22 @@ class FocusRuntimeTest {
         } finally {
             compose.runOnIdle { runtime.close() }
         }
+    }
+
+    @Test fun nearestHorizontalTargetPicksVisuallyAlignedAndIgnoresEmptyBounds() {
+        val scope = ScopeId(1)
+        val region = RegionId("r")
+        fun id(k: String) = FocusId(scope, region, TargetKey(k))
+        val origin = Rect(left = 400f, top = 0f, right = 500f, bottom = 100f) // center = 450
+        val left = id("left") to Rect(0f, 120f, 150f, 220f)
+        val direct = id("direct") to Rect(380f, 120f, 520f, 220f)
+        val right = id("right") to Rect(600f, 120f, 750f, 220f)
+        val empty = id("empty") to Rect(450f, 120f, 450f, 220f)
+
+        assertEquals(id("direct"), nearestHorizontalTarget(origin, listOf(left, empty, right, direct)))
+        assertEquals(id("left"), nearestHorizontalTarget(Rect(10f, 0f, 50f, 50f), listOf(left, right)))
+        assertEquals(id("right"), nearestHorizontalTarget(Rect(900f, 0f, 960f, 50f), listOf(left, right)))
+        assertNull(nearestHorizontalTarget(origin, listOf(empty)))
+        assertNull(nearestHorizontalTarget(Rect.Zero, listOf(left, right)))
     }
 }

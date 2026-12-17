@@ -43,6 +43,7 @@ import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.ScreensaverContent
 import com.hans.aura.data.VisualizerStyle
 import com.hans.aura.model.VolumeNormalization
 import com.hans.aura.ui.common.ConfirmDialog
@@ -174,6 +175,7 @@ fun SettingsScreen(
             if (player != null) add(listOf("sleep"))
         })
         add(listOf(VisualizerStyle.entries.map { "visualizer:${it.name}" }))
+        add(listOf(ScreensaverContent.entries.map { "screensaver:${it.name}" }, listOf("screensaver_in_app")))
         add(listOf(listOf("web_lyrics"), listOf("lyrics_timing")))
         add(listOf(profiles.map { "profile:${it.userId}" } + "add"))
         add(listOf(listOf("signout")))

@@ -48,7 +48,8 @@ internal fun ScreensaverSettings() {
                         content = option
                         Prefs.screensaverContent = option
                     },
-                    modifier = Modifier.semantics { selected = option == content },
+                    modifier = Modifier.settingsTarget("screensaver:${option.name}")
+                        .semantics { selected = option == content },
                     primary = option == content
                 )
             }
@@ -64,6 +65,7 @@ internal fun ScreensaverSettings() {
             title = stringResource(R.string.screensaver_in_app),
             subtitle = stringResource(R.string.screensaver_in_app_description),
             checked = inApp,
+            focusKey = "screensaver_in_app",
             onToggle = {
                 inApp = !inApp
                 Prefs.screensaverInApp = inApp

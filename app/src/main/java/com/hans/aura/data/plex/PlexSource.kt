@@ -112,16 +112,28 @@ class PlexSource(
 
     // ---- Browsing & Metadata -----------------------------------------------
 
-    override suspend fun cached(prefix: String): List<JellyfinItem>? = libraryCache.get(prefix)
+    override suspend fun cached(prefix: String): List<JellyfinItem>? =
+        libraryCache.get(prefix)?.also(::hydratePartKeys)
 
     override fun cache(prefix: String, items: List<JellyfinItem>) {
+        hydratePartKeys(items)
         libraryCache.put(prefix, items)
     }
 
-    override fun cachedPage(key: String): PagedLibrary.Page? = pagedLibrary.get(key)
+    override fun cachedPage(key: String): PagedLibrary.Page? =
+        pagedLibrary.get(key)?.also { hydratePartKeys(it.items) }
 
     override fun storePage(key: String, items: List<JellyfinItem>, total: Int, requiresRefresh: Boolean) {
+        hydratePartKeys(items)
         pagedLibrary.put(key, items, total, requiresRefresh)
+    }
+
+    private fun hydratePartKeys(items: List<JellyfinItem>) {
+        for (item in items) {
+            if (item.id.isBlank()) continue
+            val partKey = item.mediaSources?.firstOrNull()?.path?.takeIf { it.startsWith("/") } ?: continue
+            partKeys.putIfAbsent(item.id, partKey)
+        }
     }
 
     override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse =

@@ -206,6 +206,23 @@ class PlexSourceTest {
         assertNull(source.artworkUrl("200", "/library/metadata/200/thumb/1700", 600))
     }
 
+    @Test
+    fun cachedItemsHydratePartKeysAfterRestart() = runTest {
+        server.dispatcher = plexDispatcher()
+        val baseUrl = server.url("").toString().trimEnd('/')
+        client.signIn(baseUrl, "tok-restart")
+
+        val sharedCache = LibraryCache()
+        val firstSource = PlexSource(client = client, libraryCache = sharedCache, pagedLibrary = PagedLibrary())
+        firstSource.browse(LibraryFilter.ItemsQuery(parentId = "200", includeItemTypes = "Audio"), cachePrefix = "col:200")
+
+        // Simulate a fresh PlexSource after app restart with empty in-memory partKeys but populated LibraryCache.
+        val restartedSource = PlexSource(client = client, libraryCache = sharedCache, pagedLibrary = PagedLibrary())
+        val cached = restartedSource.cached("col:200")
+        assertNotNull(cached)
+        assertEquals("$baseUrl/library/parts/9001/1700000/file.flac", restartedSource.streamUri("300"))
+    }
+
     private fun plexDispatcher(): Dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             recordedRequests += request

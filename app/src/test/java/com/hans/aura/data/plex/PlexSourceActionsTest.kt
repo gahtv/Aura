@@ -219,7 +219,7 @@ class PlexSourceActionsTest {
             com.hans.aura.data.LibraryFilter.ItemsQuery(parentId = "700", includeItemTypes = "Audio"),
             cachePrefix = null
         )
-        assertEquals(listOf("300", "301"), uncached.items.map { it.id })
+        assertEquals(listOf("300", "301", "300"), uncached.items.map { it.id })
 
         // Cached playlist parentId (after browsing playlists) goes straight to /playlists/{id}/items.
         source.browse(
@@ -231,7 +231,7 @@ class PlexSourceActionsTest {
             com.hans.aura.data.LibraryFilter.ItemsQuery(parentId = "700", includeItemTypes = "Audio"),
             cachePrefix = null
         )
-        assertEquals(listOf("300", "301"), cached.items.map { it.id })
+        assertEquals(listOf("300", "301", "300"), cached.items.map { it.id })
         assertTrue(requests.none { it.path?.startsWith("/library/metadata/700/children") == true })
         assertTrue(requests.any { it.path == "/playlists/700/items" })
     }
@@ -258,6 +258,9 @@ class PlexSourceActionsTest {
                 path.startsWith("/:/scrobble") -> MockResponse().setResponseCode(200)
                 request.method == "POST" && path.startsWith("/playlists") -> json(
                     """{"MediaContainer":{"Metadata":[{"ratingKey":"700","type":"playlist","title":"Road Trip","leafCount":2}]}}"""
+                )
+                request.method == "GET" && path.startsWith("/playlists?") -> json(
+                    """{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"700","type":"playlist","title":"Road Trip","leafCount":3}]}}"""
                 )
                 request.method == "GET" && path == "/playlists/700/items" -> json(
                     """{"MediaContainer":{"Metadata":[

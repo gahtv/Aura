@@ -146,6 +146,26 @@ class SmartPlaylistEditorFocusTest {
     }
 
     @Test
+    fun `adding an atmos rule focuses its remove button and saves`() {
+        open()
+        press(Key.DirectionDown)
+        assertFocus("Add rule")
+        press(Key.DirectionCenter)
+        repeat(SmartField.ATMOS.ordinal) { press(Key.DirectionDown) }
+        assertFocus("Is Dolby Atmos")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Is Dolby Atmos").assertExists()
+        assertFocus("Remove")
+        press(Key.DirectionRight)
+        assertFocus("Remove")
+        compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.RequestFocus)
+        press(Key.DirectionCenter)
+
+        assertEquals(1, closed)
+        assertEquals(SmartRules(listOf(SmartRule(SmartField.ATMOS))), store.all().last().rules)
+    }
+
+    @Test
     fun `down leads from the name through every row to save`() {
         smart(SmartRule(SmartField.FAVORITE), SmartRule(SmartField.ADDED_WITHIN, from = 30))
         open("smart:test")

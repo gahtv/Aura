@@ -68,6 +68,9 @@ import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
 import com.hans.aura.ui.theme.artworkWash
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.hans.aura.R
 
 /**
  * Non-focusable live-preview hero banner at the top of Home: crossfades
@@ -149,10 +152,11 @@ internal fun HomeLivePreviewHero(
                     horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
                 ) {
                     val typeLabel = when (item) {
-                        is Album -> item.year?.toString()?.let { "ALBUM · $it" } ?: "ALBUM"
-                        is Artist -> "ARTIST"
-                        is Playlist -> "PLAYLIST"
-                        is Track -> "TRACK"
+                        is Album -> item.year?.let { stringResource(R.string.home_hero_album_year, it.toString()) }
+                            ?: stringResource(R.string.home_hero_album)
+                        is Artist -> stringResource(R.string.home_hero_artist)
+                        is Playlist -> stringResource(R.string.home_hero_playlist)
+                        is Track -> stringResource(R.string.home_hero_track)
                         is Genre -> ""
                     }
                     androidx.tv.material3.Text(
@@ -175,7 +179,8 @@ internal fun HomeLivePreviewHero(
                 val subtitle = when (item) {
                     is Album -> item.albumArtist ?: item.artistNames
                     is Track -> listOfNotNull(item.artistNames.takeIf { it.isNotBlank() }, item.album).joinToString(" · ")
-                    is Playlist -> item.childCount?.let { "$it tracks" } ?: "Playlist"
+                    is Playlist -> item.childCount?.let { pluralStringResource(R.plurals.home_hero_playlist_tracks, it, it) }
+                        ?: stringResource(R.string.kind_playlist)
                     is Artist -> ""
                     is Genre -> ""
                 }

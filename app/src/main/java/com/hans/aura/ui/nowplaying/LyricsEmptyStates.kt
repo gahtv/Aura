@@ -36,6 +36,8 @@ import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.SurfaceHigh
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 
 /** Empty state when Lyrics is opened with nothing playing. */
 @Composable
@@ -48,13 +50,13 @@ internal fun NoTrackLyricsState() {
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "Nothing playing",
+            stringResource(R.string.np_nothing_playing),
             color = TextPrimary,
             style = MaterialTheme.typography.headlineSmall
         )
         Spacer(Modifier.height(AuraSpacing.xs))
         Text(
-            "Start a track to view its lyrics.",
+            stringResource(R.string.lyrics_nothing_playing_hint),
             color = TextSecondary,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center
@@ -87,20 +89,20 @@ internal fun NoLyricsState(
             Spacer(Modifier.height(AuraSpacing.lg))
         }
         androidx.tv.material3.Text(
-            if (instrumental) "Instrumental" else "No synced lyrics for this track",
+            stringResource(if (instrumental) R.string.lyrics_instrumental else R.string.lyrics_none),
             color = TextPrimary,
             fontSize = AuraTypography.title
         )
         Spacer(Modifier.height(AuraSpacing.xs))
         androidx.tv.material3.Text(
-            when {
-                instrumental -> "This track has no vocals."
-                !webEnabled ->
-                    "Turn on \u201CLook up lyrics online\u201D in Settings to search LRCLIB for lyrics."
-                webChecked && !webFound ->
-                    "LRCLIB has no lyrics for this track either."
-                else -> "Looking online\u2026"
-            },
+            stringResource(
+                when {
+                    instrumental -> R.string.lyrics_instrumental_hint
+                    !webEnabled -> R.string.lyrics_none_enable_web
+                    webChecked && !webFound -> R.string.lyrics_none_web
+                    else -> R.string.lyrics_searching_web
+                }
+            ),
             color = TextSecondary,
             fontSize = AuraTypography.bodySmall,
             textAlign = TextAlign.Center
@@ -177,7 +179,7 @@ internal fun LyricCreditsFooter(credits: LyricCredits) {
     ) {
         if (credits.writers.isNotEmpty()) {
             Text(
-                text = "Written by: ${credits.writers.joinToString()}",
+                text = stringResource(R.string.lyrics_written_by, credits.writers.joinToString()),
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
@@ -185,7 +187,7 @@ internal fun LyricCreditsFooter(credits: LyricCredits) {
         }
         if (credits.transcribers.isNotEmpty()) {
             Text(
-                text = "Lyrics transcribed by: ${credits.transcribers.joinToString()}",
+                text = stringResource(R.string.lyrics_transcribed_by, credits.transcribers.joinToString()),
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center

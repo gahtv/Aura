@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,12 +51,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import coil.compose.AsyncImage
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Genre
 import com.hans.aura.data.Mixes
 import com.hans.aura.ui.common.ArtworkCard
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.TrackRow
+import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.library.BrowseFocus
 import com.hans.aura.ui.library.BrowseGraph
@@ -105,19 +109,19 @@ fun GenresScreen(
     val focus = rememberBrowseFocus("genres", graph, genres == null && !retry, first)
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title = "Genres", onBack = onBack, backModifier = focus.target(GenreBack))
+        ScreenHeader(title = stringResource(R.string.genres_title), onBack = onBack, backModifier = focus.target(GenreBack))
         when {
             genres == null && state.error != null -> ErrorPane(
-                message = "Couldn't load from server",
-                detail = state.error,
+                message = stringResource(R.string.error_load),
+                detail = state.error?.resolve(),
                 onRetry = { viewModel.retry() },
                 retryModifier = focus.target(BrowseRetry)
             )
             genres == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                androidx.tv.material3.Text("Loading\u2026", color = TextSecondary, fontSize = 16.sp)
+                androidx.tv.material3.Text(stringResource(R.string.loading), color = TextSecondary, fontSize = 16.sp)
             }
             genres.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                androidx.tv.material3.Text("No genres", color = TextSecondary, fontSize = 16.sp)
+                androidx.tv.material3.Text(stringResource(R.string.genres_empty), color = TextSecondary, fontSize = 16.sp)
             }
             else -> GenreGrid(
                 genres = genres,
@@ -229,15 +233,15 @@ fun GenreScreen(
                 )
                 androidx.tv.material3.Text(
                     listOfNotNull(
-                        state.albums?.let { com.hans.aura.ui.common.countLabel(it.size, "album") },
-                        state.tracks?.let { com.hans.aura.ui.common.countLabel(it.size, "track") }
+                        state.albums?.let { pluralStringResource(R.plurals.album_count, it.size, it.size) },
+                        state.tracks?.let { pluralStringResource(R.plurals.track_count, it.size, it.size) }
                     ).joinToString(" \u00B7 "),
                     fontSize = 13.sp, color = TextSecondary
                 )
             }
             Spacer(Modifier.width(20.dp))
             RadioButton(
-                label = if (radioBusy) "Starting\u2026" else "Play genre radio",
+                label = stringResource(if (radioBusy) R.string.genres_radio_starting else R.string.genres_play_radio),
                 modifier = focus.target(GenreRadio),
                 onClick = {
                     if (radioBusy) return@RadioButton
@@ -257,19 +261,19 @@ fun GenreScreen(
             )
             Spacer(Modifier.width(12.dp))
             androidx.tv.material3.Button(onClick = onBack, modifier = focus.target(GenreBack)) {
-                androidx.tv.material3.Text("Back")
+                androidx.tv.material3.Text(stringResource(R.string.action_back))
             }
         }
 
         when {
             retry -> ErrorPane(
-                message = "Couldn't load from server",
-                detail = state.error,
+                message = stringResource(R.string.error_load),
+                detail = state.error?.resolve(),
                 onRetry = { viewModel.retry() },
                 retryModifier = focus.target(BrowseRetry)
             )
             state.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                androidx.tv.material3.Text("Loading\u2026", color = TextSecondary, fontSize = 16.sp)
+                androidx.tv.material3.Text(stringResource(R.string.loading), color = TextSecondary, fontSize = 16.sp)
             }
             albumList.isNotEmpty() -> LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
@@ -295,7 +299,7 @@ fun GenreScreen(
                 item { Spacer(Modifier.height(140.dp)) }
             }
             trackList.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                androidx.tv.material3.Text("No albums or tracks", color = TextSecondary, fontSize = 16.sp)
+                androidx.tv.material3.Text(stringResource(R.string.genre_detail_empty), color = TextSecondary, fontSize = 16.sp)
             }
             else -> androidx.compose.foundation.lazy.LazyColumn(
                 state = listState,
@@ -337,7 +341,7 @@ private fun ScreenHeader(title: String, onBack: () -> Unit, backModifier: Modifi
             modifier = Modifier.weight(1f)
         )
         androidx.tv.material3.Button(onClick = onBack, modifier = backModifier) {
-            androidx.tv.material3.Text("Back")
+            androidx.tv.material3.Text(stringResource(R.string.action_back))
         }
     }
 }

@@ -68,6 +68,8 @@ import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 
 internal fun lyricVoiceStyle(
     voice: LyricVoice?,
@@ -280,7 +282,7 @@ internal fun LyricsPane(
             }
             loadedLines == null -> if (!ambient) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    AuraLoadingIndicator("Loading lyrics")
+                    AuraLoadingIndicator(stringResource(R.string.lyrics_loading))
                 }
             }
             loadedLines.isEmpty() -> if (!ambient) {
@@ -441,7 +443,7 @@ internal fun LyricsPane(
             ) {
                 listOf(false, true).forEach { increase ->
                     NpControlButton(
-                        label = if (increase) "Timing +0.5 s" else "Timing −0.5 s",
+                        label = stringResource(if (increase) R.string.lyrics_timing_later else R.string.lyrics_timing_earlier),
                         onClick = { lyrics.nudge(trackId, if (increase) 500L else -500L) },
                         modifier = Modifier.coordinatedFocusTarget(
                             checkNotNull(runtime), timingId(increase), ownsMovement = true

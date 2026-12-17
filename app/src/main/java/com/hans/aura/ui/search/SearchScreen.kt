@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +64,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
@@ -86,6 +88,7 @@ import com.hans.aura.ui.common.RegionId
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.common.rememberAtmosAlbumIds
+import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.Accent
 import com.hans.aura.ui.theme.AuraMotion
@@ -172,7 +175,8 @@ private fun SearchScreenContent(
     val query = state.query
     var pendingRecentQuery by remember { mutableStateOf<String?>(null) }
     var pendingRetry by remember { mutableStateOf(false) }
-    var voiceMessage by remember { mutableStateOf<String?>(null) }
+    var voiceUnavailable by remember { mutableStateOf(false) }
+    val voicePrompt = stringResource(R.string.search_voice_prompt)
     var tipDismissed by remember { mutableStateOf(com.hans.aura.data.Prefs.searchRemoteTipDismissed) }
     val atmosAlbumIds = rememberAtmosAlbumIds(session.userId)
     var focusedResultRegion by rememberSaveable(query) { mutableStateOf<String?>(null) }
@@ -292,7 +296,7 @@ private fun SearchScreenContent(
             runtime.enter(graph.fieldId)
         } else {
             Log.d("AURA_SEARCH", "voice=unavailable")
-            voiceMessage = "Voice search unavailable on this device"
+            voiceUnavailable = true
             if (runtime.actualTarget() == null) runtime.enter(graph.voiceId)
         }
     }
@@ -301,7 +305,7 @@ private fun SearchScreenContent(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
         }
         // Feature detection: resolve first (emulators have no speech service),
         // then still guard launch, because resolution can succeed on packages
@@ -311,20 +315,20 @@ private fun SearchScreenContent(
         }.getOrNull()
         if (resolvable == null) {
             Log.d("AURA_SEARCH", "voice=unavailable")
-            voiceMessage = "Voice search unavailable on this device"
+            voiceUnavailable = true
             return
         }
         runCatching { voiceLauncher.launch(intent) }.onFailure { e ->
             Log.d("AURA_SEARCH", "voice=unavailable (${e::class.java.simpleName})")
-            voiceMessage = "Voice search unavailable on this device"
+            voiceUnavailable = true
         }
     }
 
     // The one-line note clears itself so the screen never sits in a state.
-    LaunchedEffect(voiceMessage) {
-        if (voiceMessage != null) {
+    LaunchedEffect(voiceUnavailable) {
+        if (voiceUnavailable) {
             delay(4000)
-            voiceMessage = null
+            voiceUnavailable = false
         }
     }
 
@@ -358,12 +362,12 @@ private fun SearchScreenContent(
     CompositionLocalProvider(LocalSearchFocusGraph provides graph) {
         Column(Modifier.fillMaxSize().padding(vertical = 32.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Search", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
+                Text(stringResource(R.string.search_title), style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = onBack,
                     modifier = Modifier.searchTarget(graph.backId)
-                ) { Text("Back") }
+                ) { Text(stringResource(R.string.action_back)) }
             }
             Spacer(Modifier.height(16.dp))
 
@@ -374,7 +378,7 @@ private fun SearchScreenContent(
                 AuraTextField(
                     value = query,
                     onValueChange = { viewModel.onQueryChange(it) },
-                    placeholder = "Artists, albums, tracks, playlists",
+                    placeholder = stringResource(R.string.search_hint),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     onKeyboardAction = { viewModel.submit() },
                     modifier = Modifier
@@ -405,9 +409,9 @@ private fun SearchScreenContent(
                 )
             }
 
-            voiceMessage?.let { msg ->
+            if (voiceUnavailable) {
                 Text(
-                    msg, color = TextSecondary, fontSize = 13.sp,
+                    stringResource(R.string.search_voice_unavailable), color = TextSecondary, fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 56.dp, vertical = 6.dp)
                 )
             }
@@ -427,7 +431,7 @@ private fun SearchScreenContent(
             // compete with live results. OK re-runs, long-press removes.
             if (recentTerms.isNotEmpty()) {
                 Text(
-                    "Recent searches", style = MaterialTheme.typography.labelLarge, color = TextSecondary,
+                    stringResource(R.string.search_recent), style = MaterialTheme.typography.labelLarge, color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 56.dp)
                 )
                 Spacer(Modifier.height(8.dp))
@@ -468,7 +472,7 @@ private fun SearchScreenContent(
                     Spacer(Modifier.width(56.dp))
                 }
                 Text(
-                    "Hold OK to remove a recent search", fontSize = 12.sp, color = TextSecondary,
+                    stringResource(R.string.search_recent_hint), fontSize = 12.sp, color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 56.dp, vertical = 6.dp)
                 )
             }
@@ -476,8 +480,8 @@ private fun SearchScreenContent(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 when {
                     showError -> ErrorPane(
-                        message = "Couldn't load from server",
-                        detail = state.error,
+                        message = stringResource(R.string.error_load),
+                        detail = state.error?.resolve(),
                         retryModifier = Modifier.searchTarget(graph.errorRetryId),
                         requestFocusOnEntry = false,
                         onRetry = {
@@ -487,13 +491,13 @@ private fun SearchScreenContent(
                         }
                     )
                     showNoResults -> Text(
-                        "No results for \u201C$q\u201D", color = TextSecondary, fontSize = 15.sp,
+                        stringResource(R.string.search_no_results, q), color = TextSecondary, fontSize = 15.sp,
                         modifier = Modifier.padding(horizontal = 56.dp, vertical = 8.dp)
                     )
                 }
 
                 SearchResultShelf(
-                    title = "Artists",
+                    title = stringResource(R.string.kinds_artists),
                     region = SearchArtistsRegion,
                     rawItems = state.artists,
                     shown = shownArtists,
@@ -508,7 +512,7 @@ private fun SearchScreenContent(
                 )
 
                 SearchResultShelf(
-                    title = "Albums & playlists",
+                    title = stringResource(R.string.search_albums_playlists),
                     region = SearchAlbumsRegion,
                     rawItems = state.albums,
                     shown = shownAlbums,
@@ -534,7 +538,7 @@ private fun SearchScreenContent(
                 )
 
                 SearchResultShelf(
-                    title = "Tracks",
+                    title = stringResource(R.string.kinds_tracks),
                     region = SearchTracksRegion,
                     rawItems = state.tracks,
                     shown = shownTracks,
@@ -729,7 +733,7 @@ private fun ClearHistoryChip(
             .padding(horizontal = AuraSpacing.md, vertical = AuraSpacing.xs),
         contentAlignment = Alignment.Center
     ) {
-        Text("Clear history", color = if (focused) TextPrimary else TextSecondary, fontSize = AuraTypography.bodySmall)
+        Text(stringResource(R.string.search_clear_history), color = if (focused) TextPrimary else TextSecondary, fontSize = AuraTypography.bodySmall)
     }
 }
 
@@ -751,7 +755,7 @@ internal fun RemoteSearchTipBanner(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Tip: Search faster from your phone with Aura Remote",
+            text = stringResource(R.string.search_remote_tip),
             color = TextSecondary,
             fontSize = 13.sp,
             modifier = Modifier.weight(1f)
@@ -770,7 +774,7 @@ internal fun RemoteSearchTipBanner(
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             Text(
-                text = "Dismiss",
+                text = stringResource(R.string.search_remote_tip_dismiss),
                 color = if (dismissFocused) com.hans.aura.ui.theme.AuraColors.OnAccent else TextPrimary,
                 fontSize = 12.sp
             )
@@ -796,6 +800,6 @@ private fun VoiceSearchButton(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text("Voice", color = if (focused) TextPrimary else TextSecondary, fontSize = 14.sp)
+        Text(stringResource(R.string.search_voice), color = if (focused) TextPrimary else TextSecondary, fontSize = 14.sp)
     }
 }

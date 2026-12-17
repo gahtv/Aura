@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import com.hans.aura.R
 import com.hans.aura.data.ResumePoints
 import com.hans.aura.model.Track
 import com.hans.aura.data.Session
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.hans.aura.ui.common.UiText
 
 /**
  * One entry in playback order with a stable per-entry [id] allocated
@@ -78,7 +80,8 @@ class PlayerConnection(
 
     private val autoplay = AutoplayPolicy(
         registry = registry,
-        scope = scope
+        scope = scope,
+        toMediaItem = ::toMediaItem
     ) { block -> onMainThread(block) }
 
     private val sleep = SleepTimer(scope) {
@@ -200,7 +203,7 @@ class PlayerConnection(
         controller()?.let { return it }
         connectFailure?.let { err ->
             _playbackError.value = PlaybackError(
-                message = "Could not connect to playback service.",
+                message = UiText.Res(R.string.playback_error_service),
                 detail = err::class.java.simpleName
             )
         }
@@ -683,8 +686,10 @@ class PlayerConnection(
 
         /** Atmos = DD+ with JOC object coding; only E-AC3 JOC survives as Atmos. */
         fun isAtmos(item: Track?): Boolean = item?.isAtmos == true
-
-        fun toMediaItem(item: Track, serverUrl: String): MediaItem =
-            com.hans.aura.player.controller.toMediaItem(item, serverUrl)
     }
+
+    internal fun toMediaItem(item: Track, serverUrl: String): MediaItem =
+        com.hans.aura.player.controller.toMediaItem(
+            item, serverUrl, unknownArtist = appContext.getString(R.string.unknown_artist)
+        )
 }

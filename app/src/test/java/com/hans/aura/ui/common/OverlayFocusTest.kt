@@ -71,6 +71,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import com.hans.aura.R
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -91,18 +92,18 @@ class OverlayFocusTest {
             Origin(onClick = { open.value = true })
             if (open.value) ContextMenuOverlay(
                 ContextMenuSpec("Menu", actions = listOf(
-                    ContextAction("First") { selected = "first" },
-                    ContextAction("Second") { selected = "second" },
-                    ContextAction("Third") { selected = "third" }
+                    ContextAction("Play next", R.string.menu_play_next) { selected = "first" },
+                    ContextAction("Add to queue", R.string.menu_add_to_queue) { selected = "second" },
+                    ContextAction("Start radio", R.string.menu_start_radio) { selected = "third" }
                 ))
             ) { open.value = false }
         }
         node("Opener").performSemanticsAction(SemanticsActions.RequestFocus)
         pressOk("Opener")
-        assertArrows("First", up = "First", down = "Second", left = "First", right = "First")
-        assertArrows("Second", up = "First", down = "Third", left = "Second", right = "Second")
-        assertArrows("Third", up = "Second", down = "Third", left = "Third", right = "Third")
-        pressOk("Third")
+        assertArrows("Play next", up = "Play next", down = "Add to queue", left = "Play next", right = "Play next")
+        assertArrows("Add to queue", up = "Play next", down = "Start radio", left = "Add to queue", right = "Add to queue")
+        assertArrows("Start radio", up = "Add to queue", down = "Start radio", left = "Start radio", right = "Start radio")
+        pressOk("Start radio")
         node("Opener").assertIsFocused()
         assertEquals("third", selected)
         pressOk("Opener")
@@ -318,7 +319,7 @@ class OverlayFocusTest {
 
     @Composable
     private fun TestedMenu(spec: ContextMenuSpec, onDismiss: () -> Unit) {
-        androidx.compose.runtime.SideEffect { activeMenuLabels = spec.actions.map { it.label } }
+        androidx.compose.runtime.SideEffect { activeMenuLabels = spec.actions.map { it.name } }
         ContextMenuOverlay(spec, onDismiss = onDismiss)
     }
 
@@ -400,7 +401,7 @@ class OverlayFocusTest {
             Origin(onClick = { confirm.value = true })
             if (confirm.value) ConfirmDialog("Delete?", "Cannot undo", "Delete", {}, { confirm.value = false })
             if (error.value) PlaybackErrorBanner(
-                PlaybackError("Can't play", "Fixture"), true, { error.value = false }, { error.value = false }
+                PlaybackError(UiText.Raw("Can't play"), "Fixture"), true, { error.value = false }, { error.value = false }
             )
         }
         node("Opener").performSemanticsAction(SemanticsActions.RequestFocus)
@@ -422,7 +423,7 @@ class OverlayFocusTest {
         install {
             Origin(onClick = { error.value = true })
             if (error.value) PlaybackErrorBanner(
-                PlaybackError("Can't play", "Fixture"), true,
+                PlaybackError(UiText.Raw("Can't play"), "Fixture"), true,
                 onRetry = { actions += "retry"; error.value = false },
                 onDismiss = { actions += "dismiss"; error.value = false }
             )

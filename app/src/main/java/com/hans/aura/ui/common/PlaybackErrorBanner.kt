@@ -34,6 +34,8 @@ import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 
 /**
  * Compact high-contrast playback failure banner for the root overlay.
@@ -106,7 +108,7 @@ private fun BannerContent(
     ) {
         Column(Modifier.weight(1f)) {
             androidx.tv.material3.Text(
-                error.message,
+                error.message.resolve(),
                 fontSize = AuraTypography.body,
                 color = TextPrimary,
                 maxLines = 2,
@@ -122,11 +124,11 @@ private fun BannerContent(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.xs)) {
             if (canRetry) {
-                BannerAction("Retry", { finish(onRetry) },
+                BannerAction(stringResource(R.string.action_retry), { finish(onRetry) },
                     if (claimed) focus.target("retry", right = "dismiss") else Modifier.focusProperties { canFocus = false })
             }
             BannerAction(
-                "Dismiss",
+                stringResource(R.string.action_dismiss),
                 { finish(onDismiss) },
                 if (claimed) focus.target("dismiss", left = "retry".takeIf { canRetry })
                 else Modifier.focusProperties { canFocus = false }

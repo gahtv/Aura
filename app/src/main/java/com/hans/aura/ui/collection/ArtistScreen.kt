@@ -2,6 +2,7 @@
 
 package com.hans.aura.ui.collection
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,12 +61,14 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.data.Mixes
 import com.hans.aura.data.artistArtwork
 import com.hans.aura.ui.common.ArtworkCard
 import com.hans.aura.ui.common.artworkRequest
+import com.hans.aura.ui.common.resolve
 import com.hans.aura.ui.common.sharedArtistPortrait
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.common.BioPreview
@@ -86,19 +90,19 @@ import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.launch
 
-internal enum class ArtistTab(val label: String) {
-    DISCOGRAPHY("Discography"),
-    POPULAR("Popular"),
-    SIMILAR("Similar Artists")
+internal enum class ArtistTab(@param:StringRes val label: Int) {
+    DISCOGRAPHY(R.string.artist_tab_discography),
+    POPULAR(R.string.artist_tab_popular),
+    SIMILAR(R.string.artist_tab_similar)
 }
 
 internal fun artistAvailableTabs(
     visibleAlbums: List<*>,
     visibleTracks: List<*>,
     similarArtists: List<*>,
-    albumsError: String?,
-    topTracksError: String?,
-    similarError: String?
+    albumsError: Any?,
+    topTracksError: Any?,
+    similarError: Any?
 ): List<ArtistTab> = buildList {
     if (
         visibleAlbums.isNotEmpty() || albumsError != null ||
@@ -111,13 +115,13 @@ internal fun artistAvailableTabs(
     if (similarArtists.isNotEmpty() || similarError != null) add(ArtistTab.SIMILAR)
 }
 
-internal fun activeArtistTabError(
+internal fun <T : Any> activeArtistTabError(
     tab: ArtistTab,
-    albumsError: String?,
-    topTracksError: String?,
-    similarError: String?,
-    fallbackError: String?
-): String? = when (tab) {
+    albumsError: T?,
+    topTracksError: T?,
+    similarError: T?,
+    fallbackError: T?
+): T? = when (tab) {
     ArtistTab.DISCOGRAPHY -> albumsError
     ArtistTab.POPULAR -> topTracksError
     ArtistTab.SIMILAR -> similarError
@@ -322,7 +326,7 @@ private fun ArtistContent(
                         modifier = focus(DetailBack),
                         onClick = onBack
                     ) {
-                        androidx.tv.material3.Text("Back")
+                        androidx.tv.material3.Text(stringResource(R.string.action_back))
                     }
                 }
             }
@@ -339,7 +343,7 @@ private fun ArtistContent(
                 ) {
                     availableTabs.forEach { tab ->
                         ArtistTabPill(
-                            label = tab.label,
+                            label = stringResource(tab.label),
                             selected = tab == activeTab,
                             onClick = { selectedTab = tab },
                             modifier = focus(tab.name)
@@ -350,8 +354,8 @@ private fun ArtistContent(
 
                 if (showError) {
                     ErrorPane(
-                        message = "Couldn't load from server",
-                        detail = activeError,
+                        message = stringResource(R.string.error_load),
+                        detail = activeError?.resolve(),
                         onRetry = { viewModel.retry() },
                         retryModifier = if (runtime != null) focus(DetailRetry) else null
                     )
@@ -425,7 +429,7 @@ private fun ArtistContent(
             }
         }
 
-        bioFocus.Dialog(shownArtist.name, "Artist", bio, focusScope?.let { graph.id(it, DetailBio) })
+        bioFocus.Dialog(shownArtist.name, stringResource(R.string.kind_artist), bio, focusScope?.let { graph.id(it, DetailBio) })
     }
 }
 
@@ -536,7 +540,7 @@ private fun ArtistRadioButton(
             .padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
         androidx.tv.material3.Text(
-            "Radio",
+            stringResource(R.string.action_radio),
             color = if (focused) Canvas else colors.onPrimary,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold

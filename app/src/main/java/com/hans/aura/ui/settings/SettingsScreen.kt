@@ -41,6 +41,15 @@ import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
 import com.hans.aura.ui.common.ConfirmDialog
+import com.hans.aura.ui.common.Dpad
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.ScopeId
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.library.SortPill
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.Screen
@@ -88,6 +97,18 @@ fun SettingsScreen(
     // Session-ending actions are confirmed: a failed login on a TV has no
     // recovery path without adb, so a single mistaken OK must not be enough.
     var confirm by remember { mutableStateOf<String?>(null) }
+    var dismissedConfirm by remember { mutableStateOf<String?>(null) }
+    val runtime = LocalFocusRuntime.current
+    val focusScope = LocalFocusScope.current
+    fun dismissConfirm() {
+        dismissedConfirm = confirm
+        confirm = null
+    }
+    LaunchedEffect(dismissedConfirm) {
+        val opener = dismissedConfirm ?: return@LaunchedEffect
+        if (focusScope != null) runtime?.restoreFromModal(settingsActionId(focusScope, opener))
+        dismissedConfirm = null
+    }
 
     // ---- Libraries shown in Aura -------------------------------------------
     var libraries by remember { mutableStateOf<List<LibraryRef>?>(null) }
@@ -152,12 +173,18 @@ fun SettingsScreen(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
                 Row {
                     // Same server, new token: keeps the URL on the login screen.
-                    androidx.tv.material3.Button(onClick = { confirm = "again" }) {
+                    androidx.tv.material3.Button(
+                        onClick = { confirm = "again" },
+                        modifier = Modifier.settingsConfirmTarget("again")
+                    ) {
                         androidx.tv.material3.Text("Sign in again")
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
                     // Different server: forgets the address too.
-                    androidx.tv.material3.Button(onClick = { confirm = "server" }) {
+                    androidx.tv.material3.Button(
+                        onClick = { confirm = "server" },
+                        modifier = Modifier.settingsConfirmTarget("server")
+                    ) {
                         androidx.tv.material3.Text("Change server")
                     }
                 }
@@ -241,6 +268,7 @@ fun SettingsScreen(
                             title = lib.name,
                             subtitle = lib.collectionType,
                             checked = shown,
+                            focusKey = "library:${lib.id}",
                             titleColor = if (shown) TextPrimary else TextSecondary,
                             subtitleStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                             onToggle = { toggleLibrary(lib) }
@@ -358,7 +386,10 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    androidx.tv.material3.Button(onClick = { confirm = "add" }) {
+                    androidx.tv.material3.Button(
+                        onClick = { confirm = "add" },
+                        modifier = Modifier.settingsConfirmTarget("add")
+                    ) {
                         androidx.tv.material3.Text("Add account")
                     }
                 }
@@ -369,7 +400,10 @@ fun SettingsScreen(
                 androidx.tv.material3.Text("Session", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
                 // AppRoot owns the teardown + auth clearing for every exit path.
-                androidx.tv.material3.Button(onClick = { confirm = "signout" }) {
+                androidx.tv.material3.Button(
+                    onClick = { confirm = "signout" },
+                    modifier = Modifier.settingsConfirmTarget("signout")
+                ) {
                     androidx.tv.material3.Text("Sign out")
                 }
 
@@ -388,7 +422,7 @@ fun SettingsScreen(
                     confirm = null
                     onSignInAgain()
                 },
-                onDismiss = { confirm = null }
+                onDismiss = ::dismissConfirm
             )
 
             "add" -> ConfirmDialog(
@@ -401,7 +435,7 @@ fun SettingsScreen(
                     confirm = null
                     onSignInAgain()
                 },
-                onDismiss = { confirm = null }
+                onDismiss = ::dismissConfirm
             )
 
             "server" -> ConfirmDialog(
@@ -414,7 +448,7 @@ fun SettingsScreen(
                     confirm = null
                     onChangeServer()
                 },
-                onDismiss = { confirm = null }
+                onDismiss = ::dismissConfirm
             )
 
             "signout" -> ConfirmDialog(
@@ -427,8 +461,25 @@ fun SettingsScreen(
                     confirm = null
                     onSignOut()
                 },
-                onDismiss = { confirm = null }
+                onDismiss = ::dismissConfirm
             )
+        }
+    }
+}
+
+private fun settingsActionId(scope: ScopeId, action: String) =
+    FocusId(scope, RegionId("settings_actions"), TargetKey(action))
+
+@Composable
+private fun Modifier.settingsConfirmTarget(action: String): Modifier {
+    val runtime = LocalFocusRuntime.current ?: return this
+    val scope = LocalFocusScope.current ?: return this
+    return coordinatedFocusTarget(runtime, settingsActionId(scope, action), ownsMovement = true) { key ->
+        when {
+            action == "again" && key == Dpad.Right -> Edge.Move(settingsActionId(scope, "server"))
+            action == "server" && key == Dpad.Left -> Edge.Move(settingsActionId(scope, "again"))
+            (action == "server" || action == "signout" || action == "add") && key == Dpad.Right -> Edge.Stay
+            else -> Edge.Unmapped
         }
     }
 }
@@ -473,12 +524,14 @@ internal fun SettingsToggleRow(
     modifier: Modifier = Modifier,
     titleColor: Color = TextPrimary,
     subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall,
+    focusKey: String = title,
     onToggle: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = AuraShapes.control
     Row(
         modifier
+            .settingsRowTarget(focusKey)
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (focused) SurfaceHigh else Color.Transparent, shape)
@@ -590,6 +643,7 @@ private fun SettingsValueRow(title: String, subtitle: String, onClick: () -> Uni
     val shape = AuraShapes.control
     Column(
         Modifier
+            .settingsRowTarget("lyrics_timing", holdRight = false)
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (focused) SurfaceHigh else Color.Transparent, shape)
@@ -604,6 +658,17 @@ private fun SettingsValueRow(title: String, subtitle: String, onClick: () -> Uni
     ) {
         androidx.tv.material3.Text(title, fontSize = 16.sp, color = TextPrimary)
         androidx.tv.material3.Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+    }
+}
+
+@Composable
+private fun Modifier.settingsRowTarget(key: String, holdRight: Boolean = true): Modifier {
+    val runtime = LocalFocusRuntime.current ?: return this
+    val scope = LocalFocusScope.current ?: return this
+    return coordinatedFocusTarget(runtime, FocusId(scope, RegionId("settings_rows"), TargetKey(key)),
+        ownsMovement = holdRight
+    ) {
+        if (holdRight && it == Dpad.Right) Edge.Stay else Edge.Unmapped
     }
 }
 

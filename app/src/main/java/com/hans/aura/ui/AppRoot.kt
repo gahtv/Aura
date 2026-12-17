@@ -396,7 +396,7 @@ fun AppRoot() {
                 onRetry = player::retryPlayback,
                 onDismiss = player::clearPlaybackError,
                 claimFocus = !modalOverlayOpen,
-                returnTargets = listOf(destFocus, railFocus, railContentFocus, contentFocus),
+                returnTargets = listOf(destFocus, railContentFocus, contentFocus),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = AuraSizes.bottomBarClearance)

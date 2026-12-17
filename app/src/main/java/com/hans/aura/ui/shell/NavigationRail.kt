@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -59,7 +60,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.hans.aura.R
+import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.LocalArtworkTransition
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.requestFocusOnFrame
 import com.hans.aura.ui.common.FocusTrace
@@ -148,10 +151,17 @@ internal fun NavigationRailLayout(
 ) {
     val selectedFocus = remember { FocusRequester() }
     val nowPlayingFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val runtime = LocalFocusRuntime.current
+    val explicitRailEntry = runtime?.let { remember(it) { RailEntryPermission() } }
     var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
     LaunchedEffect(nowPlayingFocusTick, showRail) {
         if (showRail && nowPlayingFocusTick != restoredFocusTick) {
-            nowPlayingFocus.requestFocusOnFrame(traceReason = "restore_rail")
+            if (explicitRailEntry == null) {
+                nowPlayingFocus.requestFocusOnFrame(traceReason = "restore_rail")
+            } else {
+                explicitRailEntry.allow { nowPlayingFocus.requestFocus() }
+            }
             restoredFocusTick = nowPlayingFocusTick
         }
     }
@@ -160,7 +170,10 @@ internal fun NavigationRailLayout(
         AuraMotion.scheme.fastEffectsSpec(),
         label = "Rail visibility"
     )
-    BackHandler(enabled = showRail && backFocusesRail) { selectedFocus.requestFocus() }
+    BackHandler(enabled = showRail && backFocusesRail) {
+        if (explicitRailEntry == null) selectedFocus.requestFocus()
+        else explicitRailEntry.allow(runtime?.actualTarget()) { selectedFocus.requestFocus() }
+    }
     Box(Modifier.fillMaxSize()) {
         // Reserve only the icon column. Expansion overlays the page so it
         // doesn't remeasure the lists or move the focused content under the cursor.
@@ -171,6 +184,12 @@ internal fun NavigationRailLayout(
                 .focusRequester(contentFocus)
                 .focusRestorer()
                 .focusGroup()
+                .onKeyEvent { event ->
+                    if (explicitRailEntry == null || !showRail ||
+                        event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft
+                    ) return@onKeyEvent false
+                    explicitRailEntry.allow(runtime?.actualTarget()) { focusManager.moveFocus(FocusDirection.Left) }
+                }
         ) { content() }
 
         // The thumbnail must remain measured after the rail chrome has faded:
@@ -188,11 +207,41 @@ internal fun NavigationRailLayout(
                     nowPlayingFocus = nowPlayingFocus,
                     selectedFocus = selectedFocus,
                     railFocus = railFocus,
+                    explicitRailEntry = explicitRailEntry,
                     onSelect = onSelect,
-                    onReturnToContent = { contentFocus.requestFocus() }
+                    onReturnToContent = {
+                        val origin = explicitRailEntry?.returnTarget
+                        val restoring = origin != null && runtime?.returnFromRail(origin) {
+                            contentFocus.requestFocus()
+                        } == true
+                        restoring || contentFocus.requestFocus()
+                    }
                 )
             }
         }
+    }
+}
+
+private class RailEntryPermission {
+    var allowed = false
+        private set
+    private var source: FocusId? = null
+    var returnTarget: FocusId? = null
+        private set
+
+    fun allow(origin: FocusId? = null, request: () -> Boolean): Boolean {
+        allowed = true
+        source = origin
+        return try {
+            request()
+        } finally {
+            allowed = false
+            source = null
+        }
+    }
+
+    fun recordEntry() {
+        returnTarget = source
     }
 }
 
@@ -206,6 +255,7 @@ private fun NavigationRail(
     onSelect: (RailDestination) -> Unit,
     selectedFocus: FocusRequester,
     railFocus: FocusRequester,
+    explicitRailEntry: RailEntryPermission?,
     onReturnToContent: () -> Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -220,7 +270,7 @@ private fun NavigationRail(
     val labelAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
     BackHandler(enabled = expanded && active) {
-        if (!onReturnToContent()) {
+        if (!onReturnToContent() && explicitRailEntry == null) {
             if (com.hans.aura.BuildConfig.DEBUG) {
                 FocusTrace.because("cleared_failed_rail_return") { focusManager.clearFocus() }
             } else focusManager.clearFocus()
@@ -242,7 +292,11 @@ private fun NavigationRail(
             .focusRequester(railFocus)
             .focusProperties {
                 onEnter = {
-                    if (requestedFocusDirection == FocusDirection.Left) selectedFocus.requestFocus()
+                    if (explicitRailEntry?.allowed == false) cancelFocusChange()
+                    else {
+                        explicitRailEntry?.recordEntry()
+                        if (requestedFocusDirection == FocusDirection.Left) selectedFocus.requestFocus()
+                    }
                 }
                 onExit = {
                     if (requestedFocusDirection == FocusDirection.Up ||

@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,10 +28,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -50,6 +53,8 @@ import com.hans.aura.ui.common.ContextMenus
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.LocalArtworkSource
+import com.hans.aura.ui.common.LocalDestinationActive
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.RestoreFocusOnBack
 import com.hans.aura.ui.common.listMotionWindow
 import com.hans.aura.ui.common.rememberAtmosAlbumIds
@@ -165,6 +170,17 @@ fun HomeScreen(
         }
     }
     val contentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val coordinated = LocalFocusRuntime.current != null
+    val active = LocalDestinationActive.current
+    var enteredContent by remember { mutableStateOf(false) }
+    val entryReady = showLayoutHint || quickAccessItems.isNotEmpty() ||
+        itemsById.values.any(::keepForHome)
+    LaunchedEffect(coordinated, active, entryReady, enteredContent) {
+        if (coordinated && active && entryReady && !enteredContent) {
+            withFrameNanos { }
+            if (!enteredContent) contentFocus.requestFocus()
+        }
+    }
     val focusKeepers = remember { mutableMapOf<String, FocusKeeper>() }
     fun keeperForShelf(key: String) = focusKeepers.getOrPut(key) { FocusKeeper() }
     var savedCardId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -242,6 +258,9 @@ fun HomeScreen(
             .padding(top = AuraSpacing.xs)
             .focusRequester(contentFocus)
             .focusRestorer()
+            .then(if (coordinated) {
+                Modifier.onFocusChanged { if (it.hasFocus) enteredContent = true }.focusGroup()
+            } else Modifier)
     ) {
         if (!state.loading && state.error != null && state.allShelvesEmpty) {
             ErrorPane(

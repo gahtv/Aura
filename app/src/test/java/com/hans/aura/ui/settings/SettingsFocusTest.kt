@@ -1,0 +1,78 @@
+package com.hans.aura.ui.settings
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.test.core.app.ApplicationProvider
+import com.hans.aura.AuraApp
+import com.hans.aura.data.Session
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.theme.AuraTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp-land")
+class SettingsFocusTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>(
+        ComposeUiTestConfig(inputMode = InputMode.Keyboard)
+    )
+
+    @Test
+    fun backAndCancelRestoreTheirOwnSettingsOpeners() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.jellyfin.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
+        val runtime = FocusRuntime()
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                            SettingsScreen(
+                                app,
+                                onRefreshLibrary = {},
+                                onSignInAgain = { error("Unexpected confirmation") },
+                                onChangeServer = { error("Unexpected confirmation") },
+                                onSignOut = { error("Unexpected confirmation") }
+                            )
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            val changeServer = compose.onNodeWithText("Change server")
+            changeServer.performSemanticsAction(SemanticsActions.RequestFocus)
+            changeServer.performKeyInput { pressKey(Key.DirectionCenter) }
+            val cancel = compose.onNodeWithText("Cancel").assertIsFocused()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            changeServer.assertIsFocused()
+
+            val signInAgain = compose.onNodeWithText("Sign in again")
+            signInAgain.performSemanticsAction(SemanticsActions.RequestFocus)
+            signInAgain.performKeyInput { pressKey(Key.DirectionCenter) }
+            cancel.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            signInAgain.assertIsFocused()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            app.jellyfin.auth.clear()
+        }
+    }
+}

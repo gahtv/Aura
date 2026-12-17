@@ -61,6 +61,15 @@ internal class FocusRuntime {
 
     fun activateDestination(id: ScopeId) = model.activateDestination(id)
 
+    fun restoreFromModal(origin: FocusId) {
+        startHandoff(model.restoreCandidates(origin), FocusCause.ModalRestore)
+    }
+
+    fun actualTarget(): FocusId? = model.observation(ActivityWindow)
+
+    fun returnFromRail(origin: FocusId, fallback: () -> Unit): Boolean =
+        startHandoff(model.restoreCandidates(origin), FocusCause.RailReturn, fallback)
+
     fun registerTarget(
         id: FocusId,
         ownsMovement: Boolean,
@@ -146,10 +155,7 @@ internal class FocusRuntime {
         when (decision.edge) {
             Edge.Stay -> Unit
             is Edge.Move, is Edge.EnterRegion -> {
-                val candidates = model.candidates(decision)
-                if (candidates.isEmpty()) return false
-                val start = model.begin(candidates, FocusCause.UserMove, SystemClock.uptimeMillis()) ?: return false
-                handoff = coroutineScope.launch { execute(start) }
+                if (!startHandoff(model.candidates(decision), FocusCause.UserMove)) return false
             }
             else -> return false
         }
@@ -158,7 +164,19 @@ internal class FocusRuntime {
         return true
     }
 
-    private suspend fun execute(start: HandoffEffect) {
+    private fun startHandoff(
+        candidates: List<FocusId>,
+        cause: FocusCause,
+        onExhausted: () -> Unit = {}
+    ): Boolean {
+        if (candidates.isEmpty()) return false
+        cancelHandoff()
+        val start = model.begin(candidates, cause, SystemClock.uptimeMillis()) ?: return false
+        handoff = coroutineScope.launch { execute(start, onExhausted) }
+        return true
+    }
+
+    private suspend fun execute(start: HandoffEffect, onExhausted: () -> Unit) {
         val generation = when (start) {
             is HandoffEffect.Request -> start.generation
             is HandoffEffect.Reveal -> start.generation
@@ -192,6 +210,7 @@ internal class FocusRuntime {
                     }
                     is HandoffEffect.Exhausted -> {
                         if (BuildConfig.DEBUG) FocusTrace.shadow("handoff result=exhausted")
+                        onExhausted()
                         return
                     }
                     null -> Unit

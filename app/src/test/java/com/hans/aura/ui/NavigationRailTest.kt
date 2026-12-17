@@ -25,6 +25,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -42,10 +43,20 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.hans.aura.ui.shell.NavigationRailLayout
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.Edge
+import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.FocusHandoffHost
+import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.InitialFocusOnPush
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.LocalDestinationActive
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
+import com.hans.aura.ui.common.RegionId
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.TargetKey
+import com.hans.aura.ui.common.coordinatedFocusTarget
 import com.hans.aura.ui.common.RestoreFocusOnBack
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
@@ -99,6 +110,52 @@ class NavigationRailTest {
     }
 
     private fun SemanticsNodeInteraction.width() = getUnclippedBoundsInRoot().let { it.right - it.left }
+
+    @Test
+    fun coordinatedRailRejectsUnattributedFocusAndReturnsToExactContent() {
+        val runtime = FocusRuntime()
+        val detail = FocusRequester()
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        NavigationRailLayout(true, RailDestination.Home, null, onSelect = {}) {
+                            CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                                val scope = checkNotNull(LocalFocusScope.current)
+                                val origin = FocusId(scope, RegionId("sections"), TargetKey("second"))
+                                Column(Modifier.fillMaxSize().padding(start = 30.dp)) {
+                                    Button(onClick = {}) { Text("First subsection") }
+                                    Button(
+                                        onClick = {},
+                                        modifier = Modifier.focusRequester(detail)
+                                            .coordinatedFocusTarget(runtime, origin) { Edge.Unmapped }
+                                    ) {
+                                        Text("Second subsection")
+                                    }
+                                }
+                                LaunchedEffect(Unit) { detail.requestFocus() }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+            val home = compose.onNodeWithContentDescription("Home")
+            val content = compose.onNodeWithText("Second subsection").assertIsFocused()
+            val collapsedWidth = home.width()
+            home.performSemanticsAction(SemanticsActions.RequestFocus)
+            home.assertIsNotFocused()
+            content.assertIsFocused()
+            assertEquals(collapsedWidth, home.width())
+
+            content.performKeyInput { pressKey(Key.DirectionLeft) }
+            home.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+            content.assertIsFocused()
+            assertEquals(collapsedWidth, home.width())
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
+    }
 
     @Test
     fun automaticRailExpansionAndCollapseDoNotCancelPendingEntry() {

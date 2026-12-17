@@ -109,6 +109,7 @@ internal fun HomeLayoutSettings() {
                         else -> null
                     },
                     checked = shown,
+                    focusKey = "home_layout:${section.key}",
                     modifier = Modifier
                         .bringIntoViewRequester(bringers.getValue(section))
                         .focusRequester(requester)

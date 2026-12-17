@@ -360,7 +360,8 @@ internal fun plexSort(sortBy: String, sortOrder: String): String {
 }
 
 internal suspend fun PlexSource.atmosCatalogImpl(): AtmosCatalog.Catalog = withContext(ioDispatcher) {
-    cachedAtmosCatalog?.let {
+    val cacheKey = LibraryFilter.cacheSuffix()
+    cachedAtmosCatalogs[cacheKey]?.let {
         AtmosFilter.adopt(it)
         return@withContext it
     }
@@ -391,7 +392,7 @@ internal suspend fun PlexSource.atmosCatalogImpl(): AtmosCatalog.Catalog = withC
         }
     }
     val catalog = AtmosCatalog.Catalog(albumIds = albumIds, trackIds = trackIds)
-    cachedAtmosCatalog = catalog
+    cachedAtmosCatalogs[cacheKey] = catalog
     AtmosFilter.adopt(catalog)
     catalog
 }

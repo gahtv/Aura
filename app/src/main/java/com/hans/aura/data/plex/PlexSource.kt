@@ -61,8 +61,7 @@ class PlexSource(
     @Volatile
     private var musicSections: List<LibraryRef> = emptyList()
 
-    @Volatile
-    internal var cachedAtmosCatalog: AtmosCatalog.Catalog? = null
+    internal val cachedAtmosCatalogs = ConcurrentHashMap<String, AtmosCatalog.Catalog>()
 
     private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
@@ -342,7 +341,7 @@ class PlexSource(
         webLyricsFound.clear()
         genreIdsByName.clear()
         musicSections = emptyList()
-        cachedAtmosCatalog = null
+        cachedAtmosCatalogs.clear()
         client.clearSessionState()
         libraryCache.clear()
         pagedLibrary.clear()

@@ -287,7 +287,8 @@ fun TrackRow(
     onToggleFavorite: (() -> Unit)? = null,
     // Focus identity for the keeper, BACK-restore and menu return. Defaults to
     // the track id; lists that can repeat a track pass a per-entry id.
-    focusId: String = track.id
+    focusId: String = track.id,
+    contentModifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     // Either focus slot highlights the row as a whole.
@@ -316,7 +317,7 @@ fun TrackRow(
         // not descend into a clickable parent, so nested controls were the
         // reason the old hearts could not be focused.
         Row(
-            modifier = Modifier
+            modifier = contentModifier
                 .focusTraceItem("track_row", focusId)
                 .weight(1f)
                 .then(
@@ -500,16 +501,23 @@ fun ItemShelf(
     animate: Boolean = false,
     // Applied to the scrolling row.
     modifier: Modifier = Modifier,
-    keepRightFocusAtEnd: Boolean = false
+    keepRightFocusAtEnd: Boolean = false,
+    coordinateHorizontalFocus: Boolean = false
 ) {
     // "Only Atmos" (Settings) filters shelves without a second request.
     val shown = items?.filter { com.hans.aura.data.AtmosFilter.keep(it) }
     val listState = rememberLazyListState()
-    val shadow = if (com.hans.aura.BuildConfig.DEBUG) LocalFocusShadow.current else null
-    val scope = if (shadow != null) LocalShadowScope.current else null
-    val region = if (shadow != null && scope != null) {
-        remember(shadow, scope) { RegionId("shelf${shadow.nextId()}") }
+    val runtime = if (coordinateHorizontalFocus || com.hans.aura.BuildConfig.DEBUG) LocalFocusRuntime.current else null
+    val scope = if (runtime != null) LocalFocusScope.current else null
+    val region = if (runtime != null && scope != null) {
+        remember(runtime, scope) { RegionId("shelf${runtime.nextId()}") }
     } else null
+    if (runtime != null && scope != null && region != null && coordinateHorizontalFocus) {
+        FocusMaterializer(runtime, scope, region) { key ->
+            val index = shown?.indexOfFirst { it.id == key.value } ?: -1
+            if (index >= 0) listState.scrollToItem(index)
+        }
+    }
     when {
         items == null -> {
             if (showLoading) {
@@ -559,12 +567,15 @@ fun ItemShelf(
                     val cardModifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
                         Modifier.focusProperties { right = FocusRequester.Cancel }
                     } else Modifier
-                    val observedCard = if (shadow != null && scope != null && region != null) {
-                        cardModifier.observeShadowFocus(shadow, FocusId(scope, region, TargetKey(item.id))) { key ->
+                    val observedCard = if (runtime != null && scope != null && region != null) {
+                        cardModifier.coordinatedFocusTarget(
+                            runtime, FocusId(scope, region, TargetKey(item.id)),
+                            ownsMovement = coordinateHorizontalFocus
+                        ) { key ->
                             val neighbor = when (key) {
                                 Dpad.Left -> idx - 1
                                 Dpad.Right -> idx + 1
-                                else -> return@observeShadowFocus Edge.Unmapped
+                                else -> return@coordinatedFocusTarget Edge.Unmapped
                             }
                             val next = shown.getOrNull(neighbor)
                             when {

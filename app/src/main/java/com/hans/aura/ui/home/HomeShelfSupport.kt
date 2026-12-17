@@ -139,6 +139,7 @@ internal fun MotionShelf(
         onOpen = onOpen,
         badgeFor = badgeFor,
         onLongPress = onLongPress,
-        animate = animate
+        animate = animate,
+        coordinateHorizontalFocus = true
     )
 }

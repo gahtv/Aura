@@ -298,17 +298,15 @@ class PlexSourceTest {
                 return when (url.encodedPath) {
                     "/" -> jsonResponse("""{"MediaContainer":{"machineIdentifier":"machine-abc","friendlyName":"Home Plex","myPlexUsername":"hans"}}""")
                     "/library/sections" -> jsonResponse("""{"MediaContainer":{"Directory":[{"key":"7","title":"Music","type":"artist"}]}}""")
+                    "/library/metadata/200" -> jsonResponse(
+                        """{"MediaContainer":{"Metadata":[{"ratingKey":"200","type":"album","title":"Atmos Album","parentRatingKey":"100","parentTitle":"Artist"}]}}"""
+                    )
                     "/library/sections/7/all" -> when (url.queryParameter("type")) {
-                        "9" -> jsonResponse(
-                            """{"MediaContainer":{"totalSize":2,"Metadata":[
-                                {"ratingKey":"200","type":"album","title":"Atmos Album","parentRatingKey":"100","parentTitle":"Artist"},
-                                {"ratingKey":"201","type":"album","title":"Stereo Album","parentRatingKey":"100","parentTitle":"Artist"}
-                            ]}}"""
-                        )
                         "10" -> jsonResponse(
-                            """{"MediaContainer":{"totalSize":2,"Metadata":[
-                                {"ratingKey":"300","type":"track","title":"Atmos Track","parentRatingKey":"200","parentTitle":"Atmos Album","Media":[{"audioCodec":"eac3","audioChannels":6,"Part":[{"key":"/library/parts/300/file.m4a","Stream":[{"id":"1","streamType":2,"codec":"eac3","profile":"Dolby Digital Plus + Dolby Atmos","channels":6}]}]}]},
-                                {"ratingKey":"301","type":"track","title":"Stereo Track","parentRatingKey":"201","parentTitle":"Stereo Album","Media":[{"audioCodec":"flac","audioChannels":2,"Part":[{"key":"/library/parts/301/file.flac","Stream":[{"id":"2","streamType":2,"codec":"flac","channels":2}]}]}]}
+                            """{"MediaContainer":{"totalSize":3,"Metadata":[
+                                {"ratingKey":"300","type":"track","title":"Short Atmos","duration":120000,"parentRatingKey":"200","parentTitle":"Atmos Album","Media":[{"audioCodec":"eac3","audioChannels":6,"Part":[{"key":"/library/parts/300/file.m4a","Stream":[{"id":"1","streamType":2,"codec":"eac3","profile":"Dolby Digital Plus + Dolby Atmos","channels":6}]}]}]},
+                                {"ratingKey":"302","type":"track","title":"Long Atmos","duration":360000,"parentRatingKey":"200","parentTitle":"Atmos Album","Media":[{"audioCodec":"eac3","audioChannels":6,"Part":[{"key":"/library/parts/302/file.m4a","Stream":[{"id":"3","streamType":2,"codec":"eac3","profile":"Dolby Digital Plus + Dolby Atmos","channels":6}]}]}]},
+                                {"ratingKey":"301","type":"track","title":"Stereo Track","duration":200000,"parentRatingKey":"201","parentTitle":"Stereo Album","Media":[{"audioCodec":"flac","audioChannels":2,"Part":[{"key":"/library/parts/301/file.flac","Stream":[{"id":"2","streamType":2,"codec":"flac","channels":2}]}]}]}
                             ]}}"""
                         )
                         else -> jsonResponse("""{"MediaContainer":{"Metadata":[]}}""")
@@ -322,7 +320,7 @@ class PlexSourceTest {
 
         val catalog = source.atmosCatalog()
         assertEquals(setOf("200"), catalog.albumIds)
-        assertEquals(setOf("300"), catalog.trackIds)
+        assertEquals(setOf("300", "302"), catalog.trackIds)
 
         val atmosAlbumsPage = source.libraryPage(
             key = "albums:atmos",
@@ -340,10 +338,10 @@ class PlexSourceTest {
         assertEquals(listOf("200"), atmosAlbumsPage.items.map { it.id })
 
         val atmosTracksPage = source.libraryPage(
-            key = "tracks:atmos",
+            key = "tracks:atmos:len",
             kind = "Tracks",
-            sortBy = "SortName",
-            desc = false,
+            sortBy = "Runtime",
+            desc = true,
             likedOnly = false,
             atmos = true,
             letter = null,
@@ -352,7 +350,7 @@ class PlexSourceTest {
             replace = true,
             valid = { true }
         )
-        assertEquals(listOf("300"), atmosTracksPage.items.map { it.id })
+        assertEquals(listOf("302", "300"), atmosTracksPage.items.map { it.id })
     }
 
     private fun plexDispatcher(): Dispatcher = object : Dispatcher() {

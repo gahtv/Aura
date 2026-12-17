@@ -371,7 +371,7 @@ internal suspend fun PlexSource.atmosCatalogImpl(): AtmosCatalog.Catalog = withC
     val trackIds = LinkedHashSet<String>()
     for (section in sections) {
         var offset = 0
-        while (offset < ATMOS_SCAN_CAP) {
+        while (true) {
             val container = client.api.sectionAll(
                 sectionId = section.id,
                 type = PLEX_TYPE_TRACK,
@@ -406,16 +406,9 @@ internal suspend fun PlexSource.atmosAlbumsImpl(
 ): ItemsResponse = withContext(ioDispatcher) {
     val ids = atmosCatalogImpl().albumIds
     if (ids.isEmpty()) return@withContext ItemsResponse()
-    val order = if (desc) "Descending" else "Ascending"
-    val all = browseSections(
-        LibraryFilter.ItemsQuery(
-            includeItemTypes = "MusicAlbum",
-            sortBy = sortBy,
-            sortOrder = order,
-            startIndex = 0,
-            limit = ATMOS_SCAN_CAP
-        )
-    ).items.filter { it.id in ids && (!favoritesOnly || it.userData?.isFavorite == true) }
+    val all = hydrateCatalogIds(ids)
+        .filter { !favoritesOnly || it.userData?.isFavorite == true }
+        .sortAtmosItems(sortBy, desc)
     ItemsResponse(
         items = all.drop(startIndex).take(limit),
         totalRecordCount = all.size,
@@ -432,16 +425,9 @@ internal suspend fun PlexSource.atmosTracksImpl(
 ): ItemsResponse = withContext(ioDispatcher) {
     val ids = atmosCatalogImpl().trackIds
     if (ids.isEmpty()) return@withContext ItemsResponse()
-    val order = if (desc) "Descending" else "Ascending"
-    val all = browseSections(
-        LibraryFilter.ItemsQuery(
-            includeItemTypes = "Audio",
-            sortBy = sortBy,
-            sortOrder = order,
-            startIndex = 0,
-            limit = ATMOS_SCAN_CAP
-        )
-    ).items.filter { it.id in ids && (!favoritesOnly || it.userData?.isFavorite == true) }
+    val all = hydrateCatalogIds(ids)
+        .filter { !favoritesOnly || it.userData?.isFavorite == true }
+        .sortAtmosItems(sortBy, desc)
     ItemsResponse(
         items = all.drop(startIndex).take(limit),
         totalRecordCount = all.size,
@@ -449,8 +435,39 @@ internal suspend fun PlexSource.atmosTracksImpl(
     )
 }
 
+private suspend fun PlexSource.hydrateCatalogIds(ids: Set<String>): List<JellyfinItem> =
+    ids.mapNotNull { id ->
+        try {
+            fetchMetadataRaw(id)?.toJellyfinItem()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Skip deleted/missing items so remaining Atmos catalog entries still render.
+            null
+        }
+    }
+
+private fun List<JellyfinItem>.sortAtmosItems(sortBy: String, desc: Boolean): List<JellyfinItem> {
+    val primary = sortBy.split(',').lastOrNull {
+        !it.equals("IsFavoriteOrLiked", ignoreCase = true)
+    }?.trim().orEmpty().lowercase()
+    if (primary == "random") return shuffled()
+    val comparator: Comparator<JellyfinItem> = when (primary) {
+        "runtime", "length" -> compareBy<JellyfinItem> { it.runTimeTicks ?: 0L }
+        "album" -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.album ?: it.name }
+        "albumartist", "artist" -> compareBy(String.CASE_INSENSITIVE_ORDER) {
+            it.albumArtist ?: it.artists?.firstOrNull().orEmpty()
+        }
+        "productionyear", "year" -> compareBy<JellyfinItem> { it.year ?: 0 }
+        "datecreated", "addedat" -> compareBy<JellyfinItem> { it.dateCreated.orEmpty() }
+        "dateplayed", "lastviewedat" -> compareBy<JellyfinItem> { it.userData?.lastPlayedDate.orEmpty() }
+        "playcount", "viewcount" -> compareBy<JellyfinItem> { it.userData?.playCount ?: 0 }
+        else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.sortName ?: it.name }
+    }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.sortName ?: it.name }
+    return if (desc) sortedWith(comparator.reversed()) else sortedWith(comparator)
+}
+
 private const val LIKED_RATING_MIN = 8
 private const val LETTER_SCAN_LIMIT = 500
 private const val ATMOS_SCAN_PAGE_SIZE = 500
-private const val ATMOS_SCAN_CAP = 20_000
 private val SUPPORTED_HUB_TYPES = setOf("artist", "album", "track", "playlist")

@@ -67,7 +67,7 @@ import com.hans.aura.ui.common.TargetKey
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.coordinatedFocusTarget
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.rememberBioFocus
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.nowplaying.AtmosBadge
 import com.hans.aura.ui.player.PlayerConnection
@@ -129,7 +129,7 @@ private fun CollectionContent(
 ) {
     val session = com.hans.aura.data.SourceQueries.session() ?: return
     val tracks = state.tracks
-    var showBio by remember { mutableStateOf(false) }
+    val bioFocus = rememberBioFocus()
     var sourceBio by remember(collection.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(collection.id) {
         sourceBio = try {
@@ -154,7 +154,6 @@ private fun CollectionContent(
 
     val contentFocus = remember { FocusRequester() }
     val playButtonFocus = remember { FocusRequester() }
-    val bioFocus = remember { FocusRequester() }
     val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
     var focusedTrackId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val atmosFiltered = shown is Album && com.hans.aura.data.AtmosFilter.on
@@ -271,7 +270,7 @@ private fun CollectionContent(
                     }
                 }
                 bio?.let { text ->
-                    BioPreview(text, Modifier.focusRequester(bioFocus)) { showBio = true }
+                    BioPreview(text, bioFocus.PreviewModifier(), bioFocus::show)
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
                 FlowRow(
@@ -447,18 +446,7 @@ private fun CollectionContent(
             }
         }
 
-        val shownBio = bio
-        if (showBio && shownBio != null) {
-            com.hans.aura.ui.common.BioDialog(
-                title = shown.name,
-                subtitle = (shown as? Album)?.albumArtist,
-                text = shownBio,
-                onDismiss = {
-                    showBio = false
-                    scope.launch { bioFocus.requestFocusOnFrame() }
-                }
-            )
-        }
+        bioFocus.Dialog(shown.name, (shown as? Album)?.albumArtist, bio)
     }
 }
 

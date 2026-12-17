@@ -61,6 +61,10 @@ internal class FocusRuntime {
 
     fun activateDestination(id: ScopeId) = model.activateDestination(id)
 
+    fun enter(target: FocusId) {
+        startHandoff(listOf(target), FocusCause.Enter)
+    }
+
     fun restoreFromModal(origin: FocusId) {
         startHandoff(model.restoreCandidates(origin), FocusCause.ModalRestore)
     }

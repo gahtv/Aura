@@ -72,7 +72,7 @@ import com.hans.aura.ui.common.BioPreview
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.filterPillShape
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.common.rememberBioFocus
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraDynamicTheme
@@ -177,7 +177,7 @@ private fun ArtistContent(
     val shownArtist = state.shown(artist)
     val artwork = shownArtist.artistArtwork(session.serverUrl)
     val atmosAlbumIds = state.atmosAlbumIds
-    var showBioDialog by remember { mutableStateOf(false) }
+    val bioFocus = rememberBioFocus()
     var sourceBio by remember(artist.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(artist.id) {
         sourceBio = try {
@@ -193,7 +193,6 @@ private fun ArtistContent(
 
     val contentFocus = remember { FocusRequester() }
     val leftFocus = remember { FocusRequester() }
-    val bioFocus = remember { FocusRequester() }
     val focusKeeper = remember { com.hans.aura.ui.common.FocusKeeper() }
     var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
     var lastFocusSection by remember { mutableStateOf("") }
@@ -267,7 +266,7 @@ private fun ArtistContent(
                 }
                 ArtistTitle(shownArtist.name, artwork.logoUrl)
                 bio?.let { text ->
-                    BioPreview(text, Modifier.focusRequester(bioFocus)) { showBioDialog = true }
+                    BioPreview(text, bioFocus.PreviewModifier(), bioFocus::show)
                 }
                 Spacer(Modifier.height(AuraSpacing.md))
                 FlowRow(
@@ -420,18 +419,7 @@ private fun ArtistContent(
             }
         }
 
-        val shownBio = bio
-        if (showBioDialog && shownBio != null) {
-            com.hans.aura.ui.common.BioDialog(
-                title = shownArtist.name,
-                subtitle = "Artist",
-                text = shownBio,
-                onDismiss = {
-                    showBioDialog = false
-                    scope.launch { bioFocus.requestFocusOnFrame() }
-                }
-            )
-        }
+        bioFocus.Dialog(shownArtist.name, "Artist", bio)
     }
 }
 

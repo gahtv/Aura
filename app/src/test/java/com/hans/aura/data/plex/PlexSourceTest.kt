@@ -301,6 +301,12 @@ class PlexSourceTest {
                     "/library/metadata/200" -> jsonResponse(
                         """{"MediaContainer":{"Metadata":[{"ratingKey":"200","type":"album","title":"Atmos Album","parentRatingKey":"100","parentTitle":"Artist"}]}}"""
                     )
+                    "/library/metadata/300,302" -> jsonResponse(
+                        """{"MediaContainer":{"Metadata":[
+                            {"ratingKey":"300","type":"track","title":"Short Atmos","duration":120000,"parentRatingKey":"200","parentTitle":"Atmos Album","Media":[{"audioCodec":"eac3","audioChannels":6,"Part":[{"key":"/library/parts/300/file.m4a","Stream":[{"id":"1","streamType":2,"codec":"eac3","profile":"Dolby Digital Plus + Dolby Atmos","channels":6}]}]}]},
+                            {"ratingKey":"302","type":"track","title":"Long Atmos","duration":360000,"parentRatingKey":"200","parentTitle":"Atmos Album","Media":[{"audioCodec":"eac3","audioChannels":6,"Part":[{"key":"/library/parts/302/file.m4a","Stream":[{"id":"3","streamType":2,"codec":"eac3","profile":"Dolby Digital Plus + Dolby Atmos","channels":6}]}]}]}
+                        ]}}"""
+                    )
                     "/library/sections/7/all" -> when (url.queryParameter("type")) {
                         "10" -> jsonResponse(
                             """{"MediaContainer":{"totalSize":3,"Metadata":[

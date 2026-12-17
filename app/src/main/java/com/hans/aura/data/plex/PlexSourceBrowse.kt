@@ -436,14 +436,26 @@ internal suspend fun PlexSource.atmosTracksImpl(
 }
 
 private suspend fun PlexSource.hydrateCatalogIds(ids: Set<String>): List<JellyfinItem> =
-    ids.mapNotNull { id ->
+    ids.chunked(METADATA_BATCH_SIZE).flatMap { chunk ->
         try {
-            fetchMetadataRaw(id)?.toJellyfinItem()
+            val container = client.api.metadata(chunk.joinToString(",")).mediaContainer
+            recordAndMap(container.metadata)
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
-            // Skip deleted/missing items so remaining Atmos catalog entries still render.
-            null
+            // Fall back per-id only if a chunk fails (e.g. a deleted item in the batch).
+            chunk.mapNotNull { id ->
+                try {
+                    client.api.metadata(id).mediaContainer.metadata.firstOrNull()?.let { meta ->
+                        recordMetadata(meta)
+                        meta.toJellyfinItem()
+                    }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
     }
 
@@ -470,4 +482,5 @@ private fun List<JellyfinItem>.sortAtmosItems(sortBy: String, desc: Boolean): Li
 private const val LIKED_RATING_MIN = 8
 private const val LETTER_SCAN_LIMIT = 500
 private const val ATMOS_SCAN_PAGE_SIZE = 500
+private const val METADATA_BATCH_SIZE = 100
 private val SUPPORTED_HUB_TYPES = setOf("artist", "album", "track", "playlist")

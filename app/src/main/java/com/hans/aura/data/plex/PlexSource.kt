@@ -227,7 +227,12 @@ class PlexSource(
         withContext(ioDispatcher) {
             val rating = if (favorite) FAVORITE_RATING else UNRATED_RATING
             val response = client.api.rate(ratingKey = itemId, rating = rating)
-            if (response.isSuccessful) favorite else null
+            if (response.isSuccessful) {
+                metadataCache.remove(itemId)
+                favorite
+            } else {
+                null
+            }
         }
 
     override suspend fun browseLiked(
@@ -254,7 +259,9 @@ class PlexSource(
     }
 
     internal suspend fun scrobbleNow(itemId: String): Boolean = withContext(ioDispatcher) {
-        client.api.scrobble(ratingKey = itemId).isSuccessful
+        val ok = client.api.scrobble(ratingKey = itemId).isSuccessful
+        if (ok) metadataCache.remove(itemId)
+        ok
     }
 
     // ---- Playlists, Mixes, Lyrics (delegated to PlexSourceExtras.kt) -------

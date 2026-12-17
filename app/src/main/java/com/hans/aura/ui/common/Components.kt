@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -491,7 +492,7 @@ fun ItemShelf(
     title: String,
     items: List<MediaItem>?,
     serverUrl: String,
-    focusKeeper: FocusKeeper,
+    focusKeeper: FocusKeeper? = null,
     onFocused: (String) -> Unit,
     onOpen: (MediaItem, Int) -> Unit,
     size: Dp = AuraSizes.shelfCardWidth,
@@ -505,22 +506,17 @@ fun ItemShelf(
     // Applied to the scrolling row.
     modifier: Modifier = Modifier,
     keepRightFocusAtEnd: Boolean = false,
-    coordinateHorizontalFocus: Boolean = false
+    listState: LazyListState = rememberLazyListState(),
+    itemKey: ((Int, MediaItem) -> String)? = null,
+    focusModifier: (@Composable (Int) -> Modifier)? = null
 ) {
     // "Only Atmos" (Settings) filters shelves without a second request.
     val shown = items?.filter { com.hans.aura.data.AtmosFilter.keep(it) }
-    val listState = rememberLazyListState()
-    val runtime = if (coordinateHorizontalFocus || com.hans.aura.BuildConfig.DEBUG) LocalFocusRuntime.current else null
+    val runtime = if (focusModifier == null && com.hans.aura.BuildConfig.DEBUG) LocalFocusRuntime.current else null
     val scope = if (runtime != null) LocalFocusScope.current else null
     val region = if (runtime != null && scope != null) {
         remember(runtime, scope) { RegionId("shelf${runtime.nextId()}") }
     } else null
-    if (runtime != null && scope != null && region != null && coordinateHorizontalFocus) {
-        FocusMaterializer(runtime, scope, region) { key ->
-            val index = shown?.indexOfFirst { it.id == key.value } ?: -1
-            if (index >= 0) listState.scrollToItem(index)
-        }
-    }
     when {
         items == null -> {
             if (showLoading) {
@@ -555,7 +551,7 @@ fun ItemShelf(
                 state = listState,
                 modifier = modifier
                     .fillMaxWidth()
-                    .focusRestorer(),
+                    .then(if (focusModifier == null) Modifier.focusRestorer() else Modifier),
                 contentPadding = PaddingValues(
                     horizontal = AuraSizes.shelfEdgeSpacer,
                     vertical = AuraMotion.artworkFocusInset(size)
@@ -564,16 +560,17 @@ fun ItemShelf(
             ) {
                 itemsIndexed(
                     items = shown,
-                    key = { _, item -> item.id },
+                    key = { index, item -> itemKey?.invoke(index, item) ?: item.id },
                     contentType = { _, item -> item::class }
                 ) { idx, item ->
                     val cardModifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
                         Modifier.focusProperties { right = FocusRequester.Cancel }
                     } else Modifier
-                    val observedCard = if (runtime != null && scope != null && region != null) {
+                    val observedCard = if (focusModifier != null) {
+                        focusModifier(idx).then(cardModifier)
+                    } else if (runtime != null && scope != null && region != null) {
                         cardModifier.coordinatedFocusTarget(
-                            runtime, FocusId(scope, region, TargetKey(item.id)),
-                            ownsMovement = coordinateHorizontalFocus
+                            runtime, FocusId(scope, region, TargetKey(item.id))
                         ) { key ->
                             val neighbor = when (key) {
                                 Dpad.Left -> idx - 1

@@ -1,7 +1,10 @@
 package com.hans.aura.ui
 
 import android.content.ComponentName
+import android.os.Looper
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -40,7 +43,10 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.common.ContextMenuHost
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +57,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /** Where D-pad focus lands when the Home layout or the pins change, in the real shell. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,6 +69,7 @@ class HomeLayoutFocusTest {
     )
 
     private val app = ApplicationProvider.getApplicationContext<AuraApp>()
+    private val runtime = FocusRuntime()
     private val session = Session("http://localhost", "home-layout-user", "Test", "token", "device")
     private val homeList get() = compose.onAllNodes(hasScrollToIndexAction()).onFirst()
 
@@ -100,6 +108,7 @@ class HomeLayoutFocusTest {
 
     @After
     fun tearDown() {
+        compose.runOnIdle { runtime.close() }
         ContextMenuHost.close()
         HomePins.ids(session).forEach { HomePins.toggle(session, it) }
         HomeLayouts.reset()
@@ -109,9 +118,24 @@ class HomeLayoutFocusTest {
     }
 
     private fun renderHome(waitFor: String = "Album 1") {
-        compose.setContent { AuraTheme { AppRoot() } }
+        compose.setContent {
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) { AppRoot() }
+            }
+        }
+        compose.runOnIdle { runtime.windowActive(true) }
         waitForText(waitFor)
-        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { runtime.actualTarget()?.key?.value?.let { it != "status" } == true }
+        }
+        settleFocus()
+    }
+
+    private fun settleFocus() {
+        repeat(6) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+            compose.waitForIdle()
+        }
     }
 
     private fun waitForText(text: String) = compose.waitUntil(10_000) {
@@ -130,6 +154,7 @@ class HomeLayoutFocusTest {
 
     /** Leaves for Settings through the rail, edits the layout there and comes back. */
     private fun editLayoutInSettings(edit: (HomeLayout) -> HomeLayout) {
+        compose.runOnIdle { runtime.openRail?.invoke(checkNotNull(runtime.actualTarget())) }
         rail("Settings").requestFocus()
         rail("Settings").performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Signed in as")
@@ -139,7 +164,8 @@ class HomeLayoutFocusTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Signed in as", substring = true).fetchSemanticsNodes().isEmpty()
         }
-        compose.waitForIdle()
+        rail("Home").performKeyInput { pressKey(Key.DirectionRight) }
+        settleFocus()
     }
 
     private fun hold(node: SemanticsNodeInteraction) {
@@ -153,7 +179,7 @@ class HomeLayoutFocusTest {
     private fun choose(action: String) {
         compose.onNode(hasText(action) and isFocusable()).requestFocus()
         compose.onNode(hasText(action) and isFocusable()).performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitForIdle()
+        settleFocus()
     }
 
     private fun assertContentFocused(vararg names: String) {
@@ -162,6 +188,49 @@ class HomeLayoutFocusTest {
             compose.onAllNodes(isFocused() and names.map { hasText(it) }.reduce { a, b -> a or b })
                 .fetchSemanticsNodes().size == 1)
         focused.assertIsDisplayed()
+    }
+
+    @Test
+    fun launchKeepsFocusOnTheFirstQuickAccessTile() {
+        renderHome()
+        assertContentFocused("Album 1")
+        settleFocus()
+        assertContentFocused("Album 1")
+        assertNoExhaustedHandoffs()
+    }
+
+    @Test
+    fun launchWithQuickAccessHiddenFocusesTheFirstShelfCard() {
+        HomeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
+        renderHome()
+        assertContentFocused("Album 1")
+        settleFocus()
+        assertContentFocused("Album 1")
+        assertNoExhaustedHandoffs()
+    }
+
+    @Test
+    fun quickAccessLeftMoveCompletesBeforeTheLeftEdgeOpensRail() {
+        renderHome()
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertContentFocused("Album 2")
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertContentFocused("Album 1")
+        dispatchDpad(KeyEvent.KEYCODE_DPAD_LEFT)
+        rail("Home").assertIsFocused()
+        assertNoExhaustedHandoffs()
+    }
+
+    private fun dispatchDpad(key: Int) {
+        compose.runOnIdle {
+            assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, key)) { false })
+            assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, key)) { false })
+        }
+        settleFocus()
+    }
+
+    private fun assertNoExhaustedHandoffs() {
+        assertTrue(ShadowLog.getLogsForTag("AuraFocus").none { "handoff result=exhausted" in it.msg })
     }
 
     @Test
@@ -181,7 +250,6 @@ class HomeLayoutFocusTest {
         editLayoutInSettings { it.toggled(HomeSection.ARTISTS) }
 
         compose.onNodeWithText("Artist 3").assertDoesNotExist()
-        rail("Home").performKeyInput { pressKey(Key.DirectionRight) }
         assertContentFocused("Album 1", "Album 2", "Album 3", "List 1", "List 2")
     }
 
@@ -192,7 +260,7 @@ class HomeLayoutFocusTest {
         waitForText("Radio")
         compose.runOnIdle { HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1)) }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        settleFocus()
         compose.onNode(hasText("Artist 3") and isFocusable()).assertIsFocused().assertIsDisplayed()
     }
 
@@ -203,7 +271,7 @@ class HomeLayoutFocusTest {
         waitForText("Radio")
         compose.runOnIdle { HomeLayouts.update(HomeLayout().toggled(HomeSection.ARTISTS)) }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        settleFocus()
         assertContentFocused("Album 1")
     }
 
@@ -211,7 +279,8 @@ class HomeLayoutFocusTest {
     fun unpinningHandsFocusToTheNextCardThenToTheNextRow() {
         HomePins.toggle(session, "List1")
         HomePins.toggle(session, "List2")
-        renderHome("Pinned")
+        renderHome()
+        homeList.performScrollToNode(hasText("Pinned"))
         waitForText("List 2")
         // The Pinned row leads, so its cards come first in the tree.
         fun card(name: String) = compose.onAllNodes(hasText(name) and isFocusable()).onFirst()
@@ -235,10 +304,11 @@ class HomeLayoutFocusTest {
         val card = compose.onAllNodes(hasText("List 1") and isFocusable())
             .let { it[it.fetchSemanticsNodes().lastIndex] }
         card.requestFocus()
-        hold(card)
+        hold(compose.onNode(isFocused() and hasText("List 1")))
         choose("Pin to Home")
         assertEquals(listOf("List1"), HomePins.ids(session))
         assertContentFocused("List 1")
+        assertTrue(compose.runOnIdle { runtime.actualTarget()?.key?.value?.startsWith("shelf_pinned:List1:") == true })
         homeList.performScrollToNode(hasText("Pinned"))
         compose.onNodeWithText("Pinned").assertIsDisplayed()
     }
@@ -247,12 +317,10 @@ class HomeLayoutFocusTest {
     fun aHomeWithEveryRowHiddenOffersAWayToSettings() {
         HomeLayouts.update(HomeLayout(hidden = HomeSection.entries.toSet()))
         renderHome("Nothing to show on Home")
-        rail("Home").requestFocus()
-        rail("Home").performKeyInput { pressKey(Key.DirectionRight) }
         val button = compose.onNode(hasText("Open Settings") and isFocusable())
         button.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Signed in as")
-        compose.waitForIdle()
+        settleFocus()
         assertEquals("something must hold focus", 1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
     }
 

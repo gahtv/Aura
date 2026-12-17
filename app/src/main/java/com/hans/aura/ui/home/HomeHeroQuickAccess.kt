@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -48,7 +47,6 @@ import com.hans.aura.model.Genre
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.LocalArtworkSource
 import com.hans.aura.ui.common.artistArtworkKey
 import com.hans.aura.ui.common.artworkRequest
@@ -201,8 +199,8 @@ internal fun QuickAccessGrid(
     items: List<MediaItem>,
     serverUrl: String,
     atmosAlbumIds: Set<String>,
-    focusKeeper: FocusKeeper,
-    onFocused: (String) -> Unit,
+    slots: List<HomeFocusSlot>,
+    focus: HomeFocusBindings,
     onOpen: (MediaItem, Long) -> Unit,
     onLongPress: (MediaItem) -> Unit
 ) {
@@ -213,22 +211,21 @@ internal fun QuickAccessGrid(
             .padding(horizontal = AuraSpacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
     ) {
-        rows.forEach { rowItems ->
+        rows.forEachIndexed { lane, rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm)
             ) {
-                rowItems.forEach { item ->
-                    key(item.id) {
+                rowItems.forEachIndexed { column, item ->
+                    val slot = slots[lane * 4 + column]
+                    key(slot.key) {
                         QuickAccessTile(
                             item = item,
                             serverUrl = serverUrl,
                             isAtmos = item.id in atmosAlbumIds || (item as? Track)?.albumId in atmosAlbumIds,
-                            focusKeeper = focusKeeper,
-                            onFocused = { onFocused("qa:${item.id}") },
                             onLongPress = { onLongPress(item) },
                             onClick = { token -> onOpen(item, token) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).then(focus.modifier(slot))
                         )
                     }
                 }
@@ -245,8 +242,6 @@ internal fun QuickAccessTile(
     item: MediaItem,
     serverUrl: String,
     isAtmos: Boolean,
-    focusKeeper: FocusKeeper,
-    onFocused: () -> Unit,
     onLongPress: () -> Unit,
     onClick: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -280,15 +275,12 @@ internal fun QuickAccessTile(
                 if (focused) Modifier.border(AuraSizes.focusBorder, Accent, AuraShapes.quickTile)
                 else Modifier.border(AuraSizes.hairline, AuraColors.FocusedFillSubtle, AuraShapes.quickTile)
             )
-            .focusRequester(focusKeeper.requesterFor("qa:${item.id}"))
             .contextMenuKeys(
                 onLongPress,
-                focusKeeper.requesterFor("qa:${item.id}"),
                 openOnMenuKey = item is Album || item is Track
             )
             .onFocusChanged {
                 focused = it.isFocused
-                if (it.isFocused) onFocused()
             }
             .clickable { onClick(artworkToken) }
             .padding(AuraSpacing.xs),

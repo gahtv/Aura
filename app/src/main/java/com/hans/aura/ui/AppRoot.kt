@@ -59,6 +59,8 @@ import com.hans.aura.ui.common.LocalArtworkCorners
 import com.hans.aura.ui.common.ArtworkCorners
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.genres.GenreScreen
 import com.hans.aura.ui.genres.GenresScreen
@@ -73,6 +75,7 @@ import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.queue.QueueScreen
 import com.hans.aura.ui.search.SearchScreen
 import com.hans.aura.ui.settings.SettingsScreen
+import com.hans.aura.ui.settings.settingsId
 import com.hans.aura.ui.shell.DebugWiring
 import com.hans.aura.ui.shell.MirrorWiring
 import com.hans.aura.ui.shell.NavigationRailLayout
@@ -254,6 +257,11 @@ fun AppRoot() {
     val railContentFocus = remember { FocusRequester() }
     val railFocus = remember { FocusRequester() }
     val destFocus = remember { FocusRequester() }
+    var openSettingsFromHome by remember { mutableStateOf(false) }
+    val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
+    val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
+        com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
+        pairingRequest != null
 
     FocusHandoffHost(
         Modifier
@@ -278,6 +286,7 @@ fun AppRoot() {
                 showRail = showRail,
                 insetContent = false,
                 backFocusesRail = backFocusesRail,
+                allowSpatialRailEntry = nav.top != Screen.Home,
                 selected = RailDestination.forStack(nav.stack),
                 playback = rememberRailPlayback(player, SourceQueries.session()?.serverUrl),
                 artworkTransition = this@SharedTransitionLayout,
@@ -322,9 +331,11 @@ fun AppRoot() {
                             val screen = entry.screen
                             val active = entry == nav.topEntry
                             val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
-                            var entryFocusTick by remember { mutableIntStateOf(nav.contentFocusTick) }
-                            var entryPendingFocus by remember { mutableStateOf(nav.pendingFocus) }
-                            if (active) {
+                            var entryFocusTick by remember {
+                                mutableIntStateOf(if (screen == Screen.Home) 0 else nav.contentFocusTick)
+                            }
+                            var entryPendingFocus by remember { mutableStateOf(screen != Screen.Home && nav.pendingFocus) }
+                            if (active && screen != Screen.Home) {
                                 entryFocusTick = nav.contentFocusTick
                                 entryPendingFocus = nav.pendingFocus
                             }
@@ -361,13 +372,29 @@ fun AppRoot() {
                                                 endSession = exitSession,
                                                 onSwitchProfile = onSwitchProfile,
                                                 refreshKey = sessionViewModels.refreshKey,
-                                                onRefreshKey = sessionViewModels::bumpRefreshKey
+                                                onRefreshKey = sessionViewModels::bumpRefreshKey,
+                                                homeFocusSuspended = modalOverlayOpen || playbackError != null,
+                                                onOpenSettingsFromHome = {
+                                                    openSettingsFromHome = true
+                                                    nav.selectTab(Screen.Settings)
+                                                }
                                             )
                                         }
                                     }
                                 }
                             }
                             CoordinatedFocusScope(entry, ScopeKind.Destination, active) {
+                                if (active && screen == Screen.Settings && openSettingsFromHome) {
+                                    val runtime = LocalFocusRuntime.current
+                                    val focusScope = LocalFocusScope.current
+                                    LaunchedEffect(runtime, focusScope) {
+                                        if (runtime != null && focusScope != null) {
+                                            androidx.compose.runtime.withFrameNanos { }
+                                            runtime.enter(settingsId(focusScope, "again"))
+                                        }
+                                        openSettingsFromHome = false
+                                    }
+                                }
                                 if (isTabRoot) {
                                     tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
                                         CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
@@ -384,11 +411,6 @@ fun AppRoot() {
             }
         }
         }
-        val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
-        val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
-            com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
-            pairingRequest != null
-
         playbackError?.let { error ->
             PlaybackErrorBanner(
                 error = error,
@@ -456,6 +478,7 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
     // Quick Connect panel with a fake code (no network) so the layout can
     // be checked without a second Jellyfin client.
     val debugLink by DebugNav.request.collectAsState()
+    val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
     Box(Modifier.fillMaxSize().focusTraceRegion("login")) {
         // "Sign in again" leaves the server address behind, so the login
         // screen comes back with the URL already filled in; "change server"
@@ -465,6 +488,7 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
             initialServerUrl = app.jellyfin.auth.lastServerUrl,
             debugDemoCode = if (debugLink?.screen == "quickconnect" && debugLink?.auth != "qcstart") "123456" else null,
             debugStartQuickConnect = debugLink?.screen == "quickconnect" && debugLink?.auth == "qcstart",
+            focusSuspended = pairingRequest != null,
             onSignedIn = {
                 onSignedIn()
                 val s = app.jellyfin.auth.session
@@ -496,7 +520,9 @@ private fun DestinationHost(
     endSession: (com.hans.aura.ui.shell.SessionExit) -> Unit,
     onSwitchProfile: (com.hans.aura.data.Session) -> Unit,
     refreshKey: Int,
-    onRefreshKey: () -> Unit
+    onRefreshKey: () -> Unit,
+    homeFocusSuspended: Boolean,
+    onOpenSettingsFromHome: () -> Unit
 ) {
     val actions = nav.actions
     val scope = rememberCoroutineScope()
@@ -505,12 +531,12 @@ private fun DestinationHost(
             app = app,
             player = player,
             onOpenSearch = actions::onOpenSearch,
-            onOpenSettings = { nav.selectTab(Screen.Settings) },
+            onOpenSettings = onOpenSettingsFromHome,
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,
             onPlayTrack = { _, queue, idx -> player.playQueue(queue, idx, resume = true) },
             refreshKey = refreshKey,
-            focusTick = focusTick
+            focusSuspended = homeFocusSuspended
         )
 
         Screen.Artists, Screen.Albums, Screen.Tracks, Screen.Playlists, Screen.Liked -> LibraryScreen(

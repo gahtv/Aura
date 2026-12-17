@@ -154,6 +154,7 @@ internal fun NavigationRailLayout(
     artworkTransition: SharedTransitionScope? = null,
     shareRailArtwork: Boolean = false,
     nowPlayingFocusTick: Int = 0,
+    allowSpatialRailEntry: Boolean = true,
     contentFocus: FocusRequester = remember { FocusRequester() },
     railFocus: FocusRequester = remember { FocusRequester() },
     content: @Composable () -> Unit
@@ -205,7 +206,7 @@ internal fun NavigationRailLayout(
                 .focusRestorer()
                 .focusGroup()
                 .onKeyEvent { event ->
-                    if (explicitRailEntry == null || !showRail ||
+                    if (explicitRailEntry == null || !showRail || !allowSpatialRailEntry ||
                         event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft
                     ) return@onKeyEvent false
                     if (runtime?.hasAuthoredDestinationReturn() == true) return@onKeyEvent false

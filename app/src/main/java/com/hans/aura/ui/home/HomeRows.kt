@@ -18,7 +18,6 @@ import com.hans.aura.model.MediaItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.ErrorPane
-import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.theme.AuraSpacing
 
 /** Home's rows in layout order: the error and hint rows lead, the spacer closes. */
@@ -34,7 +33,6 @@ internal fun homeRowList(
     activePreview: MediaItem?,
     heroToken: Long,
     actions: HomeActions,
-    leavePinnedCard: (String) -> Unit,
     onOpenSettings: () -> Unit,
     retry: () -> Unit
 ): List<HomeRow> = buildList {
@@ -42,49 +40,54 @@ internal fun homeRowList(
         key: String,
         contentType: String,
         items: List<MediaItem>? = null,
-        content: @Composable LazyItemScope.(Int, FocusKeeper) -> Unit
+        control: Boolean = false,
+        content: @Composable LazyItemScope.(Int, HomeFocusBindings) -> Unit
     ) {
-        add(HomeRow(key, contentType, items, content))
+        add(HomeRow(key, contentType, items, control, content))
     }
 
     if (!state.loading && state.error != null) {
-        homeItem(key = "partialError", contentType = "error") { _, _ ->
+        homeItem(key = "partialError", contentType = "error", control = true) { _, focus ->
             ErrorPane(
                 message = "Some shelves couldn't load",
                 onRetry = retry,
-                modifier = Modifier.height(200.dp)
+                modifier = Modifier.height(200.dp),
+                retryModifier = focus.modifier(focus.slots("partialError").single()),
+                requestFocusOnEntry = false
             )
         }
     }
 
     if (showLayoutHint) {
-        homeItem(key = "layoutHint", contentType = "hint") { _, _ -> HomeLayoutHint(onOpenSettings) }
+        homeItem(key = "layoutHint", contentType = "hint", control = true) { _, focus ->
+            HomeLayoutHint(onOpenSettings, focus.modifier(focus.slots("layoutHint").single()))
+        }
     }
 
     if (state.pins.isNotEmpty()) {
-        homeItem(key = HomeSection.PINNED.key, contentType = "shelf", items = state.pinned) { index, focusKeeper ->
+        homeItem(key = HomeSection.PINNED.key, contentType = "shelf", items = state.pinned) { index, focus ->
             MotionShelf(
                 animate = index in motionWindow,
                 title = stringResource(R.string.home_row_pinned),
                 items = state.pinned,
                 showLoading = state.loading,
                 serverUrl = serverUrl,
-                focusKeeper = focusKeeper,
-                onFocused = { actions.onItemFocused(it, HomeSection.PINNED.key) },
-                onLongPress = { item -> actions.albumMenu(item, onUnpin = { leavePinnedCard(item.id) }) },
+                focus = focus,
+                row = HomeSection.PINNED.key,
+                onLongPress = { item -> actions.albumMenu(item) },
                 onOpen = { item, _ -> (item as? CollectionItem)?.let(actions.onOpenCollection) }
             )
         }
     }
 
     if (quickAccessItems.isNotEmpty()) {
-        homeItem(key = "quickAccess", contentType = "quickAccess", items = quickAccessItems) { _, focusKeeper ->
+        homeItem(key = "quickAccess", contentType = "quickAccess", items = quickAccessItems) { _, focus ->
             QuickAccessGrid(
                 items = quickAccessItems,
                 serverUrl = serverUrl,
                 atmosAlbumIds = atmosAlbumIds,
-                focusKeeper = focusKeeper,
-                onFocused = { actions.onItemFocused(it, "quickAccess") },
+                slots = focus.slots("quickAccess"),
+                focus = focus,
                 onOpen = { item, tileToken ->
                     artworkSource?.value = if (heroShown && activePreview?.id == item.id) {
                         heroToken
@@ -109,15 +112,15 @@ internal fun homeRowList(
 
     // History shelves only exist on a backend that records play history.
     if (!state.recentlyPlayed.isNullOrEmpty()) {
-        homeItem(key = "shelf_recent_played", contentType = "shelf", items = state.recentlyPlayed) { index, focusKeeper ->
+        homeItem(key = "shelf_recent_played", contentType = "shelf", items = state.recentlyPlayed) { index, focus ->
             MotionShelf(
                 animate = index in motionWindow,
                 title = stringResource(R.string.home_row_recently_played),
                 items = state.recentlyPlayed,
                 showLoading = state.loading,
                 serverUrl = serverUrl,
-                focusKeeper = focusKeeper,
-                onFocused = { actions.onItemFocused(it, "shelf_recent_played") },
+                focus = focus,
+                row = "shelf_recent_played",
                 onLongPress = { actions.trackMenu(it) },
                 onOpen = { item, idx ->
                     (item as? Track)?.let { track ->
@@ -130,68 +133,68 @@ internal fun homeRowList(
         }
     }
     if (!state.recentArtists.isNullOrEmpty()) {
-        homeItem(key = "shelf_recent_artists", contentType = "shelf", items = state.recentArtists) { index, focusKeeper ->
+        homeItem(key = "shelf_recent_artists", contentType = "shelf", items = state.recentArtists) { index, focus ->
             MotionShelf(
                 animate = index in motionWindow,
                 title = stringResource(R.string.home_row_recent_artists),
                 items = state.recentArtists,
                 showLoading = state.loading,
                 serverUrl = serverUrl,
-                focusKeeper = focusKeeper,
-                onFocused = { actions.onItemFocused(it, "shelf_recent_artists") },
+                focus = focus,
+                row = "shelf_recent_artists",
                 onOpen = { item, _ -> (item as? Artist)?.let(actions.onOpenArtist) }
             )
         }
     }
-    homeItem(key = "shelf_recent_albums", contentType = "shelf", items = state.recentAlbums) { index, focusKeeper ->
+    homeItem(key = "shelf_recent_albums", contentType = "shelf", items = state.recentAlbums) { index, focus ->
         MotionShelf(
             animate = index in motionWindow,
             title = stringResource(R.string.home_row_recent_albums),
             items = state.recentAlbums,
             showLoading = state.loading,
             serverUrl = serverUrl,
-            focusKeeper = focusKeeper,
-            onFocused = { actions.onItemFocused(it, "shelf_recent_albums") },
+            focus = focus,
+                row = "shelf_recent_albums",
             onLongPress = { actions.albumMenu(it) },
             onOpen = { item, _ -> (item as? CollectionItem)?.let(actions.onOpenCollection) }
         )
     }
-    homeItem(key = "shelf_atmos", contentType = "shelf", items = state.atmosAlbums) { index, focusKeeper ->
+    homeItem(key = "shelf_atmos", contentType = "shelf", items = state.atmosAlbums) { index, focus ->
         MotionShelf(
             animate = index in motionWindow,
             title = stringResource(R.string.home_row_atmos),
             items = state.atmosAlbums,
             showLoading = state.loading,
             serverUrl = serverUrl,
-            focusKeeper = focusKeeper,
-            onFocused = { actions.onItemFocused(it, "shelf_atmos") },
+            focus = focus,
+                row = "shelf_atmos",
             badgeFor = { "ATMOS" },
             onLongPress = { actions.albumMenu(it) },
             onOpen = { item, _ -> (item as? CollectionItem)?.let(actions.onOpenCollection) }
         )
     }
-    homeItem(key = "shelf_artists", contentType = "shelf", items = state.artists) { index, focusKeeper ->
+    homeItem(key = "shelf_artists", contentType = "shelf", items = state.artists) { index, focus ->
         MotionShelf(
             animate = index in motionWindow,
             title = stringResource(R.string.home_row_artists),
             items = state.artists,
             showLoading = state.loading,
             serverUrl = serverUrl,
-            focusKeeper = focusKeeper,
-            onFocused = { actions.onItemFocused(it, "shelf_artists") },
+            focus = focus,
+                row = "shelf_artists",
             onOpen = { item, _ -> (item as? Artist)?.let(actions.onOpenArtist) }
         )
     }
     if (!state.playlists.isNullOrEmpty()) {
-        homeItem(key = "shelf_playlists", contentType = "shelf", items = state.playlists) { index, focusKeeper ->
+        homeItem(key = "shelf_playlists", contentType = "shelf", items = state.playlists) { index, focus ->
             MotionShelf(
                 animate = index in motionWindow,
                 title = stringResource(R.string.home_row_playlists),
                 items = state.playlists,
                 showLoading = state.loading,
                 serverUrl = serverUrl,
-                focusKeeper = focusKeeper,
-                onFocused = { actions.onItemFocused(it, "shelf_playlists") },
+                focus = focus,
+                row = "shelf_playlists",
                 onLongPress = { actions.albumMenu(it) },
                 onOpen = { item, _ -> (item as? CollectionItem)?.let(actions.onOpenCollection) }
             )

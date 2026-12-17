@@ -239,16 +239,17 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
         val attempt = pending?.takeIf { it.generation == generation } ?: return null
         val target = attempt.target
         val window = scopes.getValue(target.scope).window
-        if (now >= attempt.deadline ||
-            (attempt.phase != Phase.Revealing && targets[target]?.eligible != true)
-        ) return nextCandidate(attempt, now)
+        val eligible = targets[target]?.eligible == true
+        if (attempt.phase == Phase.Observed && eligible && focused[window] == target) {
+            pending = null
+            return HandoffEffect.Accepted(generation, target)
+        }
+        if (now >= attempt.deadline || attempt.phase != Phase.Revealing && target !in targets) {
+            return nextCandidate(attempt, now)
+        }
         return when (attempt.phase) {
-            Phase.Revealing -> if (targets[target]?.eligible == true) request(attempt) else null
-            Phase.Requesting -> null
-            Phase.Observed -> if (focused[window] == target) {
-                pending = null
-                HandoffEffect.Accepted(generation, target)
-            } else nextCandidate(attempt, now)
+            Phase.Revealing -> if (eligible) request(attempt) else null
+            Phase.Requesting, Phase.Observed -> null
         }
     }
 

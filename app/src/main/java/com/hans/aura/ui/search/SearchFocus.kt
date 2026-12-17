@@ -136,7 +136,11 @@ internal data class SearchFocusGraph(
         return bands.getOrNull(firstCatalogBand - 1)?.entry ?: fieldId
     }
 
-    fun resolve(from: FocusId, key: Dpad): Edge {
+    fun resolve(
+        from: FocusId,
+        key: Dpad,
+        pickVertical: ((FocusId, List<FocusId>) -> FocusId?)? = null
+    ): Edge {
         val bandIdx = bands.indexOfFirst { from in it.items }
         if (bandIdx < 0) return Edge.Stay
         val band = bands[bandIdx]
@@ -145,17 +149,32 @@ internal data class SearchFocusGraph(
             Dpad.Up -> when {
                 from == tipDismissId -> Edge.Move(voiceId)
                 band.id == contentBands.firstOrNull()?.id -> Edge.Move(fieldId)
-                else -> bands.getOrNull(bandIdx - 1)?.entry?.let { Edge.Move(it) } ?: Edge.Stay
+                else -> verticalTarget(from, bands.getOrNull(bandIdx - 1), pickVertical)
             }
             Dpad.Down -> when (from) {
+                backId -> Edge.Move(fieldId)
                 fieldId -> belowSearchField()?.let { Edge.Move(it) } ?: Edge.Stay
                 voiceId -> belowVoice()?.let { Edge.Move(it) } ?: Edge.Stay
-                else -> bands.getOrNull(bandIdx + 1)?.entry?.let { Edge.Move(it) } ?: Edge.Stay
+                else -> verticalTarget(from, bands.getOrNull(bandIdx + 1), pickVertical)
             }
             Dpad.Left -> if (col == 0) Edge.OpenRail else Edge.Move(band.items[col - 1])
             Dpad.Right -> band.items.getOrNull(col + 1)?.let { Edge.Move(it) } ?: Edge.Stay
             Dpad.Ok, Dpad.Back -> Edge.DelegateToSystem
         }
+    }
+
+    private fun verticalTarget(
+        from: FocusId,
+        target: Band?,
+        pickVertical: ((FocusId, List<FocusId>) -> FocusId?)?
+    ): Edge {
+        if (target == null) return Edge.Stay
+        val chosen = if (target.items.size > 1) {
+            pickVertical?.invoke(from, target.items) ?: target.entry
+        } else {
+            target.entry
+        }
+        return Edge.Move(chosen)
     }
 }
 
@@ -164,6 +183,6 @@ internal fun Modifier.searchTarget(id: FocusId): Modifier {
     val runtime = LocalFocusRuntime.current ?: return this
     val graph = LocalSearchFocusGraph.current ?: return this
     return coordinatedFocusTarget(runtime, id, ownsMovement = true, textEditor = id == graph.fieldId) { key ->
-        graph.resolve(id, key)
+        graph.resolve(id, key, runtime::nearestHorizontally)
     }
 }

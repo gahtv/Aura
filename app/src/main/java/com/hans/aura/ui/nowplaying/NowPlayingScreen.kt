@@ -241,14 +241,6 @@ private fun NowPlayingContent(
             modalReturn = null
         }
     }
-    LaunchedEffect(showLyrics, lyricEntry, enterLyrics) {
-        val line = lyricEntry ?: return@LaunchedEffect
-        if (showLyrics && enterLyrics) {
-            if (focus.runtime?.actualTarget() == focus.id("lyrics")) focus.runtime?.enter(line)
-            enterLyrics = false
-        }
-    }
-
     fun closePeek(log: Boolean = true) {
         if (peekSize == 0) return
         peekSize = 0
@@ -389,7 +381,6 @@ private fun NowPlayingContent(
                     } else null,
                     onToggleLyrics = {
                         if (showLyrics) closeLyrics() else {
-                            focus.enter("lyrics")
                             enterLyrics = true
                             showLyrics = true
                         }
@@ -420,6 +411,8 @@ private fun NowPlayingContent(
                                     app,
                                     player,
                                     headerReturn = focus.id("lyrics"),
+                                    enterOnCurrentLine = showLyrics && active && windowActive && enterLyrics,
+                                    onEntryDispatched = { enterLyrics = false },
                                     onTargets = { line, timing ->
                                         if (showLyrics) {
                                             lyricEntry = line

@@ -215,11 +215,11 @@ internal class FocusRuntime {
         if (candidates.isEmpty()) return false
         cancelHandoff()
         val start = model.begin(candidates, cause, SystemClock.uptimeMillis()) ?: return false
-        handoff = coroutineScope.launch { execute(start, onExhausted) }
+        handoff = coroutineScope.launch { execute(start, cause, onExhausted) }
         return true
     }
 
-    private suspend fun execute(start: HandoffEffect, onExhausted: () -> Unit) {
+    private suspend fun execute(start: HandoffEffect, cause: FocusCause, onExhausted: () -> Unit) {
         val generation = when (start) {
             is HandoffEffect.Request -> start.generation
             is HandoffEffect.Reveal -> start.generation
@@ -227,10 +227,12 @@ internal class FocusRuntime {
         }
         var effect: HandoffEffect? = start
         var revealing: Job? = null
+        var candidate: FocusId? = null
         try {
             while (model.isPending(generation) || effect != null) {
                 when (val step = effect) {
                     is HandoffEffect.Request -> {
+                        candidate = step.target
                         revealing?.cancel()
                         requesting = step
                         val requested = try {
@@ -245,6 +247,7 @@ internal class FocusRuntime {
                         if (effect != null) continue
                     }
                     is HandoffEffect.Reveal -> {
+                        candidate = step.target
                         requesting = null
                         revealing?.cancel()
                         val reveal = materializers[step.target.scope to step.target.region]
@@ -255,7 +258,10 @@ internal class FocusRuntime {
                         return
                     }
                     is HandoffEffect.Exhausted -> {
-                        if (BuildConfig.DEBUG) FocusTrace.shadow("handoff result=exhausted")
+                        if (BuildConfig.DEBUG) FocusTrace.shadow(
+                            "handoff result=exhausted cause=$cause target=${label(candidate)} " +
+                                "phase=${if (requesting == null) "reveal" else "request"}"
+                        )
                         onExhausted()
                         return
                     }

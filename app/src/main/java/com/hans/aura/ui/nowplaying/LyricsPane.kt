@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.BuildConfig
 import com.hans.aura.data.LyricVoice
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.lyricBreaks
@@ -108,6 +109,8 @@ internal fun LyricsPane(
     // previous layout until it knows for sure.
     onAvailability: ((Boolean) -> Unit)? = null,
     headerReturn: FocusId? = null,
+    enterOnCurrentLine: Boolean = false,
+    onEntryDispatched: () -> Unit = {},
     onTargets: ((FocusId?, FocusId?) -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -162,6 +165,7 @@ internal fun LyricsPane(
     fun timingId(increase: Boolean) =
         FocusId(checkNotNull(focusScope), timingRegion, TargetKey(if (increase) "increase" else "decrease"))
     fun browseEntry() = Edge.Move(lineId(currentLineIndex.coerceIn(0, lines.orEmpty().lastIndex.coerceAtLeast(0))))
+    fun listIndex(line: Int) = rows.indexOfFirst { it is LyricRow.Line && it.index == line } + 1
     fun toHeader() = headerReturn?.let { Edge.Move(it) } ?: Edge.Stay
     SideEffect {
         onTargets?.invoke(
@@ -180,14 +184,32 @@ internal fun LyricsPane(
     if (coordinated) {
         FocusMaterializer(checkNotNull(runtime), checkNotNull(focusScope), region) { key ->
             val line = key.value.takeIf { it.substringBeforeLast(':') == trackId }
-                ?.substringAfterLast(':')?.toIntOrNull()
-            val row = rows.indexOfFirst { it is LyricRow.Line && it.index == line }
-            if (row >= 0) listState.scrollToItem(index = row + 1, scrollOffset = -anchorOffsetPx)
+                ?.substringAfterLast(':')?.toIntOrNull() ?: return@FocusMaterializer
+            val index = listIndex(line)
+            if (index > 0) listState.scrollToItem(index = index, scrollOffset = -anchorOffsetPx)
         }
     }
 
-    LaunchedEffect(lines, followRow, lyrics.followPaused, browsing) {
-        if (!synced || lyrics.followPaused || browsing) return@LaunchedEffect
+    LaunchedEffect(lines, enterOnCurrentLine, coordinated) {
+        val loaded = lines ?: return@LaunchedEffect
+        if (!enterOnCurrentLine) return@LaunchedEffect
+        if (coordinated && runtime.actualTarget() == headerReturn) {
+            val position = playback.value
+            val line = currentLineIndex.coerceIn(0, loaded.lastIndex)
+            browsing = true
+            listState.scrollToItem(listIndex(line), -anchorOffsetPx)
+            if (runtime.actualTarget() == headerReturn) {
+                if (BuildConfig.DEBUG) android.util.Log.d(
+                    "AuraFocus", "lyrics_entry position_ms=$position line=${line + 1} start_ms=${loaded[line].startMs}"
+                )
+                runtime.enter(lineId(line))
+            }
+        }
+        onEntryDispatched()
+    }
+
+    LaunchedEffect(lines, followRow, lyrics.followPaused, browsing, enterOnCurrentLine) {
+        if (!synced || lyrics.followPaused || browsing || enterOnCurrentLine) return@LaunchedEffect
         // Before the first synced line's timestamp (currentLineIndex == -1)
         // anchor the FIRST line, or the intro dots, instead.
         listState.animateScrollToItem(
@@ -340,7 +362,11 @@ internal fun LyricsPane(
                             .then(if (focusedLine == i) Modifier.border(AuraSizes.focusBorder, AuraColors.CursorRing)
                                 else Modifier)
                             .then(if (line.isSynced) Modifier.clickable(enabled = !ambient) {
-                                    player.seekTo((line.startMs - lyrics.offset.value - globalOffsetMs).coerceAtLeast(0L))
+                                    val target = (line.startMs - lyrics.offset.value - globalOffsetMs).coerceAtLeast(0L)
+                                    if (BuildConfig.DEBUG) android.util.Log.d(
+                                        "AuraFocus", "lyrics_seek before_ms=${playback.value} target_ms=$target line=${i + 1}"
+                                    )
+                                    player.seekTo(target)
                                     lyrics.followPaused = false
                                     onUserInteraction()
                                 } else Modifier.focusable(enabled = coordinated))

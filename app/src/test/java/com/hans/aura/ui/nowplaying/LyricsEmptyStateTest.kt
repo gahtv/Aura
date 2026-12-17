@@ -29,6 +29,7 @@ import com.hans.aura.data.Session
 import com.hans.aura.data.TimedLyricLine
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.player.controller.PlaybackAnchor
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
@@ -163,6 +164,36 @@ class LyricsEmptyStateTest {
         } finally {
             compose.runOnIdle { runtime.close() }
             Prefs.setLyricsOffsetMs(item.id, offset)
+            MusicSources.install(originalSource)
+            player.teardown()
+        }
+    }
+
+    @Test
+    fun openingLyricsFocusesTheCurrentOffscreenLine() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val item = Fixtures.domainTrack("Starlight Drift")
+        ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        @Suppress("UNCHECKED_CAST")
+        (player.clock as MutableStateFlow<PlaybackAnchor>).value = PlaybackAnchor(positionMs = 35_500L)
+        val originalSource = requireNotNull(MusicSources.current)
+        MusicSources.install(object : MusicSource by originalSource {
+            override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) =
+                List(50) { TimedLyricLine(it * 1000L, "Lyric $it") }
+        })
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    NowPlayingScreen(app = app, player = player, onBack = {}, onOpenQueue = {})
+                }
+            }
+            val lyrics = compose.onNodeWithText("Lyrics")
+            lyrics.performSemanticsAction(SemanticsActions.RequestFocus)
+            lyrics.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("Lyric 35").assertIsFocused()
+        } finally {
             MusicSources.install(originalSource)
             player.teardown()
         }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,8 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -46,12 +43,12 @@ fun ErrorPane(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    detail: String? = null
+    detail: String? = null,
+    retryModifier: Modifier? = null,
+    requestFocusOnEntry: Boolean = retryModifier == null
 ) {
-    val retryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        retryFocus.requestFocusOnFrame()
-    }
+    val focus = rememberOverlayFocus("error_pane")
+    if (requestFocusOnEntry) focus.Entry("retry")
     Column(
         modifier
             .fillMaxSize()
@@ -77,7 +74,10 @@ fun ErrorPane(
             )
         }
         Spacer(Modifier.height(20.dp))
-        ErrorRetryButton(onRetry, Modifier.focusRequester(retryFocus))
+        ErrorRetryButton(
+            onRetry,
+            retryModifier ?: if (requestFocusOnEntry) focus.target("retry", delegate = setOf(Dpad.Up)) else Modifier
+        )
     }
 }
 

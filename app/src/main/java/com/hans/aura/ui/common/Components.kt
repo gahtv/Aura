@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,7 +79,7 @@ fun ArtworkCard(
     serverUrl: String,
     size: Dp,
     badge: String? = null,
-    focusKeeper: FocusKeeper? = null,
+    menuInvoker: FocusRequester? = null,
     onFocused: ((String) -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     // Liked state for album cards (null = draw no heart, e.g. artists).
@@ -118,13 +119,11 @@ fun ArtworkCard(
             .width(size)
             .zIndex(if (focused) 2f else 0f)
             .then(
-                if (focusKeeper != null) {
-                    Modifier.focusRequester(focusKeeper.requesterFor(item.id))
-                } else Modifier
+                if (menuInvoker != null) Modifier.focusRequester(menuInvoker) else Modifier
             )
             .contextMenuKeys(
                 onLongPress,
-                focusKeeper?.requesterFor(item.id),
+                menuInvoker,
                 openOnMenuKey = item is Album || item is Track
             )
             .onFocusChanged {
@@ -277,7 +276,6 @@ fun TrackRow(
     isCurrent: Boolean,
     onClick: () -> Unit,
     atmos: Boolean = false,
-    focusKeeper: FocusKeeper? = null,
     onFocused: ((String) -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
@@ -287,7 +285,13 @@ fun TrackRow(
     onToggleFavorite: (() -> Unit)? = null,
     // Focus identity for the keeper, BACK-restore and menu return. Defaults to
     // the track id; lists that can repeat a track pass a per-entry id.
-    focusId: String = track.id
+    focusId: String = track.id,
+    contentModifier: Modifier = Modifier,
+    favoriteModifier: Modifier = Modifier,
+    overflowModifier: Modifier? = null,
+    onOverflowClick: (() -> Unit)? = null,
+    removeModifier: Modifier = Modifier,
+    menuInvoker: FocusRequester? = null
 ) {
     val colors = MaterialTheme.colorScheme
     // Either focus slot highlights the row as a whole.
@@ -316,15 +320,10 @@ fun TrackRow(
         // not descend into a clickable parent, so nested controls were the
         // reason the old hearts could not be focused.
         Row(
-            modifier = Modifier
+            modifier = contentModifier
                 .focusTraceItem("track_row", focusId)
                 .weight(1f)
-                .then(
-                    if (focusKeeper != null) {
-                        Modifier.focusRequester(focusKeeper.requesterFor(focusId))
-                    } else Modifier
-                )
-                .contextMenuKeys(onLongPress, focusKeeper?.requesterFor(focusId), openOnMenuKey = true)
+                .contextMenuKeys(onLongPress, menuInvoker, openOnMenuKey = true)
                 .onFocusChanged {
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused?.invoke(focusId)
@@ -401,14 +400,15 @@ fun TrackRow(
                 HeartToggle(
                     favorite = favorite == true,
                     onClick = onToggleFavorite,
+                    modifier = favoriteModifier,
                     interactive = onToggleFavorite != null
                 )
             }
             if (onLongPress != null) {
-                TrackRowOverflowButton(onClick = onLongPress)
+                TrackRowOverflowButton(onClick = onOverflowClick ?: onLongPress, focusModifier = overflowModifier)
             }
             if (onRemove != null) {
-                TrackRowRemoveButton(onClick = onRemove)
+                TrackRowRemoveButton(onClick = onRemove, modifier = removeModifier)
             }
         }
     }
@@ -419,14 +419,14 @@ fun TrackRow(
  * as the row's long-press. A real focus target in the app's cursor language.
  */
 @Composable
-private fun TrackRowOverflowButton(onClick: () -> Unit) {
+private fun TrackRowOverflowButton(onClick: () -> Unit, focusModifier: Modifier?) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     // Registered as the menu invoker so closing the menu returns focus here.
     val self = remember { FocusRequester() }
+    val compatibility = focusModifier == null || LocalFocusRuntime.current == null
     Box(
-        Modifier
-            .focusRequester(self)
+        (focusModifier ?: Modifier).then(if (compatibility) Modifier.focusRequester(self) else Modifier)
             .clip(AuraShapes.badge)
             .background(if (focused) colors.secondaryContainer else AuraColors.FocusedFillSubtle)
             .border(
@@ -437,7 +437,7 @@ private fun TrackRowOverflowButton(onClick: () -> Unit) {
             // House rule: the focus flag BEFORE the click target.
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClickLabel = "More actions") {
-                ContextMenuHost.lastInvoker = self
+                if (compatibility) ContextMenuHost.lastInvoker = self
                 onClick()
             }
             .padding(horizontal = AuraSpacing.sm, vertical = AuraSpacing.xxs)
@@ -452,11 +452,11 @@ private fun TrackRowOverflowButton(onClick: () -> Unit) {
 
 /** Trailing remove pill for playlist/queue rows, matching the overflow pill. */
 @Composable
-private fun TrackRowRemoveButton(onClick: () -> Unit) {
+private fun TrackRowRemoveButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier
+        modifier
             .clip(AuraShapes.badge)
             .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .border(
@@ -487,7 +487,6 @@ fun ItemShelf(
     title: String,
     items: List<MediaItem>?,
     serverUrl: String,
-    focusKeeper: FocusKeeper,
     onFocused: (String) -> Unit,
     onOpen: (MediaItem, Int) -> Unit,
     size: Dp = AuraSizes.shelfCardWidth,
@@ -500,11 +499,18 @@ fun ItemShelf(
     animate: Boolean = false,
     // Applied to the scrolling row.
     modifier: Modifier = Modifier,
-    keepRightFocusAtEnd: Boolean = false
+    keepRightFocusAtEnd: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
+    itemKey: ((Int, MediaItem) -> String)? = null,
+    focusModifier: (@Composable (Int) -> Modifier)? = null
 ) {
     // "Only Atmos" (Settings) filters shelves without a second request.
     val shown = items?.filter { com.hans.aura.data.AtmosFilter.keep(it) }
-    val listState = rememberLazyListState()
+    val runtime = if (focusModifier == null && com.hans.aura.BuildConfig.DEBUG) LocalFocusRuntime.current else null
+    val scope = if (runtime != null) LocalFocusScope.current else null
+    val region = if (runtime != null && scope != null) {
+        remember(runtime, scope) { RegionId("shelf${runtime.nextId()}") }
+    } else null
     when {
         items == null -> {
             if (showLoading) {
@@ -539,7 +545,7 @@ fun ItemShelf(
                 state = listState,
                 modifier = modifier
                     .fillMaxWidth()
-                    .focusRestorer(),
+                    .then(if (focusModifier == null) Modifier.focusRestorer() else Modifier),
                 contentPadding = PaddingValues(
                     horizontal = AuraSizes.shelfEdgeSpacer,
                     vertical = AuraMotion.artworkFocusInset(size)
@@ -548,23 +554,42 @@ fun ItemShelf(
             ) {
                 itemsIndexed(
                     items = shown,
-                    key = { _, item -> item.id },
+                    key = { index, item -> itemKey?.invoke(index, item) ?: item.id },
                     contentType = { _, item -> item::class }
                 ) { idx, item ->
+                    val cardModifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
+                        Modifier.focusProperties { right = FocusRequester.Cancel }
+                    } else Modifier
+                    val observedCard = if (focusModifier != null) {
+                        focusModifier(idx).then(cardModifier)
+                    } else if (runtime != null && scope != null && region != null) {
+                        cardModifier.coordinatedFocusTarget(
+                            runtime, FocusId(scope, region, TargetKey(item.id))
+                        ) { key ->
+                            val neighbor = when (key) {
+                                Dpad.Left -> idx - 1
+                                Dpad.Right -> idx + 1
+                                else -> return@coordinatedFocusTarget Edge.Unmapped
+                            }
+                            val next = shown.getOrNull(neighbor)
+                            when {
+                                next != null -> Edge.Move(FocusId(scope, region, TargetKey(next.id)))
+                                key == Dpad.Right -> Edge.Stay
+                                else -> Edge.Unmapped
+                            }
+                        }
+                    } else cardModifier
                     ArtworkCard(
                         item = item,
                         serverUrl = serverUrl,
                         size = size,
                         badge = badgeFor?.invoke(item),
-                        focusKeeper = focusKeeper,
                         onFocused = onFocused,
                         animate = item is Album && idx in animatableRange,
                         // Earlier cards outrank later ones, so the budget keeps
                         // the left edge of the visible row moving.
                         motionPriority = -idx,
-                        modifier = if (keepRightFocusAtEnd && idx == shown.lastIndex) {
-                            Modifier.focusProperties { right = FocusRequester.Cancel }
-                        } else Modifier,
+                        modifier = observedCard,
                         onLongPress = onLongPress?.let { cb -> { cb(item) } }
                     ) {
                         onOpen(item, idx)

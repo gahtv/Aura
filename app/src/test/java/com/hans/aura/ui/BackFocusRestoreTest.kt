@@ -2,14 +2,18 @@ package com.hans.aura.ui
 
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,6 +38,8 @@ import com.hans.aura.data.NameId
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -61,9 +67,8 @@ import org.robolectric.annotation.Config
  *  1. the Library tab root keeps its scroll (rememberLazyGridState) and the
  *     last-focused card id (rememberSaveable) under its session-scoped
  *     SaveableStateProvider while the pushed Collection entry covers it;
- *  2. BACK pops the entry, NavState bumps focusTick, and LibraryScreen's
- *     RestoreFocusOnBack hands focus to that card's FocusKeeper requester
- *     (falling back to the grid container when the id is unknown).
+ *  2. BACK reactivates the Library destination, and the coordinator reveals
+ *     and restores the saved card (or its nearest surviving peer).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w960dp-h540dp-land")
@@ -72,9 +77,11 @@ class BackFocusRestoreTest {
     val compose = createAndroidComposeRule<ComponentActivity>(
         ComposeUiTestConfig(inputMode = InputMode.Keyboard)
     )
+    private var runtime: FocusRuntime? = null
 
     @After
     fun tearDown() {
+        runtime?.let { compose.runOnIdle { it.close() } }
         MusicSources.reset()
         app.jellyfin.auth.clear()
         app.container.session.libraryCache.clear()
@@ -151,6 +158,10 @@ class BackFocusRestoreTest {
             override suspend fun artistTopTracks(artistId: String, limit: Int) = emptyList<JellyfinItem>()
 
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()
+
+            override suspend fun genres() = listOf("Classical", "Jazz").map {
+                JellyfinItem(id = "genre:$it", name = it, type = "MusicGenre")
+            }
         })
         return counts
     }
@@ -163,12 +174,24 @@ class BackFocusRestoreTest {
     }
 
     private fun renderApp() {
-        compose.setContent { AuraTheme { AppRoot() } }
+        val coordinator = FocusRuntime()
+        runtime = coordinator
+        compose.setContent {
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides coordinator) { AppRoot() }
+            }
+        }
+        compose.runOnIdle { coordinator.windowActive(true) }
         waitForText("Album a01")
     }
 
     private fun goBack() {
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            requireNotNull(runtime).dispatch(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)) {
+                compose.activity.onBackPressedDispatcher.onBackPressed()
+                true
+            }
+        }
     }
 
     private fun railTo(destination: String, waitFor: String) {
@@ -265,6 +288,9 @@ class BackFocusRestoreTest {
 
         goBack()
 
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Album a01").filter(isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
         album.assertIsFocused()
         compose.onNodeWithText("Title").assertIsDisplayed()
     }
@@ -294,6 +320,28 @@ class BackFocusRestoreTest {
     }
 
     @Test
+    fun backFromGenreDetailRestoresTheInvokingTileAndThenItsRailItem() {
+        setUpTestEnv()
+        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+        railTo("Genres", "Jazz")
+        val jazz = compose.onNodeWithText("Jazz")
+        jazz.requestFocus()
+        jazz.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        waitForText("Play genre radio")
+        compose.onNodeWithText("Play genre radio").assertIsFocused()
+
+        goBack()
+        waitForText("Classical")
+        jazz.assertIsFocused()
+        goBack()
+        compose.onNodeWithContentDescription("Genres").assertIsFocused()
+        goBack()
+        jazz.assertIsFocused()
+    }
+
+    @Test
     fun backFromOpenedAlbumRestoresFocusToSameCardWithGridStillScrolled() {
         setUpTestEnv()
         app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
@@ -313,7 +361,7 @@ class BackFocusRestoreTest {
         }
 
         // A TV user focuses the card before selecting it: give the card focus
-        // the same way its FocusKeeper records it, then press it.
+        // so the coordinator records it, then press it.
         compose.onNodeWithText("Album a21").requestFocus()
         compose.waitForIdle()
         compose.onNodeWithText("Album a21").assertIsFocused()

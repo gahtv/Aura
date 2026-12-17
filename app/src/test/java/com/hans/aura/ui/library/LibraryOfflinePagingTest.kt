@@ -11,14 +11,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.JellyfinItem
-import com.hans.aura.data.LibraryCache
-import com.hans.aura.data.PagedLibrary
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraTheme
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,9 +37,12 @@ class LibraryOfflinePagingTest {
     )
 
     @Test
-    fun cachedAlbumsStopShowingLoadingAfterPageRequestFails() {
+    fun cachedAlbumsStopShowingLoadingAfterPageRequestFails() = MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(503)
+        }
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val serverUrl = MockWebServer().use { it.url("/").toString() }
+        val serverUrl = server.url("/").toString()
         app.jellyfin.auth.installSession(Session(serverUrl, "offline-user", "Test", "token", "device"))
         val album = JellyfinItem(id = "cached", name = "Cached album", type = "MusicAlbum")
         AtmosFilter.setEnabled(false)
@@ -57,6 +62,7 @@ class LibraryOfflinePagingTest {
             }
             compose.waitUntil(timeoutMillis = 10_000) { model.state.value.error != null }
 
+            assertTrue(model.state.value.error.orEmpty().contains("503"))
             assertFalse(model.state.value.loading)
             compose.onNodeWithText(album.name).assertExists()
             compose.onNodeWithContentDescription("Loading more library items").assertDoesNotExist()

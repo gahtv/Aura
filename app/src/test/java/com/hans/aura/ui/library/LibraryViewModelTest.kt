@@ -343,9 +343,11 @@ class LibraryViewModelTest {
     @Test
     fun `playlists list favorites first in either direction, except at random`() = runBlocking {
         val model = model("Playlists")
+        val ascendingKey = model.state.value.cacheKey
         suspend fun nextSort(): Pair<String, String> {
             val query = withTimeout(5000) { queries.receive() }
             withTimeout(5000) { requests.receive() }.complete(ItemsResponse())
+            withTimeout(5000) { model.state.first { !it.loading && it.total == 0 } }
             return query.sortBy to query.sortOrder
         }
         assertEquals("IsFavoriteOrLiked,SortName" to "Descending,Ascending", nextSort())
@@ -353,7 +355,9 @@ class LibraryViewModelTest {
         assertEquals("IsFavoriteOrLiked,SortName" to "Descending,Descending", nextSort())
         model.onSortClick(SortMode.RANDOM)
         assertEquals("Random" to "Ascending", nextSort())
-        // The chosen sort outlives the model.
+        // Revisit Title with a cold cache so it makes a request.
+        pagedLibrary.evictWhere { it.startsWith(ascendingKey) }
+        libraryCache.evict(ascendingKey)
         model.onSortClick(SortMode.TITLE)
         assertEquals("Descending,Ascending", nextSort().second)
     }

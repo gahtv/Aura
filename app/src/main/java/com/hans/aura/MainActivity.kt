@@ -6,15 +6,21 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.AppIntents
 import com.hans.aura.ui.AppRoot
 import com.hans.aura.ui.DebugNav
+import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.FocusTrace
 import com.hans.aura.ui.common.InstallFocusTrace
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.navigationKeyCode
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
+    private val focusRuntime = FocusRuntime()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // LAN mirror link: /state + /navigate for remote controls.
@@ -33,7 +39,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             AuraTheme {
                 if (BuildConfig.DEBUG) InstallFocusTrace("activity")
-                AppRoot()
+                CompositionLocalProvider(LocalFocusRuntime provides focusRuntime) {
+                    AppRoot()
+                }
             }
         }
     }
@@ -60,21 +68,26 @@ class MainActivity : ComponentActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         return if (BuildConfig.DEBUG) {
-            FocusTrace.withKey(event) { dispatchAuraKeyEvent(event) }
-        } else dispatchAuraKeyEvent(event)
+            FocusTrace.withKey(event) { focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) } }
+        } else focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (BuildConfig.DEBUG) FocusTrace.window(hasFocus)
+        focusRuntime.windowActive(hasFocus)
     }
 
-    private fun dispatchAuraKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0
-        ) {
-            onBackPressedDispatcher.onBackPressed()
+    override fun onDestroy() {
+        focusRuntime.close()
+        super.onDestroy()
+    }
+
+    private fun dispatchLegacyFocusEvent(event: KeyEvent): Boolean {
+        if (event.navigationKeyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                onBackPressedDispatcher.onBackPressed()
+            }
             return true
         }
         return super.dispatchKeyEvent(event)

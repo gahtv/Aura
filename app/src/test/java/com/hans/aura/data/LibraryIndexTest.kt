@@ -67,8 +67,7 @@ class LibraryIndexTest {
     @After
     fun tearDown() {
         runBlocking {
-            index.reset()
-            index.setFavorite("drain", false)
+            index.reset().join()
         }
         db.close()
         resetGlobals()
@@ -588,10 +587,13 @@ class LibraryIndexTest {
         index.refresh()
         val old = index.running!!
         withTimeout(5_000) { reached.await() }
-        index.reset()
+        val cleared = index.reset()
         session = session("bert")
         release.complete(Unit)
-        withTimeout(5_000) { old.join() }
+        withTimeout(5_000) {
+            old.join()
+            cleared.join()
+        }
         assertEquals(LibraryIndex.Status.Idle, index.status.value)
         assertNull(withContext(Dispatchers.IO) { db.libraryIndexDao().scope("http://server|anna|*|v${LibraryIndex.PAYLOAD_VERSION}") })
 

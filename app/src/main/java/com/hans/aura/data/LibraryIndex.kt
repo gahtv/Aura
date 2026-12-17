@@ -147,9 +147,9 @@ class LibraryIndex(
         }
     }
 
-    /** Session end, profile switch or switch off: stops the sync and drops every row. */
+    /** Stops the sync and returns the background job that drops every row. */
     @Synchronized
-    fun reset() {
+    fun reset(): Job {
         running?.cancel()
         running = null
         runningKey = null
@@ -158,7 +158,7 @@ class LibraryIndex(
         playlistEdits.clear()
         dirtyPlaylists.clear()
         _status.value = Status.Idle
-        scope.launch {
+        return scope.launch {
             runCatchingCancellable { dao.deleteAllScopes() }
                 .onFailure { AuraLog.w(AuraTag.INDEX, "library index clear failed: ${it.message}") }
         }

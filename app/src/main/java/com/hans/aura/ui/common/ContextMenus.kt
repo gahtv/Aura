@@ -91,18 +91,11 @@ object ContextMenus {
         onOpenArtist: ((Artist) -> Unit)?,
         onOpenCollection: ((CollectionItem) -> Unit)?,
         onRemoveFromPlaylist: (() -> Unit)? = null,
-        playlistMove: PlaylistMove? = null
+        playlistMove: PlaylistMove? = null,
+        restoreFocus: (() -> Unit)? = null
     ): ContextMenuSpec {
-        // Captured while the menu is built: dismissing the menu clears it
-        // before an action runs.
-        val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
-            ContextAction("Add to playlist", R.drawable.ic_playlist_add) {
-                // The picker replaces the menu: close it first or it keeps
-                // stealing key focus from the picker.
-                ContextMenuHost.current = null
-                ContextMenuHost.openPicker(listOf(track), invoker)
-            },
+            ContextAction("Add to playlist", R.drawable.ic_playlist_add, loadPicker = { listOf(track) }),
             ContextAction("Play next", R.drawable.ic_queue_play_next) { player.playNext(listOf(track)) },
             ContextAction("Add to queue", R.drawable.ic_queue_music) { player.addToQueue(listOf(track)) },
             // InstantMix from this track: GET /Items/{trackId}/InstantMix,
@@ -158,7 +151,8 @@ object ContextMenus {
         return ContextMenuSpec(
             title = track.name,
             subtitle = track.artistNames.ifBlank { null },
-            actions = actions
+            actions = actions,
+            restoreFocus = restoreFocus
         )
     }
 
@@ -169,9 +163,9 @@ object ContextMenus {
         album: CollectionItem,
         onOpenArtist: ((Artist) -> Unit)?,
         // Runs just before an unpin, while the pinned card still exists.
-        onUnpin: (() -> Unit)? = null
+        onUnpin: (() -> Unit)? = null,
+        onPin: (() -> Unit)? = null
     ): ContextMenuSpec {
-        val invoker = ContextMenuHost.lastInvoker
         val actions = mutableListOf(
             ContextAction("Play next", R.drawable.ic_queue_play_next) {
                 scope.launch { albumTracks(album)?.let { player.playNext(it) } }
@@ -179,21 +173,11 @@ object ContextMenus {
             ContextAction("Add to queue", R.drawable.ic_queue_music) {
                 scope.launch { albumTracks(album)?.let { player.addToQueue(it) } }
             },
-            ContextAction("Add to playlist", R.drawable.ic_playlist_add) {
-                scope.launch {
-                    ContextMenuHost.current = null
-                    val tracks = albumTracks(album)
-                    if (tracks == null) {
-                        Log.w(TAG, "add album ${album.id} to playlist skipped: no tracks")
-                    } else {
-                        ContextMenuHost.openPicker(tracks, invoker)
-                    }
-                }
-            }
+            ContextAction("Add to playlist", R.drawable.ic_playlist_add, loadPicker = { albumTracks(album) })
         )
         val artistId = (album as? Album)?.artists?.firstOrNull()?.id
         viewArtistAction(scope, artistId, onOpenArtist)?.let(actions::add)
-        if (album is Playlist) pinAction(app, album, onUnpin)?.let(actions::add)
+        if (album is Playlist) pinAction(app, album, onUnpin, onPin)?.let(actions::add)
         return ContextMenuSpec(
             title = album.name,
             subtitle = (album as? Album)?.let { it.albumArtist ?: it.artistNames.ifBlank { null } },
@@ -201,14 +185,19 @@ object ContextMenus {
         )
     }
 
-    private fun pinAction(app: AuraApp, playlist: Playlist, onUnpin: (() -> Unit)?): ContextAction? {
+    private fun pinAction(
+        app: AuraApp,
+        playlist: Playlist,
+        onUnpin: (() -> Unit)?,
+        onPin: (() -> Unit)?
+    ): ContextAction? {
         val session = SourceQueries.session() ?: return null
         val pinned = playlist.id in HomePins.ids(session.serverUrl, session.userId)
         return ContextAction(
             app.getString(if (pinned) R.string.home_unpin else R.string.home_pin),
             R.drawable.ic_push_pin
         ) {
-            if (pinned) onUnpin?.invoke()
+            if (pinned) onUnpin?.invoke() else onPin?.invoke()
             HomePins.toggle(session.serverUrl, session.userId, playlist.id)
         }
     }

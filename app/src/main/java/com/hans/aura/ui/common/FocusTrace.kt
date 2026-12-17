@@ -108,7 +108,7 @@ internal object FocusTrace {
 
     fun <T> withKey(event: KeyEvent, block: () -> T): T {
         if (event.keyCode !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER &&
-            event.keyCode != KeyEvent.KEYCODE_BACK && event.keyCode != KeyEvent.KEYCODE_ENTER &&
+            event.navigationKeyCode != KeyEvent.KEYCODE_BACK && event.keyCode != KeyEvent.KEYCODE_ENTER &&
             event.keyCode != KeyEvent.KEYCODE_MENU && event.keyCode != KeyEvent.KEYCODE_TAB
         ) return block()
         val previous = input
@@ -149,6 +149,10 @@ internal object FocusTrace {
 
     fun window(active: Boolean) {
         Log.d(Tag, "event=window window=activity active=$active")
+    }
+
+    fun shadow(fields: String) {
+        Log.d(Tag, "event=shadow $fields ${input?.fields() ?: "key=none"}")
     }
 
     private fun Input.fields() = "seq=$seq key=$code action=$action repeat=$repeat"

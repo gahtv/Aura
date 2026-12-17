@@ -2,6 +2,9 @@ package com.hans.aura.ui.common
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -37,19 +40,19 @@ class Phase1VisualPolishTest {
     @Test
     fun circularArtistCardAcceptsFocus() {
         val artist = com.hans.aura.model.Artist(id = "art1", name = "boygenius")
-        val keeper = FocusKeeper()
+        val requester = FocusRequester()
         compose.setContent {
             AuraTheme {
                 ArtworkCard(
                     item = artist,
                     serverUrl = "",
                     size = 180.dp,
-                    focusKeeper = keeper,
+                    menuInvoker = requester,
                     onClick = {}
                 )
             }
         }
-        compose.runOnIdle { keeper.requesterFor("art1").requestFocus() }
+        compose.runOnIdle { requester.requestFocus() }
         compose.onNodeWithText("boygenius").assertIsFocused()
         compose.onNodeWithText("Artist").assertExists()
     }
@@ -58,7 +61,7 @@ class Phase1VisualPolishTest {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     fun trackRowActionsAreAlwaysVisibleAndFocusable() {
         val track = Fixtures.domainTrack("Atmos Track")
-        val keeper = FocusKeeper()
+        val requester = FocusRequester()
         var menuOpens = 0
         compose.setContent {
             AuraTheme {
@@ -68,7 +71,7 @@ class Phase1VisualPolishTest {
                         track = track,
                         isCurrent = false,
                         onClick = {},
-                        focusKeeper = keeper,
+                        contentModifier = Modifier.focusRequester(requester),
                         favorite = false,
                         onToggleFavorite = {},
                         onLongPress = { menuOpens++ }
@@ -91,7 +94,7 @@ class Phase1VisualPolishTest {
 
         // Row content stays the primary D-pad target; the keeper still
         // restores focus to it.
-        compose.runOnIdle { keeper.requesterFor(track.id).requestFocus() }
+        compose.runOnIdle { requester.requestFocus() }
         compose.onNodeWithText("Atmos Track").assertIsFocused()
 
         // And the pills are REAL D-pad targets — the previous design kept them

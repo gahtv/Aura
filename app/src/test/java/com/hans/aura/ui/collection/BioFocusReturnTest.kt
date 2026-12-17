@@ -4,6 +4,7 @@ import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -32,8 +33,12 @@ import com.hans.aura.data.Session
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.playback.PlaybackService
+import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.FocusHandoffHost
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.shell.RailDestination
@@ -102,12 +107,38 @@ class BioFocusReturnTest {
         assertBioReturnsFocus()
     }
 
-    private fun setContent(screen: @Composable () -> Unit) {
+    @Test
+    fun coordinatedAlbumBioBackRestoresMore() = assertCoordinatedBioReturnsFocus { player ->
+        CollectionScreen(app, Album("album", "Test album"), player, onBack = {})
+    }
+
+    @Test
+    fun coordinatedArtistBioBackRestoresMore() = assertCoordinatedBioReturnsFocus { player ->
+        ArtistScreen(app, Artist("artist", "Test artist"), player, onBack = {}, onOpenCollection = {})
+    }
+
+    private fun assertCoordinatedBioReturnsFocus(screen: @Composable (PlayerConnection) -> Unit) {
+        val runtime = FocusRuntime()
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        try {
+            setContent(runtime) { screen(player) }
+            compose.runOnIdle { runtime.windowActive(true) }
+            assertBioReturnsFocus()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
+    }
+
+    private fun setContent(runtime: FocusRuntime? = null, screen: @Composable () -> Unit) {
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost(Modifier.fillMaxSize()) {
-                    NavigationRailLayout(showRail = true, selected = RailDestination.Home, playback = null, onSelect = {}) {
-                        DestinationFocusGate(active = true, content = screen)
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                    FocusHandoffHost(Modifier.fillMaxSize()) {
+                        NavigationRailLayout(showRail = true, selected = RailDestination.Home, playback = null, onSelect = {}) {
+                            CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                                DestinationFocusGate(active = true, content = screen)
+                            }
+                        }
                     }
                 }
             }

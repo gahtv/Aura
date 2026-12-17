@@ -178,8 +178,18 @@ fun Modifier.contextMenuKeys(
  */
 @Composable
 fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
+    ContextMenuOverlay(spec, coordinate = false, onDismiss = onDismiss)
+}
+
+@Composable
+private fun ContextMenuOverlay(spec: ContextMenuSpec, coordinate: Boolean, onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
     val firstFocus = remember { FocusRequester() }
+    val runtime = LocalFocusRuntime.current.takeIf { coordinate }
+    val scope = LocalFocusScope.current
+    val targets = if (runtime != null && scope != null) {
+        spec.actions.indices.map { FocusId(scope, RegionId("context_menu"), TargetKey(it.toString())) }
+    } else emptyList()
     // The opening hold started off-menu. Only accept repeats and releases
     // that match a fresh key-down received by this menu.
     val pressedOk = remember(spec) { mutableSetOf<Pair<Key, Int>>() }
@@ -199,8 +209,10 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        firstFocus.requestFocusOnFrame()
+    if (runtime != null && scope != null) {
+        FocusRecovery(runtime, scope, targets)
+    } else {
+        LaunchedEffect(Unit) { firstFocus.requestFocusOnFrame() }
     }
 
     Box(Modifier.fillMaxSize().focusTraceRegion("context_menu").background(AuraColors.Scrim).then(swallowOk)) {
@@ -226,10 +238,20 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
                     .fillMaxHeight(0.7f)
             ) {
                 spec.actions.forEachIndexed { i, action ->
+                    val modifier = if (runtime != null && scope != null) {
+                        Modifier.coordinatedFocusTarget(runtime, targets[i], ownsMovement = true) { key ->
+                            when (key) {
+                                Dpad.Up -> targets.getOrNull(i - 1)?.let { Edge.Move(it) } ?: Edge.Stay
+                                Dpad.Down -> targets.getOrNull(i + 1)?.let { Edge.Move(it) } ?: Edge.Stay
+                                Dpad.Left, Dpad.Right -> Edge.Stay
+                                Dpad.Ok, Dpad.Back -> Edge.DelegateToSystem
+                            }
+                        }
+                    } else if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
                     MenuAction(
                         label = action.label,
                         icon = action.icon,
-                        modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
+                        modifier = modifier
                     ) {
                         android.util.Log.d("AURA_MENU", "select[$i]=${action.label}")
                         onDismiss()
@@ -252,7 +274,7 @@ fun ContextMenuOverlay(spec: ContextMenuSpec, onDismiss: () -> Unit) {
  * artist") sees the same entry state as a normal push from a focused card.
  */
 @Composable
-fun ContextMenuHosts(app: AuraApp) {
+fun ContextMenuHosts(app: AuraApp, coordinateMenu: Boolean = false) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun restoreInvoker(invoker: FocusRequester?) {
         if (invoker == null) return
@@ -264,11 +286,18 @@ fun ContextMenuHosts(app: AuraApp) {
         if (!granted) scope.launch { invoker.requestFocusOnFrame() }
     }
     ContextMenuHost.current?.let { spec ->
-        ContextMenuOverlay(spec) {
+        val dismiss = {
             val invoker = ContextMenuHost.lastInvoker
             ContextMenuHost.lastInvoker = null
             restoreInvoker(invoker)
             ContextMenuHost.current = null
+        }
+        if (coordinateMenu) {
+            CoordinatedFocusScope(spec, ScopeKind.Modal) {
+                ContextMenuOverlay(spec, coordinate = true, onDismiss = dismiss)
+            }
+        } else {
+            ContextMenuOverlay(spec, onDismiss = dismiss)
         }
     }
     ContextMenuHost.pickerTracks?.let { tracks ->

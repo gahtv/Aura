@@ -376,7 +376,7 @@ fun AppRoot() {
                                                 homeFocusSuspended = modalOverlayOpen || playbackError != null,
                                                 onOpenSettingsFromHome = {
                                                     openSettingsFromHome = true
-                                                    nav.selectTab(Screen.Settings)
+                                                    nav.push(Screen.Settings)
                                                 }
                                             )
                                         }
@@ -426,7 +426,7 @@ fun AppRoot() {
         }
 
         // Long-press context menus + their playlist picker, always on top.
-        ContextMenuHosts(app)
+        ContextMenuHosts(app, coordinateMenu = nav.top == Screen.Home)
 
         // Pairing consent (USB-debugging style): drawn last so nothing can sit
         // over it, and it owns focus while it is up.

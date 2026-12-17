@@ -208,6 +208,7 @@ internal fun NavigationRailLayout(
                     if (explicitRailEntry == null || !showRail ||
                         event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft
                     ) return@onKeyEvent false
+                    if (runtime?.hasAuthoredDestinationReturn() == true) return@onKeyEvent false
                     explicitRailEntry.allow(runtime?.actualTarget()) { focusManager.moveFocus(FocusDirection.Left) }
                 }
         ) { content() }
@@ -234,7 +235,7 @@ internal fun NavigationRailLayout(
                     onReturnToContent = {
                         val origin = explicitRailEntry?.returnTarget
                         if (railScope != null) runtime?.railFocused(railScope, false)
-                        val restoring = origin != null && runtime?.returnFromRail(origin) {
+                        val restoring = runtime?.returnFromRail(origin) {
                             if (!contentFocus.requestFocus() && railScope != null) {
                                 runtime.railFocused(railScope, true)
                             }

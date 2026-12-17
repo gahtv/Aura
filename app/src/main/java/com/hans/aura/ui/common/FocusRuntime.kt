@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -37,12 +38,18 @@ internal class FocusRuntime {
     private val targets = mutableMapOf<FocusId, Target>()
     private val materializers = mutableMapOf<Pair<ScopeId, RegionId>, suspend (TargetKey) -> Unit>()
     private val observed = mutableSetOf<FocusId>()
+    private val destinationReturns = mutableMapOf<ScopeId, (FocusId?) -> List<FocusId>>()
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var handoff: Job? = null
     private var requesting: HandoffEffect.Request? = null
     private val claimedKeys = mutableSetOf<Int>()
     var openRail: ((FocusId) -> Unit)? = null
     private var ids = 0L
+    private var destination: ScopeId? = null
+    private val window = mutableStateOf(false)
+    val isWindowActive: Boolean get() = window.value
+    var inputEpoch = 0L
+        private set
 
     fun nextId(): Long = ++ids
 
@@ -57,20 +64,41 @@ internal class FocusRuntime {
 
     fun unregisterScope(id: ScopeId) {
         if (model.owner == id) cancelHandoff()
+        if (destination == id) destination = null
         model.removeScope(id)
     }
 
-    fun activateDestination(id: ScopeId) = model.activateDestination(id)
+    fun activateDestination(id: ScopeId) {
+        destination = id
+        model.activateDestination(id)
+    }
 
     fun enter(target: FocusId) {
         startHandoff(listOf(target), FocusCause.Enter)
     }
 
+    fun enter(candidates: List<FocusId>) {
+        startHandoff(candidates, FocusCause.Enter)
+    }
+
+    fun registerDestinationReturn(id: ScopeId, candidates: (FocusId?) -> List<FocusId>) {
+        destinationReturns[id] = candidates
+    }
+
+    fun removeDestinationReturn(id: ScopeId) {
+        destinationReturns.remove(id)
+    }
+
+    fun hasAuthoredDestinationReturn(): Boolean = destination in destinationReturns
+
     fun restoreFromModal(origin: FocusId) {
-        startHandoff(model.restoreCandidates(origin), FocusCause.ModalRestore)
+        val candidates = destinationReturns[origin.scope]?.invoke(origin) ?: model.restoreCandidates(origin)
+        startHandoff(candidates, FocusCause.ModalRestore)
     }
 
     fun actualTarget(): FocusId? = model.observation(ActivityWindow)
+
+    fun owns(scope: ScopeId): Boolean = model.owner == scope
 
     fun canEnterRail(): Boolean = model.canEnterRail()
 
@@ -82,8 +110,11 @@ internal class FocusRuntime {
         } else model.releaseRail(id)
     }
 
-    fun returnFromRail(origin: FocusId, fallback: () -> Unit): Boolean =
-        startHandoff(model.restoreCandidates(origin), FocusCause.RailReturn, fallback)
+    fun returnFromRail(origin: FocusId?, fallback: () -> Unit): Boolean {
+        val candidates = destinationReturns[destination]?.invoke(origin?.takeIf { it.scope == destination })
+            ?: origin?.let(model::restoreCandidates).orEmpty()
+        return startHandoff(candidates, FocusCause.RailReturn, fallback)
+    }
 
     fun registerTarget(
         id: FocusId,
@@ -113,6 +144,7 @@ internal class FocusRuntime {
     }
 
     fun windowActive(active: Boolean) {
+        window.value = active
         model.windowActive(ActivityWindow, active)
         if (active) refreshObservation()
         else {
@@ -154,6 +186,7 @@ internal class FocusRuntime {
             KeyEvent.KEYCODE_BACK -> Dpad.Back
             else -> return null
         }
+        inputEpoch++
         cancelHandoff()
         val decision = model.decide(FocusInput(ActivityWindow, key, repeat = event.repeatCount))
         if (BuildConfig.DEBUG) {

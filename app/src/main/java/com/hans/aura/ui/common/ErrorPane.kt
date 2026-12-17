@@ -46,11 +46,15 @@ fun ErrorPane(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    detail: String? = null
+    detail: String? = null,
+    retryModifier: Modifier? = null
 ) {
-    val retryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        retryFocus.requestFocusOnFrame()
+    val retry = if (retryModifier != null) retryModifier else {
+        val retryFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            retryFocus.requestFocusOnFrame()
+        }
+        Modifier.focusRequester(retryFocus)
     }
     Column(
         modifier
@@ -77,7 +81,7 @@ fun ErrorPane(
             )
         }
         Spacer(Modifier.height(20.dp))
-        ErrorRetryButton(onRetry, Modifier.focusRequester(retryFocus))
+        ErrorRetryButton(onRetry, retry)
     }
 }
 

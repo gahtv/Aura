@@ -288,7 +288,10 @@ fun TrackRow(
     // Focus identity for the keeper, BACK-restore and menu return. Defaults to
     // the track id; lists that can repeat a track pass a per-entry id.
     focusId: String = track.id,
-    contentModifier: Modifier = Modifier
+    contentModifier: Modifier = Modifier,
+    favoriteModifier: Modifier = Modifier,
+    overflowModifier: Modifier? = null,
+    onOverflowClick: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     // Either focus slot highlights the row as a whole.
@@ -402,11 +405,12 @@ fun TrackRow(
                 HeartToggle(
                     favorite = favorite == true,
                     onClick = onToggleFavorite,
+                    modifier = favoriteModifier,
                     interactive = onToggleFavorite != null
                 )
             }
             if (onLongPress != null) {
-                TrackRowOverflowButton(onClick = onLongPress)
+                TrackRowOverflowButton(onClick = onOverflowClick ?: onLongPress, focusModifier = overflowModifier)
             }
             if (onRemove != null) {
                 TrackRowRemoveButton(onClick = onRemove)
@@ -420,14 +424,13 @@ fun TrackRow(
  * as the row's long-press. A real focus target in the app's cursor language.
  */
 @Composable
-private fun TrackRowOverflowButton(onClick: () -> Unit) {
+private fun TrackRowOverflowButton(onClick: () -> Unit, focusModifier: Modifier?) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     // Registered as the menu invoker so closing the menu returns focus here.
     val self = remember { FocusRequester() }
     Box(
-        Modifier
-            .focusRequester(self)
+        (focusModifier ?: Modifier.focusRequester(self))
             .clip(AuraShapes.badge)
             .background(if (focused) colors.secondaryContainer else AuraColors.FocusedFillSubtle)
             .border(
@@ -438,7 +441,7 @@ private fun TrackRowOverflowButton(onClick: () -> Unit) {
             // House rule: the focus flag BEFORE the click target.
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClickLabel = "More actions") {
-                ContextMenuHost.lastInvoker = self
+                if (focusModifier == null) ContextMenuHost.lastInvoker = self
                 onClick()
             }
             .padding(horizontal = AuraSpacing.sm, vertical = AuraSpacing.xxs)

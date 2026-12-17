@@ -3,6 +3,7 @@ package com.hans.aura.data
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
 import com.hans.aura.AuraApp
+import com.hans.aura.ui.genres.GenresViewModel
 import com.hans.aura.ui.home.HomeUiState
 import com.hans.aura.ui.home.HomeViewModel
 import java.net.ServerSocket
@@ -797,6 +798,30 @@ class SourceQueriesTest {
         requests.clear()
         assertEquals(scanned, SourceQueries.genres())
         assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `genre index can retry after the first scan page fails`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.container.session.libraryCache.clear()
+        status = 503
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val model = GenresViewModel(app)
+            val failed = withTimeout(3_000) { model.state.first { it.error != null } }
+            assertNull(failed.genres)
+
+            status = 200
+            body = """{"Items":[{"Id":"track","Type":"Audio","Genres":["Jazz"]}],"TotalRecordCount":1}"""
+            model.retry()
+            val recovered = withTimeout(3_000) { model.state.first { it.genres != null } }
+            assertEquals(listOf("Jazz"), recovered.genres?.map { it.name })
+            assertNull(recovered.error)
+        } finally {
+            Dispatchers.resetMain()
+            app.container.session.libraryCache.clear()
+        }
     }
 
     @Test

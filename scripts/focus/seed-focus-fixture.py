@@ -6,7 +6,24 @@ import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path, nargs="?", default=Path.home() / "focus-fixture" / "Music")
-root = parser.parse_args().directory
+parser.add_argument("--matrix-grids", action="store_true", help="Generate short tracks for multi-page grids")
+args = parser.parse_args()
+root = args.directory
+
+if args.matrix_grids:
+    for index in range(1, 67):
+        artist = f"Matrix Artist {index:02}"
+        album = f"Matrix Album {index:02}"
+        genre = "Matrix Grid" if index <= 62 else f"Matrix Genre {index - 62}"
+        folder = root / artist / album
+        folder.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "sine=frequency=330:sample_rate=22050:duration=3",
+                        "-metadata", f"title={album} Track", "-metadata", f"album={album}",
+                        "-metadata", f"artist={artist}", "-metadata", f"album_artist={artist}",
+                        "-metadata", f"genre={genre}", str(folder / "01.mp3")], check=True)
+    print(f"Generated 66 grid fixture albums in {root}")
+    raise SystemExit(0)
 
 albums = [
     ("Long D-pad Record", "Amber Ensemble", 26, "Jazz", "orange"),

@@ -47,4 +47,16 @@ python3 scripts/focus/fixture-proxy.py "$HOME/focus-fixture/proxy-mode" \
 
 On the disposable TV emulator, set the proxy with `adb shell settings put global http_proxy 10.0.2.2:18096`. Write `stall` to the mode file before entering detail to hold matching requests for up to 45 seconds, or `error` to return HTTP 503 on new matching requests. Empty the file to resume normal requests, then Retry or reopen the detail. Use an uncached item or clear the disposable app's library cache first; a warm cache can hide both states. When done, restore the emulator's previous proxy setting (for a previously unset proxy: `adb shell settings put global http_proxy :0` and `adb shell settings delete global http_proxy`), then stop the proxy. The proxy is only for this local HTTP fixture, not a general internet proxy.
 
+For multi-row and page-boundary checks, add 66 short albums from distinct artists to the disposable library, then rescan:
+
+```sh
+python3 scripts/focus/seed-focus-fixture.py --matrix-grids
+```
+
+For a scripted six-key replay, start on the first target and pass a JSON plan (see `replay-matrix.py --help` for the schema). Each case can set up its target using remote keys and assert a trace pattern for the outcome. The runner records missing cells and returns nonzero for mismatches.
+
+```sh
+python3 scripts/focus/replay-matrix.py plan.json --output "$HOME/focus-matrix"
+```
+
 For Mirror Link cases, forward the emulator's Mirror port with `adb forward tcp:8099 tcp:8099`, and from another terminal run `curl -sS -X POST 'http://127.0.0.1:8099/pair/request?name=Focus%20fixture' -o /dev/null`. Decide Allow/Deny on the emulator; do not log the response token. Stop only the disposable server if testing a backend outage; restart it afterward.

@@ -188,9 +188,17 @@ internal fun waveformGeometry(
     val usableHeight = usableBottom - usableTop
     val desiredTotal = (desiredAbove + desiredBelow).coerceAtLeast(1f)
     val scale = if (desiredTotal > usableHeight) usableHeight / desiredTotal else 1f
-    val above = desiredAbove * scale
-    val below = desiredBelow * scale
-    val baseline = desiredBaseline.coerceIn(usableTop + above, usableBottom - below)
+    val scaledAbove = desiredAbove * scale
+    val scaledBelow = desiredBelow * scale
+    val minBaseline = usableTop + scaledAbove
+    val maxBaseline = usableBottom - scaledBelow
+    val baseline = if (minBaseline >= maxBaseline) {
+        (usableTop + usableHeight * (desiredAbove / desiredTotal)).coerceIn(usableTop, usableBottom)
+    } else {
+        desiredBaseline.coerceIn(minBaseline, maxBaseline)
+    }
+    val above = scaledAbove.coerceAtMost(baseline - usableTop).coerceAtLeast(0f)
+    val below = scaledBelow.coerceAtMost(usableBottom - baseline).coerceAtLeast(0f)
     return WaveformGeometry(
         baseline = baseline,
         above = above,

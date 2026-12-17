@@ -59,7 +59,7 @@ class WavySeekBarWaveformTest {
 
     @Test
     fun waveformGeometryFitsStrictlyInsideReservedHeightAcrossDensities() {
-        for (density in listOf(1f, 1.5f, 2f, 3f)) {
+        for (density in listOf(1f, 1.25f, 216f / 160f, 1.5f, 1.75f, 2f, 2.125f, 2.625f, 3f)) {
             val canvasHeight = AuraSizes.waveformSeekBarHeight.value * density
             val geometry = waveformGeometry(
                 canvasHeight = canvasHeight,

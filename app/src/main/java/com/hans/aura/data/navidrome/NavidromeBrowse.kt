@@ -81,12 +81,13 @@ internal class NavidromeBrowse(
                 limit = size
             )
         }
+        val mergeOrder = if (type == "byYear") query.sortOrder else "Ascending"
         return pagedVisibleFolders(
             includeItemTypes = "MusicAlbum",
             startIndex = offset,
             limit = size,
             sortBy = query.sortBy,
-            sortOrder = query.sortOrder
+            sortOrder = mergeOrder
         ) { folderId, pageSize, pageOffset ->
             NavidromeClient.requireOk(
                 client.api.getAlbumList2(
@@ -296,19 +297,28 @@ internal class NavidromeBrowse(
                 val total = if (items.size < safeLimit) safeOffset + items.size else safeOffset + items.size + 1
                 return ItemsResponse(items = items, totalRecordCount = total, startIndex = safeOffset)
             }
-            val fetchLimit = (safeOffset + safeLimit + 1).coerceAtMost(LETTER_SCAN_PAGE_SIZE)
+            val needed = safeOffset + safeLimit + 1
             val seen = LinkedHashSet<String>()
-            var anyFull = false
+            var anyMoreOnServer = false
             val merged = buildList {
                 for (folderId in visible) {
-                    val batch = fetch(folderId, fetchLimit, 0)
-                    if (batch.size >= fetchLimit) anyFull = true
-                    batch.forEach { if (seen.add(it.id)) add(it) }
+                    var folderOffset = 0
+                    while (folderOffset < needed) {
+                        val chunk = (needed - folderOffset).coerceAtMost(LETTER_SCAN_PAGE_SIZE)
+                        val batch = fetch(folderId, chunk, folderOffset)
+                        batch.forEach { if (seen.add(it.id)) add(it) }
+                        if (batch.size < chunk) break
+                        folderOffset += batch.size
+                        if (folderOffset >= needed) {
+                            anyMoreOnServer = true
+                            break
+                        }
+                    }
                 }
             }
             val sorted = sortItems(merged, sortBy, sortOrder)
             val sliced = slicePage(sorted, safeOffset, safeLimit)
-            val hasMore = anyFull || sorted.size > safeOffset + sliced.items.size
+            val hasMore = sliced.items.isNotEmpty() && (anyMoreOnServer || sorted.size > safeOffset + sliced.items.size)
             val total = if (hasMore) safeOffset + sliced.items.size + 1 else safeOffset + sliced.items.size
             return sliced.copy(totalRecordCount = total)
         }

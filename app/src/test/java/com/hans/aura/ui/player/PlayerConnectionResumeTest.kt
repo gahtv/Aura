@@ -68,4 +68,46 @@ class PlayerConnectionResumeTest {
             engine.release()
         }
     }
+
+    @Test
+    fun `an empty queue leaves the current playback alone`() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        val account = Session("http://example.test", "empty-test", "test", "token", "device")
+        val connection = PlayerConnection(app) { account }
+        val track = Track(id = "song", name = "Song", durationMs = 180_000L)
+        val engine = ExoPlayer.Builder(app).build()
+        engine.setMediaItem(PlayerConnection.toMediaItem(track, account.serverUrl), 0L)
+        var replaced = 0
+        val session = MediaSession.Builder(app, object : ForwardingPlayer(engine) {
+            override fun getPlaybackState() = Player.STATE_READY
+            override fun prepare() = Unit
+            override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+                replaced++
+                super.setMediaItems(mediaItems, startIndex, startPositionMs)
+            }
+            override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
+                replaced++
+                super.setMediaItems(mediaItems, resetPosition)
+            }
+        }).build()
+        val future = MediaController.Builder(app, session.token).buildAsync()
+        val looper = shadowOf(Looper.getMainLooper())
+        try {
+            looper.idle()
+            val controller = future.get(5, TimeUnit.SECONDS)
+            val playback = ReflectionHelpers.getField<PlaybackController>(connection, "playback")
+            ReflectionHelpers.getField<MutableStateFlow<MediaController?>>(playback, "_controller").value = controller
+
+            connection.playQueue(emptyList(), 0, resume = false)
+            looper.idle()
+
+            assertEquals(0, replaced)
+            assertEquals(track.id, controller.currentMediaItem?.mediaId)
+        } finally {
+            connection.teardown()
+            session.release()
+            engine.release()
+        }
+    }
 }

@@ -310,6 +310,8 @@ class PlayerConnection(
         playWhenReady: Boolean = true,
         resume: Boolean? = null
     ) {
+        // An empty list (a smart playlist nothing matches yet) must not stop what is playing.
+        if (items.isEmpty()) return
         val c = controllerOrSurfaceError() ?: return
         val session = sessionProvider() ?: return
         _playbackError.value = null

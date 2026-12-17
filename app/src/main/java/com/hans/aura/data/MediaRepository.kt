@@ -49,7 +49,9 @@ class MediaRepository(
     private val playlistWrites: PlaylistWrites = PlaylistWrites(),
     /** Local copy of the library; null or not ready means every query goes to the server. */
     private val index: LibraryIndex? = null,
-    internal val sessionScope: SessionScope = index?.sessionScope ?: SessionScope()
+    internal val sessionScope: SessionScope = index?.sessionScope ?: SessionScope(),
+    /** Rule-based playlists kept on the device; their ids never reach the server. */
+    private val smartPlaylists: SmartPlaylists? = null
 ) {
     internal val libraryCache: LibraryCache get() = sessionScope.libraryCache
     internal val pagedLibrary: PagedLibrary get() = sessionScope.pagedLibrary
@@ -206,8 +208,20 @@ class MediaRepository(
             ?: Playlist(id = created.id, name = created.name)
     }
 
+    /** Smart playlists exist only here: their ids must never reach the server. */
+    internal suspend fun smartTracks(id: String): List<JellyfinItem> {
+        val playlist = smartPlaylists?.find(id) ?: throw SmartPlaylistUnavailableException("Smart playlist not found")
+        return index()?.smartTracks(playlist.rules)
+            ?: throw SmartPlaylistUnavailableException("The library index is not ready")
+    }
+
+    /** The stub item of a smart playlist, or null when [id] names none of this profile's. */
+    internal fun smartItem(id: String): JellyfinItem? =
+        smartPlaylists?.find(id)?.let { JellyfinItem(id = it.id, name = it.name, type = "Playlist") }
+
     internal suspend fun rawPlaylistItems(playlistId: String): List<JellyfinItem> = withContext(Dispatchers.IO) {
         val uid = checkNotNull(userId()) { "Not signed in" }
+        if (SmartPlaylists.isSmart(playlistId)) return@withContext smartTracks(playlistId)
         index()?.playlistItems(playlistId)?.also { rows -> indexedOrders[playlistId] = rows.map { it.id } }
             ?: api().getPlaylistItems(playlistId, uid).items.also { indexedOrders.remove(playlistId) }
     }
@@ -275,6 +289,8 @@ class MediaRepository(
     private val favoriteLocks = ConcurrentHashMap<String, Mutex>()
 
     suspend fun toggleFavorite(item: MediaItem): Boolean? = withContext(Dispatchers.IO) {
+        // A smart playlist lives on the device only; the server knows no such id.
+        if (SmartPlaylists.isSmart(item.id)) return@withContext null
         val uid = userId() ?: return@withContext null
         favoriteLocks.getOrPut(item.id) { Mutex() }.withLock {
             suspend fun store(favorite: Boolean) { if (uid == userId()) index()?.setFavorite(item.id, favorite) }

@@ -64,6 +64,9 @@ internal suspend fun MediaRepository.rawBrowse(
 ): ItemsResponse = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, cachePrefix) }
     val uid = userId() ?: return@withContext ItemsResponse()
+    if (query.parentId != null && SmartPlaylists.isSmart(query.parentId)) {
+        return@withContext smartTracks(query.parentId).let { ItemsResponse(it, it.size) }
+    }
     val result = index()?.browse(query) ?: LibraryFilter.queryItems(api(), uid, query)
     if (cachePrefix != null && result.items.isNotEmpty()) {
         rawCache(cachePrefix, result.items)
@@ -75,6 +78,7 @@ internal suspend fun MediaRepository.rawBrowse(
 internal suspend fun MediaRepository.rawItem(itemId: String): JellyfinItem? = withContext(Dispatchers.IO) {
     MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.item(itemId) }
     val uid = userId() ?: return@withContext null
+    if (SmartPlaylists.isSmart(itemId)) return@withContext smartItem(itemId)
     try {
         api().getItem(itemId = itemId, userId = uid)
     } catch (e: HttpException) {

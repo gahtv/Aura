@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,7 +43,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.AuthStore
+import com.hans.aura.data.SmartPlaylists
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
@@ -50,6 +53,7 @@ import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.data.Mixes
 import com.hans.aura.ui.common.BioPreview
+import com.hans.aura.ui.common.ConfirmDialog
 import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
 import com.hans.aura.ui.common.ErrorPane
@@ -64,6 +68,8 @@ import com.hans.aura.ui.common.rememberBioFocus
 import com.hans.aura.ui.common.sharedArtwork
 import com.hans.aura.ui.nowplaying.AtmosBadge
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.smart.SmartCover
+import com.hans.aura.ui.smart.duplicateSmartPlaylist
 import com.hans.aura.ui.theme.AuraDynamicTheme
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -87,6 +93,7 @@ fun CollectionScreen(
     player: PlayerConnection,
     onBack: () -> Unit,
     onOpenArtist: (Artist) -> Unit = {},
+    onEditSmartPlaylist: (String) -> Unit = {},
     viewModel: CollectionViewModel = viewModel(
         factory = viewModelFactory {
             initializer { CollectionViewModel(app, collection) }
@@ -103,7 +110,7 @@ fun CollectionScreen(
     }
     AuraDynamicTheme(artUrl) {
         CollectionContent(
-            app, collection, player, onBack, onOpenArtist, viewModel, state
+            app, collection, player, onBack, onOpenArtist, onEditSmartPlaylist, viewModel, state
         )
     }
 }
@@ -115,6 +122,7 @@ private fun CollectionContent(
     player: PlayerConnection,
     onBack: () -> Unit,
     onOpenArtist: (Artist) -> Unit,
+    onEditSmartPlaylist: (String) -> Unit,
     viewModel: CollectionViewModel,
     state: CollectionUiState
 ) {
@@ -140,6 +148,8 @@ private fun CollectionContent(
     // re-hydrates the full item, so type/overview/art checks follow [shown]
     // (the loaded item once it arrives) rather than the stub.
     val shown = state.fullItem ?: collection
+    val smart = SmartPlaylists.isSmart(collection.id)
+    var confirmDelete by remember { mutableStateOf(false) }
     val atmosAlbumIds = if (shown is Playlist) state.atmosAlbumIds else emptySet()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -148,7 +158,8 @@ private fun CollectionContent(
     val shownTracks = if (atmosFiltered) tracks?.let { it.filter { track -> com.hans.aura.data.AtmosFilter.keep(track) } } else tracks
     val entryOccurrences = remember(shownTracks) { shownTracks?.let(::entryOccurrences) }
     val keys = remember(shownTracks) { detailTrackKeys(shownTracks.orEmpty()) }
-    val removable = shown is Playlist && !state.editInFlight
+    // A smart playlist's tracks follow its rules, so its rows can't be removed or moved.
+    val removable = shown is Playlist && !smart && !state.editInFlight
     val listState = rememberLazyListState()
     val multiDisc = shown is Album && tracks.orEmpty().spansSeveralDiscs()
     val rows = remember(shownTracks, multiDisc) { tracklistRows(shownTracks.orEmpty(), multiDisc) }
@@ -172,12 +183,13 @@ private fun CollectionContent(
             else listOf("play", "shuffle", "radio", DetailBack),
         bio = bio != null,
         rows = focusRows,
-        retry = loadError || (inlineError != null && state.editInFlight)
+        retry = loadError || (inlineError != null && state.editInFlight),
+        extraActions = if (smart) SmartActions else emptyList()
     )
     val focus = DetailFocus(
         graph,
         stageEntry = shownTracks == null && !loadError,
-        blocked = bioFocus.open,
+        blocked = bioFocus.open || confirmDelete,
         replacement = replacement,
         onReplacementHandled = { removalFocus = null }
     )
@@ -235,9 +247,20 @@ private fun CollectionContent(
                     }
                     Spacer(Modifier.height(AuraSpacing.md))
                 }
+                if (smart) {
+                    Box(
+                        Modifier
+                            .size(216.dp)
+                            .then(
+                                if (LocalArtworkTransition.current == null) Modifier.clip(AuraShapes.cardHero)
+                                else Modifier.sharedArtwork(shown.id, AuraShapes.cardHeroRadius)
+                            )
+                    ) { SmartCover(app, shown.id, session.serverUrl) }
+                    Spacer(Modifier.height(AuraSpacing.md))
+                }
                 androidx.tv.material3.Text(
                     when (shown) {
-                        is Playlist -> "Playlist"
+                        is Playlist -> if (smart) stringResource(R.string.smart_label) else "Playlist"
                         is Album -> shown.year?.toString() ?: "Album"
                         is com.hans.aura.model.Genre -> "Album"
                     },
@@ -278,12 +301,12 @@ private fun CollectionContent(
                             label = "Play",
                             modifier = focus("play"),
                             primary = true,
-                            onClick = { tracks?.let { player.playQueue(it, 0, resume = false) } }
+                            onClick = { tracks?.takeIf { it.isNotEmpty() }?.let { player.playQueue(it, 0, resume = false) } }
                         ))
                         add(ConnectedAction(
                             label = "Shuffle",
                             modifier = focus("shuffle"),
-                            onClick = { tracks?.let { player.playQueue(it.shuffled(), 0, resume = false) } }
+                            onClick = { tracks?.takeIf { it.isNotEmpty() }?.let { player.playQueue(it.shuffled(), 0, resume = false) } }
                         ))
                         if (shown !is Playlist) {
                             add(ConnectedAction(label = "Radio", modifier = focus("radio"), onClick = {
@@ -298,6 +321,17 @@ private fun CollectionContent(
                             }))
                         }
                     })
+                    if (smart) {
+                        ConnectedActions(listOf(
+                            ConnectedAction(stringResource(R.string.smart_edit), {
+                                onEditSmartPlaylist(collection.id)
+                            }, focus(SmartEdit)),
+                            ConnectedAction(stringResource(R.string.smart_duplicate), {
+                                duplicateSmartPlaylist(app, collection.id)?.let(onEditSmartPlaylist)
+                            }, focus(SmartDuplicate)),
+                            ConnectedAction(stringResource(R.string.smart_delete), { confirmDelete = true }, focus(SmartDelete))
+                        ))
+                    }
                     androidx.tv.material3.Button(
                         modifier = focus(DetailBack).then(
                             if (runtime == null) Modifier.focusProperties { right = contentFocus } else Modifier
@@ -343,8 +377,8 @@ private fun CollectionContent(
 
                 when {
                     state.error != null && shownTracks == null -> ErrorPane(
-                        message = "Couldn't load from server",
-                        detail = state.error,
+                        message = if (smart) stringResource(R.string.smart_unavailable) else "Couldn't load from server",
+                        detail = if (smart) null else state.error,
                         onRetry = { viewModel.retry() },
                         retryModifier = if (runtime != null) focus(DetailRetry) else null
                     )
@@ -423,7 +457,7 @@ private fun CollectionContent(
                                             // edit is in flight that list is
                                             // already changing, so offer no
                                             // moves until the refresh lands.
-                                            playlistMove = if (shown is Playlist && !state.editInFlight) {
+                                            playlistMove = if (shown is Playlist && !smart && !state.editInFlight) {
                                                 com.hans.aura.ui.common.ContextMenus.PlaylistMove(
                                                     playlistId = collection.id,
                                                     itemId = track.id,
@@ -443,8 +477,30 @@ private fun CollectionContent(
         }
 
         bioFocus.Dialog(shown.name, (shown as? Album)?.albumArtist, bio, focusScope?.let { graph.id(it, DetailBio) })
+
+        if (confirmDelete) {
+            ConfirmDialog(
+                title = stringResource(R.string.smart_delete_title, shown.name),
+                message = stringResource(R.string.smart_delete_message),
+                confirmLabel = stringResource(R.string.smart_delete),
+                cancelLabel = stringResource(R.string.smart_cancel),
+                onConfirm = {
+                    onBack()
+                    app.container.smartPlaylists.delete(collection.id)
+                },
+                // Cancel and BACK return to Delete.
+                onDismiss = { confirmDelete = false },
+                origin = focusScope?.let { graph.id(it, SmartDelete) }
+            )
+        }
     }
 }
+
+/** Header actions of a smart playlist, on their own row under Play and Shuffle. */
+private const val SmartEdit = "smart_edit"
+private const val SmartDuplicate = "smart_duplicate"
+private const val SmartDelete = "smart_delete"
+private val SmartActions = listOf(SmartEdit, SmartDuplicate, SmartDelete)
 
 /** "Disc N" label with a hairline rule, inset to line up with the track numbers. */
 @Composable

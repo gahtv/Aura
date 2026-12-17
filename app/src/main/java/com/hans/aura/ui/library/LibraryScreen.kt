@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
+import com.hans.aura.R
+import com.hans.aura.data.SmartPlaylists
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
@@ -68,6 +71,9 @@ import com.hans.aura.ui.common.TrackRow
 import com.hans.aura.ui.common.filterPillShape
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.smart.SmartCover
+import com.hans.aura.ui.smart.rememberSmartPlaylists
+import com.hans.aura.ui.smart.smartPlaylistMenu
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraShapes
@@ -92,6 +98,7 @@ internal fun LibraryScreen(
     onOpenArtist: (Artist) -> Unit,
     onSwitchCategory: (Screen) -> Unit = {},
     likedOnly: Boolean = false,
+    onEditSmartPlaylist: (String) -> Unit = {},
     viewModel: LibraryViewModel = viewModel(
         // The tabs share a ViewModel store within the signed-in session.
         key = "library:${if (likedOnly) "Liked" else kind}:${SourceQueries.session()?.userId ?: "anon"}",
@@ -100,8 +107,17 @@ internal fun LibraryScreen(
 ) {
     val session = SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
-    val items = state.items
-    val hasMoreItems = items.size < state.total
+    val smartCapable = kind == "Playlists" && !likedOnly && app.container.source.id == "jellyfin"
+    val smartPlaylists = rememberSmartPlaylists(app, enabled = smartCapable)
+    // Smart playlists come after the favorites and before the rest; sorting and paging concern
+    // only the server's own. A card toggled here moves when the list is read again. A server
+    // error with nothing loaded keeps its error pane.
+    val items = if (smartPlaylists.isEmpty() || (state.error != null && state.items.isEmpty())) state.items else {
+        val favorites = if (state.sort == SortMode.RANDOM) emptyList()
+            else state.items.takeWhile { (it as? com.hans.aura.model.Playlist)?.isFavorite == true }
+        favorites + smartPlaylists + state.items.drop(favorites.size)
+    }
+    val hasMoreItems = state.items.size < state.total
     val tracks = items.filterIsInstance<Track>()
     val current by player.current.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -136,7 +152,7 @@ internal fun LibraryScreen(
     }
     val nearEnd = if (kind == "Tracks") nearListEnd else nearGridEnd
     val canLoadNextPage =
-        state.initialized && items.isNotEmpty() && hasMoreItems && !state.loading && state.error == null
+        state.initialized && state.items.isNotEmpty() && hasMoreItems && !state.loading && state.error == null
     LaunchedEffect(viewModel, state.cacheKey, state.jumpTick, items.size, nearEnd, canLoadNextPage) {
         if (nearEnd && canLoadNextPage) viewModel.loadNextPage()
     }
@@ -149,6 +165,7 @@ internal fun LibraryScreen(
     val toolbar = buildList {
         if (showAtmos) add("atmos")
         sorts.forEach { add(sortKey(it)) }
+        if (smartCapable) add(NewSmart)
         if (state.azCapable) add(AzToggle)
     }
     val letters = if (azOpen) (listOf("All") + AZ_LETTERS).map(::letterKey) else emptyList()
@@ -188,9 +205,16 @@ internal fun LibraryScreen(
     }
     fun albumMenu(item: CollectionItem) {
         menuOrigin = focus.id(browseItem(item.id))
-        ContextMenuHost.open(com.hans.aura.ui.common.ContextMenus.forAlbum(
-            app, player, scope, item, onOpenArtist = onOpenArtist
-        ))
+        ContextMenuHost.open(if (SmartPlaylists.isSmart(item.id)) {
+            smartPlaylistMenu(app, player, scope, item, onEditSmartPlaylist) {
+                // The card goes away: return to a neighbour, or to New smart playlist, never the rail.
+                val at = items.indexOfFirst { it.id == item.id }
+                val neighbour = items.getOrNull(at + 1) ?: items.getOrNull(at - 1)
+                menuOrigin = focus.id(neighbour?.let { browseItem(it.id) } ?: NewSmart)
+            }
+        } else {
+            com.hans.aura.ui.common.ContextMenus.forAlbum(app, player, scope, item, onOpenArtist = onOpenArtist)
+        })
     }
 
     val indices = remember(items, kind, retry) {
@@ -290,6 +314,15 @@ internal fun LibraryScreen(
                         viewModel.onSortClick(mode)
                         focusNewViewport(sortKey(mode))
                     }
+                )
+            }
+            if (smartCapable) {
+                SortPill(
+                    label = stringResource(R.string.smart_new),
+                    selected = false,
+                    modifier = focus.target(NewSmart),
+                    leadingIcon = R.drawable.ic_playlist_add,
+                    onClick = { onEditSmartPlaylist("") }
                 )
             }
             // A-Z jump pill: only where the grid is alphabetical (Albums/Artists).
@@ -433,7 +466,14 @@ internal fun LibraryScreen(
                             item = item,
                             serverUrl = session.serverUrl,
                             size = 210.dp,
-                            badge = if (kind == "Albums" && item.id in state.atmosAlbumIds) "ATMOS" else null,
+                            badge = when {
+                                kind == "Albums" && item.id in state.atmosAlbumIds -> "ATMOS"
+                                SmartPlaylists.isSmart(item.id) -> stringResource(R.string.smart_badge)
+                                else -> null
+                            },
+                            placeholder = if (SmartPlaylists.isSmart(item.id)) {
+                                { SmartCover(app, item.id, session.serverUrl) }
+                            } else null,
                             modifier = focus.target(browseItem(item.id)),
                             // Only album covers have loops; and only the visible
                             // window asks. Earlier cards outrank later ones, so
@@ -443,10 +483,10 @@ internal fun LibraryScreen(
                             onLongPress = if (kind != "Artists") {
                                 (item as? CollectionItem)?.let { collection -> { albumMenu(collection) } }
                             } else null,
-                            favorite = if (kind != "Artists") {
+                            favorite = if (kind != "Artists" && !SmartPlaylists.isSmart(item.id)) {
                                 app.container.session.favorites.isFavorite(item)
                             } else null,
-                            onToggleFavorite = if (kind != "Artists") {
+                            onToggleFavorite = if (kind != "Artists" && !SmartPlaylists.isSmart(item.id)) {
                                 {
                                     app.container.mutations.scope.launch {
                                         app.container.media.toggleFavorite(item)
@@ -488,6 +528,9 @@ internal fun LibraryScreen(
         }
     }
 }
+
+/** Focus key of the "New smart playlist" pill in the toolbar row. */
+private const val NewSmart = "smart:new"
 
 /** Sort pill: active = filled amber, focused = thick outline. Clicking the
  *  active pill (see call site) flips its direction. */

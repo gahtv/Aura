@@ -9,6 +9,7 @@ import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
+import com.hans.aura.ui.common.UiText
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,7 +69,7 @@ class ArtistViewModelTest {
         assertEquals(listOf("similar"), done.similar?.map { it.id })
         assertNull(done.topTracksError)
         assertNull(done.similarError)
-        assertEquals("albums offline", done.albumsError)
+        assertEquals(UiText.Raw("albums offline"), done.albumsError)
         assertTrue(done.hasContent)
     }
 
@@ -86,8 +87,8 @@ class ArtistViewModelTest {
                 model.state.first { it.error != null && it.topTracks != null && !it.contentLoading }
             }
 
-            assertEquals("albums offline", done.error)
-            assertEquals("albums offline", done.albumsError)
+            assertEquals(UiText.Raw("albums offline"), done.error)
+            assertEquals(UiText.Raw("albums offline"), done.albumsError)
             assertEquals(listOf("Popular"), done.topTracks?.map { it.name })
             assertTrue(done.visibleTopTracks.isEmpty())
             assertFalse(done.hasContent)
@@ -108,9 +109,9 @@ class ArtistViewModelTest {
             model.state.first { it.error != null && !it.contentLoading }
         }
 
-        assertEquals("albums offline", done.error)
-        assertEquals("albums offline", done.albumsError)
-        assertEquals("tracks offline", done.topTracksError)
+        assertEquals(UiText.Raw("albums offline"), done.error)
+        assertEquals(UiText.Raw("albums offline"), done.albumsError)
+        assertEquals(UiText.Raw("tracks offline"), done.topTracksError)
     }
 
     @Test

@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import com.hans.aura.R
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
 import com.hans.aura.ui.theme.AuraSizes
@@ -42,7 +44,7 @@ internal fun ConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    cancelLabel: String = "Cancel",
+    cancelLabel: String = stringResource(R.string.action_cancel),
     origin: FocusId? = null
 ) = OverlayFocusScope(Unit, origin = origin) {
     androidx.activity.compose.BackHandler { onDismiss() }

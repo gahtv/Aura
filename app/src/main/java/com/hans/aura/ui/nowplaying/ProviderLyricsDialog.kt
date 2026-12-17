@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -35,6 +36,7 @@ import com.hans.aura.ui.common.focusTraceRegion
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
+import com.hans.aura.R
 import com.hans.aura.model.Track
 import com.hans.aura.data.MusicSource
 import com.hans.aura.data.Prefs
@@ -62,7 +64,7 @@ internal fun ProviderLyricsDialog(
     var selectedIndex by remember { mutableIntStateOf(0) }
     var previewOpen by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var saveError by remember { mutableStateOf<String?>(null) }
+    var saveError by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -126,7 +128,7 @@ internal fun ProviderLyricsDialog(
             verticalArrangement = Arrangement.spacedBy(AuraSpacing.md)
         ) {
             Text(
-                if (preview == null) "Find lyrics" else "Preview lyrics",
+                stringResource(if (preview == null) R.string.np_find_lyrics else R.string.find_lyrics_preview_title),
                 fontSize = AuraTypography.title, color = TextPrimary
             )
             Text(
@@ -142,22 +144,25 @@ internal fun ProviderLyricsDialog(
                     maxLines = 4, overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    saveError ?: if (saving) "Saving lyrics…" else "Saving changes lyrics for this track on the server.",
+                    stringResource(
+                        saveError ?: if (saving) R.string.find_lyrics_saving else R.string.find_lyrics_save_note
+                    ),
                     fontSize = AuraTypography.bodySmall, color = TextSecondary
                 )
             } else if (results.isEmpty()) {
                 Text(
-                    when (search) {
-                        null -> if (searchWeb) "Searching server lyric providers and LRCLIB…"
-                        else "Searching server lyric providers…"
-                        ProviderLyricsResult.Forbidden -> "Your account doesn't have permission to manage lyrics."
-                        ProviderLyricsResult.Unavailable -> "Lyric search isn't available for this track on this server."
-                        ProviderLyricsResult.Failed -> "Couldn't search for lyrics. Close and try again."
-                        is ProviderLyricsResult.Success ->
-                            if (searchWeb) "No matches from server lyric providers or LRCLIB."
-                            else "No matches from server lyric providers. Search LRCLIB? " +
-                                "This sends the track title and artist to lrclib.net."
-                    },
+                    stringResource(
+                        when (search) {
+                            null -> if (searchWeb) R.string.find_lyrics_searching_web
+                            else R.string.find_lyrics_searching
+                            ProviderLyricsResult.Forbidden -> R.string.find_lyrics_forbidden
+                            ProviderLyricsResult.Unavailable -> R.string.find_lyrics_unavailable
+                            ProviderLyricsResult.Failed -> R.string.find_lyrics_failed
+                            is ProviderLyricsResult.Success ->
+                                if (searchWeb) R.string.find_lyrics_none
+                                else R.string.find_lyrics_none_ask_web
+                        }
+                    ),
                     fontSize = AuraTypography.bodySmall, color = TextSecondary
                 )
             } else {
@@ -212,7 +217,7 @@ internal fun ProviderLyricsDialog(
                             else -> Edge.Stay
                         }
                     }
-                ) { Text(if (preview == null) "Close" else "Back") }
+                ) { Text(stringResource(if (preview == null) R.string.action_close else R.string.action_back)) }
 
                 if (askWeb) {
                     Button(
@@ -220,7 +225,7 @@ internal fun ProviderLyricsDialog(
                         modifier = focus.leaf("web") {
                             if (it == Dpad.Left) focus.move("close") else Edge.Stay
                         }
-                    ) { Text("Search LRCLIB") }
+                    ) { Text(stringResource(R.string.find_lyrics_search_web)) }
                 }
 
                 if (preview != null) {
@@ -236,17 +241,17 @@ internal fun ProviderLyricsDialog(
                                     when (source.saveProviderLyrics(track.id, preview.id)) {
                                         is ProviderLyricsResult.Success -> onSaved()
                                         ProviderLyricsResult.Forbidden ->
-                                            saveError = "Your account doesn't have permission to manage lyrics."
+                                            saveError = R.string.find_lyrics_forbidden
                                         ProviderLyricsResult.Unavailable ->
-                                            saveError = "This match is no longer available. Search again."
+                                            saveError = R.string.find_lyrics_save_gone
                                         ProviderLyricsResult.Failed ->
-                                            saveError = "Couldn't save lyrics. Try again."
+                                            saveError = R.string.find_lyrics_save_failed
                                     }
                                     saving = false
                                 }
                             }
                         }
-                    ) { Text(if (saving) "Saving…" else "Save to server") }
+                    ) { Text(stringResource(if (saving) R.string.action_saving else R.string.find_lyrics_save)) }
                 }
             }
         }
@@ -255,10 +260,11 @@ internal fun ProviderLyricsDialog(
 }
 
 /** [title] only when it differs from the playing track, so a near-miss search result is visible. */
+@Composable
 private fun ProviderLyricMatch.label(playingTitle: String): String =
     listOfNotNull(
         providerName,
-        if (isSynced) "Synced" else "Plain text",
+        stringResource(if (isSynced) R.string.find_lyrics_synced else R.string.find_lyrics_plain),
         title?.takeUnless { it.equals(playingTitle, ignoreCase = true) },
         album?.takeIf { it.isNotBlank() },
         durationMs?.let(::formatDuration)

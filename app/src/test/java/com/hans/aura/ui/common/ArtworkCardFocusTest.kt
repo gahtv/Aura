@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import com.hans.aura.R
 import com.hans.aura.data.Fixtures
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraTheme
@@ -60,7 +61,7 @@ class ArtworkCardFocusTest {
                         size = 210.dp,
                         menuInvoker = requester,
                         onLongPress = {
-                            menu = ContextMenuSpec(album.name, actions = listOf(ContextAction("Play next") {}))
+                            menu = ContextMenuSpec(album.name, actions = listOf(ContextAction("Play next", R.string.menu_play_next) {}))
                         },
                         onClick = { error("Menu must not open the album") }
                     )

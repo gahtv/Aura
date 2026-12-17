@@ -23,9 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
+import com.hans.aura.R
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.player.PlayerConnection.Companion.isAtmos
@@ -72,14 +74,14 @@ internal fun NowPlayingTopRow(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        NpControlButton(label = "Back", modifier = focusModifier("back"), onClick = onBack)
+        NpControlButton(label = stringResource(R.string.action_back), modifier = focusModifier("back"), onClick = onBack)
         Spacer(Modifier.weight(1f))
         if (isAtmos(item)) AtmosBadge()
         Spacer(Modifier.weight(1f))
-        NpControlButton(label = "Queue", modifier = focusModifier("queue"), onClick = onOpenQueue)
+        NpControlButton(label = stringResource(R.string.np_queue), modifier = focusModifier("queue"), onClick = onOpenQueue)
         Spacer(Modifier.width(AuraSpacing.sm))
         NpControlButton(
-            label = "Add to playlist",
+            label = stringResource(R.string.menu_add_to_playlist),
             enabled = item != null,
             modifier = if (item != null) focusModifier("playlist") else Modifier,
             onClick = { item?.let(onAddToPlaylist) }
@@ -87,14 +89,14 @@ internal fun NowPlayingTopRow(
         Spacer(Modifier.width(AuraSpacing.sm))
         if (onFindLyrics != null) {
             NpControlButton(
-                label = "Find lyrics",
+                label = stringResource(R.string.np_find_lyrics),
                 modifier = focusModifier("provider"),
                 onClick = onFindLyrics
             )
             Spacer(Modifier.width(AuraSpacing.sm))
         }
         NpControlButton(
-            label = if (lyricsMode) "Track" else "Lyrics",
+            label = stringResource(if (lyricsMode) R.string.np_show_track else R.string.np_show_lyrics),
             modifier = focusModifier("lyrics"),
             onClick = onToggleLyrics
         )

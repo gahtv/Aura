@@ -3,11 +3,13 @@ package com.hans.aura.search
 import android.app.SearchManager
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.res.Resources
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.BaseColumns
 import com.hans.aura.AuraApp
+import com.hans.aura.R
 import com.hans.aura.data.AuthStore
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.SourceQueries
@@ -47,7 +49,7 @@ class AuraSearchProvider : ContentProvider() {
             runBlocking { SourceQueries.searchLibraryFresh(rawQuery.trim(), limit = 15) }
         }.getOrElse { MediaPage(emptyList(), 0) }
 
-        return buildCursor(page.items, session.serverUrl)
+        return buildCursor(app.resources, page.items, session.serverUrl)
     }
 
     override fun getType(uri: Uri): String = SearchManager.SUGGEST_MIME_TYPE
@@ -68,7 +70,7 @@ class AuraSearchProvider : ContentProvider() {
 
         fun emptyCursor(): MatrixCursor = MatrixCursor(COLUMNS)
 
-        fun buildCursor(items: List<MediaItem>, serverUrl: String): MatrixCursor {
+        fun buildCursor(resources: Resources, items: List<MediaItem>, serverUrl: String): MatrixCursor {
             val cursor = MatrixCursor(COLUMNS)
             items.forEachIndexed { index, item ->
                 val type = when (item) {
@@ -79,11 +81,11 @@ class AuraSearchProvider : ContentProvider() {
                     else -> return@forEachIndexed
                 }
                 val subtitle = when (item) {
-                    is Album -> item.albumArtist ?: item.artistNames.ifBlank { "Album" }
-                    is Artist -> "Artist"
+                    is Album -> item.albumArtist ?: item.artistNames.ifBlank { resources.getString(R.string.kind_album) }
+                    is Artist -> resources.getString(R.string.kind_artist)
                     is Track -> listOfNotNull(item.artistNames.takeIf { it.isNotBlank() }, item.album)
-                        .joinToString(" \u00B7 ").ifBlank { "Track" }
-                    is Playlist -> "Playlist"
+                        .joinToString(" \u00B7 ").ifBlank { resources.getString(R.string.kind_track) }
+                    is Playlist -> resources.getString(R.string.kind_playlist)
                     else -> ""
                 }
                 val artwork = item.artwork

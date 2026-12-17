@@ -513,12 +513,10 @@ private fun DestinationHost(
         Screen.Artists, Screen.Albums, Screen.Tracks, Screen.Playlists, Screen.Liked -> LibraryScreen(
             app = app, kind = requireNotNull(NavSpec.libraryKind(top)), player = player,
             refreshKey = refreshKey,
-            focusTick = focusTick,
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,
             onSwitchCategory = actions::onSwitchLibraryCategory,
-            likedOnly = top == Screen.Liked,
-            initialFocus = pendingFocus
+            likedOnly = top == Screen.Liked
         )
 
         Screen.Settings -> SettingsScreen(

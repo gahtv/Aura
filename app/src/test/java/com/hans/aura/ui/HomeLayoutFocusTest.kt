@@ -200,6 +200,14 @@ class HomeLayoutFocusTest {
     }
 
     @Test
+    fun launchFocusesTheFirstConfiguredShelfWhenQuickAccessIsLower() {
+        HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1))
+        renderHome(waitFor = "Artist 1")
+        assertContentFocused("Artist 1")
+        assertNoExhaustedHandoffs()
+    }
+
+    @Test
     fun launchWithQuickAccessHiddenFocusesTheFirstShelfCard() {
         HomeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
         renderHome()
@@ -299,7 +307,7 @@ class HomeLayoutFocusTest {
     fun unpinningHandsFocusToTheNextCardThenToTheNextRow() {
         HomePins.toggle(session, "List1")
         HomePins.toggle(session, "List2")
-        renderHome()
+        renderHome(waitFor = "Pinned")
         homeList.performScrollToNode(hasText("Pinned"))
         waitForText("List 2")
         // The Pinned row leads, so its cards come first in the tree.

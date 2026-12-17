@@ -309,8 +309,8 @@ private fun NowPlayingContent(
             ambientHidden = false
             android.util.Log.d("AURA_NP", "ambient=off")
             focus.enter("play")
-            !event.isSystem || event.keyCode == android.view.KeyEvent.KEYCODE_MENU ||
-                event.navigationKeyCode == android.view.KeyEvent.KEYCODE_BACK
+            event.navigationKeyCode != android.view.KeyEvent.KEYCODE_BACK &&
+                (!event.isSystem || event.keyCode == android.view.KeyEvent.KEYCODE_MENU)
         }
     }
     DisposableEffect(focus.runtime, focus.scope, active) {

@@ -1,8 +1,10 @@
 package com.hans.aura.ui.nowplaying
 
 import android.content.ComponentName
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +37,11 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.player.controller.PlaybackController
+import com.hans.aura.ui.common.CoordinatedFocusScope
+import com.hans.aura.ui.common.FocusRuntime
+import com.hans.aura.ui.common.LocalFocusRuntime
+import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.navigationKeyCode
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.AuraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -204,6 +211,55 @@ class Phase2ErgonomicsTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onAllNodesWithText("Ambient Song").assertCountEquals(1)
         compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
+    }
+
+    @Test
+    fun backAndEscapeNavigateOnTheFirstPressInAmbientMode() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        ReflectionHelpers.getField<MutableStateFlow<com.hans.aura.model.Track?>>(player, "_currentItem").value =
+            Fixtures.domainTrack("Ambient Song")
+        ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_isPlaying").value = true
+        val runtime = FocusRuntime()
+        var backCount = 0
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            AuraTheme {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                    CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                        NowPlayingScreen(app = app, player = player, onBack = { backCount++ }, onOpenQueue = {})
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { runtime.windowActive(true) }
+        try {
+            for ((index, key) in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE).withIndex()) {
+                compose.mainClock.advanceTimeBy(500, ignoreFrameDuration = true)
+                compose.mainClock.advanceTimeByFrame()
+                compose.mainClock.advanceTimeBy(6_500, ignoreFrameDuration = true)
+                compose.mainClock.advanceTimeByFrame()
+                compose.mainClock.advanceTimeBy(400, ignoreFrameDuration = true)
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithText("Ambient Song").assertCountEquals(2)
+
+                compose.runOnIdle {
+                    val event = KeyEvent(KeyEvent.ACTION_DOWN, key)
+                    runtime.dispatch(event) {
+                        check(event.navigationKeyCode == KeyEvent.KEYCODE_BACK)
+                        compose.activity.onBackPressedDispatcher.onBackPressed()
+                        true
+                    }
+                    assertEquals(index + 1, backCount)
+                    runtime.dispatch(KeyEvent(KeyEvent.ACTION_UP, key)) { true }
+                }
+            }
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
     }
 
     @Test

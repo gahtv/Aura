@@ -265,7 +265,7 @@ fun HomeScreen(
             }
         }
         val graph = HomeFocusGraph(homeFocusSlots(rows))
-        val entry = graph.slots.firstOrNull { it.row == HomeSection.QUICK_ACCESS.key }
+        val entry = graph.slots.firstOrNull { HomeSection.of(it.row) != null }
             ?: graph.slots.firstOrNull()
         val shelfStates = rows.filter { it.contentType == "shelf" }.associate { row ->
             row.key to key(row.key) { rememberLazyListState() }
@@ -295,13 +295,13 @@ fun HomeScreen(
                 }
             }
         }
-        // Hero, pinned to the very top while quick access holds focus. A
+        // Hero, pinned to the very top while the leading row holds focus. A
         // structural pin, not scroll choreography: inside the LazyColumn it
         // fought bring-into-view races and could end up mid-viewport. When the
         // user selects the home-screen rows it collapses upward (reads as
         // scrolling away with the grid) and the rows get the full height;
-        // highlighting any quick tile expands it right back. No scroll effect
-        // is needed: the grid is the list's first item, so bring-into-view
+        // highlighting the leading row expands it right back. No scroll effect
+        // is needed: the leading row is at the top, so bring-into-view
         // lands the list at the top by itself.
         AnimatedVisibility(
             visible = heroShown,

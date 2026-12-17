@@ -151,5 +151,9 @@ internal object FocusTrace {
         Log.d(Tag, "event=window window=activity active=$active")
     }
 
+    fun shadow(fields: String) {
+        Log.d(Tag, "event=shadow $fields ${input?.fields() ?: "key=none"}")
+    }
+
     private fun Input.fields() = "seq=$seq key=$code action=$action repeat=$repeat"
 }

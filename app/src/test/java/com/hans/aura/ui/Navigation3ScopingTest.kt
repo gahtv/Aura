@@ -402,8 +402,10 @@ class Navigation3ScopingTest {
         waitForText("Album album-a")
     }
 
-    private fun openAlbum(id: String) {
-        compose.onAllNodes(hasText("Album $id", substring = true) and hasClickAction())[0].performClick()
+    private fun openAlbum(id: String, name: String = "Album $id") {
+        val albums = compose.onAllNodes(hasText(name, substring = true) and hasClickAction())
+        compose.waitUntil(timeoutMillis = 10_000) { albums.fetchSemanticsNodes().isNotEmpty() }
+        albums[0].performClick()
         waitForText("Track 1")
     }
 
@@ -531,7 +533,7 @@ class Navigation3ScopingTest {
         waitForText("Album album-a profile b")
         assertTrue(counts.homeShelfLoads.get() > shelvesBefore)
 
-        openAlbum("album-a")
+        openAlbum("album-a", name = "Album album-a profile b")
         // Entry-scoped ViewModel: fresh after the switch (2 = once before,
         // once after), even though the same album id was opened.
         assertEquals(2, counts.tracks("album-a").get())

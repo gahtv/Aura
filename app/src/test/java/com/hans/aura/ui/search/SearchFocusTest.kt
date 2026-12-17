@@ -222,6 +222,16 @@ class SearchFocusTest {
             railSearch.performKeyInput { pressKey(Key.DirectionRight) }
             dismiss.assertIsFocused()
 
+            // Down from right-aligned Dismiss lands on the first recent chip (never Clear history)
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            aurora.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            field.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_RIGHT)
+            voice.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            dismiss.assertIsFocused()
+
             // Dismissing tip returns focus to SearchField (never rail)
             dismiss.performKeyInput { pressKey(Key.DirectionCenter) }
             compose.waitUntil(5_000) {

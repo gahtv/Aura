@@ -114,6 +114,13 @@ class HomeVerticalFocusTest {
         settleFocus()
     }
 
+    private fun awaitHomeFocused() {
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { runtime.actualTarget()?.key?.value?.let { it != "status" } == true }
+        }
+        settleFocus()
+    }
+
     @Test
     fun downFromScrolledShelfItemTenLandsDirectlyBelowInsteadOfIndexTen() {
         compose.setContent {
@@ -126,7 +133,7 @@ class HomeVerticalFocusTest {
             compose.onAllNodesWithText("Album 1").fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodesWithText("Artist 1").fetchSemanticsNodes().isNotEmpty()
         }
-        settleFocus()
+        awaitHomeFocused()
         compose.onNodeWithText("Album 1").assertIsFocused()
 
         // Move right 9 times to reach Album 10 (scrolled well past the initial viewport).
@@ -172,7 +179,7 @@ class HomeVerticalFocusTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Album 1").fetchSemanticsNodes().isNotEmpty()
         }
-        settleFocus()
+        awaitHomeFocused()
         compose.onNode(hasText("Album 1") and isFocusable()).assertIsFocused()
 
         repeat(9) { dispatchDpad(KeyEvent.KEYCODE_DPAD_RIGHT) }
@@ -205,7 +212,7 @@ class HomeVerticalFocusTest {
             compose.onAllNodesWithText("Album 1").fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodesWithText("Album 8").fetchSemanticsNodes().isNotEmpty()
         }
-        settleFocus()
+        awaitHomeFocused()
 
         // Navigate to Quick Access bottom-right tile (row 1, col 3 = Album 8).
         dispatchDpad(KeyEvent.KEYCODE_DPAD_DOWN)

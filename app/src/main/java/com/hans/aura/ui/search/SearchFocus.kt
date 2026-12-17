@@ -169,7 +169,7 @@ internal data class SearchFocusGraph(
         pickVertical: ((FocusId, List<FocusId>) -> FocusId?)?
     ): Edge {
         if (target == null) return Edge.Stay
-        val chosen = if (target.items.size > 1) {
+        val chosen = if (from != tipDismissId && target.items.size > 1) {
             pickVertical?.invoke(from, target.items) ?: target.entry
         } else {
             target.entry

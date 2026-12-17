@@ -196,9 +196,27 @@ private fun ContextMenuContent(spec: ContextMenuSpec, invoker: FocusRequester?, 
     var preparing by remember(spec) { mutableStateOf(false) }
     var pickerError by remember(spec) { mutableStateOf(false) }
     val actions = spec.actions.ifEmpty { listOf(ContextAction("Close") {}) }
+    // The opening hold started off-menu. Only accept repeats and releases
+    // that match a fresh key-down received by this menu.
+    val pressedOk = remember(spec) { mutableSetOf<Pair<Key, Int>>() }
+    val swallowOk = Modifier.onPreviewKeyEvent { event ->
+        val k = event.key
+        if (k != Key.DirectionCenter && k != Key.Enter) return@onPreviewKeyEvent false
+        val native = event.nativeKeyEvent
+        val key = k to native.deviceId
+        when (event.type) {
+            KeyEventType.KeyDown -> {
+                if (native.repeatCount != 0) return@onPreviewKeyEvent key !in pressedOk
+                pressedOk.add(key)
+                false
+            }
+            KeyEventType.KeyUp -> !pressedOk.remove(key)
+            else -> false
+        }
+    }
     focus.Entry("action:0", spec)
 
-    Box(Modifier.fillMaxSize().focusTraceRegion("context_menu").background(AuraColors.Scrim)) {
+    Box(Modifier.fillMaxSize().focusTraceRegion("context_menu").background(AuraColors.Scrim).then(swallowOk)) {
         Column(
             Modifier
                 .align(Alignment.Center)

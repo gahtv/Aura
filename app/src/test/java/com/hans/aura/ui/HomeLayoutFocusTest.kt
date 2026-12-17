@@ -305,6 +305,10 @@ class HomeLayoutFocusTest {
             .let { it[it.fetchSemanticsNodes().lastIndex] }
         card.requestFocus()
         hold(compose.onNode(isFocused() and hasText("List 1")))
+        settleFocus()
+        val pinIndex = requireNotNull(ContextMenuHost.current).actions.indexOfFirst { it.label == "Pin to Home" }
+        repeat(pinIndex) { dispatchDpad(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.onNode(hasText("Pin to Home") and isFocusable()).assertIsFocused()
         choose("Pin to Home")
         assertEquals(listOf("List1"), HomePins.ids(session))
         assertContentFocused("List 1")
@@ -322,6 +326,10 @@ class HomeLayoutFocusTest {
         waitForText("Signed in as")
         settleFocus()
         assertEquals("something must hold focus", 1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForText("Nothing to show on Home")
+        settleFocus()
+        button.assertIsFocused()
     }
 
     @Test

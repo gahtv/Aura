@@ -379,7 +379,7 @@ fun AppRoot() {
                                                 homeFocusSuspended = modalOverlayOpen || playbackError != null,
                                                 onOpenSettingsFromHome = {
                                                     openSettingsFromHome = true
-                                                    nav.selectTab(Screen.Settings)
+                                                    nav.push(Screen.Settings)
                                                 }
                                             )
                                         }

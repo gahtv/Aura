@@ -186,12 +186,14 @@ class LyricsEmptyStateTest {
 
     private fun withCoordinatedLyrics(
         lines: List<TimedLyricLine>,
+        playing: Boolean = false,
         check: (FocusRuntime, (Long) -> Unit) -> Unit
     ) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val player = PlayerConnection(app) { app.jellyfin.auth.session }
         val item = Fixtures.domainTrack("Starlight Drift")
         ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
+        ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_isPlaying").value = playing
         val originalSource = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by originalSource {
             override suspend fun lyricsTimed(itemId: String, isSpatial: Boolean) = lines
@@ -272,6 +274,29 @@ class LyricsEmptyStateTest {
             compose.onNodeWithText("Line 20").assertIsDisplayed().assertIsFocused()
             val countdown = compose.onNodeWithTag("lyric_break").assertIsDisplayed()
             assertEquals(slot, countdown.getUnclippedBoundsInRoot().top.value, 1f)
+        }
+
+    @Test
+    fun resumingFollowNearEndOfPlayingBreakAnchorsNextLyricBeforeHighlight() =
+        withCoordinatedLyrics(List(45) {
+            val start = it * 1000L + if (it > 20) 20_000L else 0L
+            TimedLyricLine(start, "Line $it", endMs = start + 800)
+        }, playing = true) { runtime, seek ->
+            seek(8_000)
+            val active = compose.onNodeWithText("Line 8").assertIsDisplayed()
+            val slot = active.getUnclippedBoundsInRoot().top.value
+            active.performSemanticsAction(SemanticsActions.RequestFocus)
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_UP)
+            compose.onNodeWithText("Line 7").assertIsFocused()
+
+            seek(40_550)
+            compose.mainClock.advanceTimeBy(4_500)
+            val next = compose.onNodeWithText("Line 21").assertIsDisplayed()
+            assertEquals(slot, next.getUnclippedBoundsInRoot().top.value, 1f)
+            compose.onNodeWithText("Line 20").assertIsFocused()
+
+            seek(41_000)
+            next.assertIsFocused()
         }
 
     @Test

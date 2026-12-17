@@ -142,7 +142,6 @@ internal fun LyricsPane(
     val cursor by rememberLyricCursor(lines, breaks, effectivePosition)
     val (currentLineIndex, activeBreak, overlappingLines, pendingLine) = cursor
     val rows = remember(lines, breaks) { lyricRows(lines.orEmpty().size, breaks) }
-    val activeBreakRow = activeBreak?.let { rows.indexOf(LyricRow.Break(it)) }
     // The list starts moving before the line is due, so it is in place when it lights up.
     // Paused, nothing is coming: a seek to a line must leave that line at the anchor.
     val playing = rememberUpdatedState(player.isPlaying.collectAsState().value)
@@ -150,7 +149,7 @@ internal fun LyricsPane(
         { LyricsTiming.scrollPosition(effectivePosition(), playing.value) }
     }
     val scrollCursor by rememberLyricCursor(lines, breaks, scrollPosition)
-    val followRow = activeBreakRow ?: followRow(rows, scrollCursor)
+    val followRow = followRow(rows, scrollCursor)
     // Anchor about three standard line heights from the top; wrapped lyrics
     // and adlibs can take up more of the space above the current line.
     val anchorOffsetPx = with(LocalDensity.current) { (3 * AuraSizes.lyricLinePitch.value).dp.roundToPx() }
@@ -187,8 +186,8 @@ internal fun LyricsPane(
         FocusMaterializer(checkNotNull(runtime), checkNotNull(focusScope), region) { key ->
             val line = key.value.takeIf { it.substringBeforeLast(':') == trackId }
                 ?.substringAfterLast(':')?.toIntOrNull() ?: return@FocusMaterializer
-            val index = if (browseInput == 0 && line == activeBreak?.afterLine && activeBreakRow != null) {
-                activeBreakRow + 1
+            val index = if (browseInput == 0 && line == activeBreak?.afterLine) {
+                followRow + 1
             } else listIndex(line)
             if (index > 0) listState.scrollToItem(index = index, scrollOffset = -anchorOffsetPx)
         }

@@ -187,9 +187,10 @@ class PlexSourceActionsTest {
 
     @Test
     fun lyricsRejectsCrossHostStreamUrlAndDoesNotLeakToken() = runTest {
-        assertNull(safeRelativePlexPath("https://evil.example/lyrics.lrc"))
-        assertNull(safeRelativePlexPath("//evil.example/lyrics.lrc"))
-        assertEquals("/library/streams/888", safeRelativePlexPath("/library/streams/888"))
+        assertNull(safeRelativePlexPath("https://evil.example/lyrics.lrc", "http://plex.local:32400"))
+        assertNull(safeRelativePlexPath("//evil.example/lyrics.lrc", "http://plex.local:32400"))
+        assertNull(safeRelativePlexPath("/\\evil.example/lyrics.lrc", "http://plex.local:32400"))
+        assertEquals("/library/streams/888", safeRelativePlexPath("/library/streams/888", "http://plex.local:32400"))
 
         val evilServer = MockWebServer()
         evilServer.start()

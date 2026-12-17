@@ -8,6 +8,7 @@ import com.hans.aura.data.toTimedLyricLine
 import com.hans.aura.model.Playlist
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import retrofit2.HttpException
 
 internal suspend fun PlexSource.playlistItemsImpl(playlistId: String): List<JellyfinItem> =
@@ -149,8 +150,9 @@ internal suspend fun PlexSource.lyricsImpl(itemId: String): String? = withContex
         null
     } ?: return@withContext null
     val stream = meta.sidecarLyricsStream() ?: return@withContext null
-    val streamPath = safeRelativePlexPath(stream.key)
-        ?: stream.id?.let { "/library/streams/$it" }
+    val serverUrl = client.auth.session?.serverUrl
+    val streamPath = safeRelativePlexPath(stream.key, serverUrl)
+        ?: stream.id?.let { safeRelativePlexPath("/library/streams/$it", serverUrl) }
         ?: return@withContext null
     val text = try {
         val resp = client.api.fetchStreamText(streamPath.trimStart('/'))
@@ -165,9 +167,18 @@ internal suspend fun PlexSource.lyricsImpl(itemId: String): String? = withContex
     text
 }
 
-internal fun safeRelativePlexPath(raw: String?): String? {
+internal fun safeRelativePlexPath(raw: String?, serverUrl: String? = null): String? {
     val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    if (!trimmed.startsWith("/") || trimmed.startsWith("//") || "://" in trimmed) return null
+    if (!trimmed.startsWith("/") || trimmed.startsWith("//") || '\\' in trimmed || "://" in trimmed) {
+        return null
+    }
+    if (!serverUrl.isNullOrBlank()) {
+        val base = serverUrl.toHttpUrlOrNull() ?: return null
+        val resolved = base.resolve(trimmed) ?: return null
+        if (!resolved.host.equals(base.host, ignoreCase = true) || resolved.port != base.port) {
+            return null
+        }
+    }
     return trimmed
 }
 

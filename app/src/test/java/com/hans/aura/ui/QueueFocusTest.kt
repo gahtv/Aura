@@ -32,7 +32,6 @@ import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuHosts
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.nowplaying.NowPlayingTopRow
@@ -323,33 +322,31 @@ class QueueFocusTest {
 
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost {
-                    Box {
-                        NavigationRailLayout(
-                            showRail = nav.top != Screen.NowPlaying,
-                            selected = RailDestination.forStack(nav.stack),
-                            playback = null,
-                            onSelect = {}
-                        ) {
-                            when (nav.top) {
-                                Screen.NowPlaying -> NowPlayingTopRow(
-                                    visible = true,
-                                    lyricsMode = false,
-                                    item = tracks.firstOrNull(),
-                                    onBack = nav.actions::onBack,
-                                    onOpenQueue = nav.actions::onOpenQueue,
-                                    onFindLyrics = null,
-                                    onToggleLyrics = {}
-                                )
-                                Screen.Queue -> {
-                                    BackHandler(onBack = nav.actions::onBack)
-                                    QueueScreen(player, nav.actions::onBack)
-                                }
-                                else -> error("Unexpected destination: ${nav.top}")
+                Box {
+                    NavigationRailLayout(
+                        showRail = nav.top != Screen.NowPlaying,
+                        selected = RailDestination.forStack(nav.stack),
+                        playback = null,
+                        onSelect = {}
+                    ) {
+                        when (nav.top) {
+                            Screen.NowPlaying -> NowPlayingTopRow(
+                                visible = true,
+                                lyricsMode = false,
+                                item = tracks.firstOrNull(),
+                                onBack = nav.actions::onBack,
+                                onOpenQueue = nav.actions::onOpenQueue,
+                                onFindLyrics = null,
+                                onToggleLyrics = {}
+                            )
+                            Screen.Queue -> {
+                                BackHandler(onBack = nav.actions::onBack)
+                                QueueScreen(player, nav.actions::onBack)
                             }
+                            else -> error("Unexpected destination: ${nav.top}")
                         }
-                        ContextMenuHosts(app)
                     }
+                    ContextMenuHosts(app)
                 }
             }
         }

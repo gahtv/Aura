@@ -25,7 +25,8 @@ Personal project, but PRs are welcome. Ground rules:
   for the TV rows.
 - Keep the user-visible UX rules: unmistakable focus outlines, ~120dp bottom spacer so
   the now-playing bar never covers the last row, BACK restores exact focus + scroll.
-  Use the [focus migration guide](docs/focus-migration-guide.md) for new focus contracts.
+  Use the coordinator and runtime for focus handoffs and the
+  [focus migration guide](docs/focus-migration-guide.md) for new focus contracts.
 
 **Anti-slop engineering rules:**
 

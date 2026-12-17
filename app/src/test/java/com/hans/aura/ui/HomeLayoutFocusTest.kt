@@ -5,8 +5,14 @@ import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -47,6 +53,7 @@ import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +67,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 
 /** Where D-pad focus lands when the Home layout or the pins change, in the real shell. */
+@OptIn(ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w960dp-h540dp-land")
 class HomeLayoutFocusTest {
@@ -72,6 +80,17 @@ class HomeLayoutFocusTest {
     private val runtime = FocusRuntime()
     private val session = Session("http://localhost", "home-layout-user", "Test", "token", "device")
     private val homeList get() = compose.onAllNodes(hasScrollToIndexAction()).onFirst()
+    private var artistsReady: CompletableDeferred<Unit>? = null
+
+    private class TouchAtLaunch : InputModeManager {
+        override var inputMode by mutableStateOf(InputMode.Touch)
+            private set
+
+        override fun requestInputMode(inputMode: InputMode): Boolean {
+            this.inputMode = inputMode
+            return true
+        }
+    }
 
     @Before
     fun setUp() {
@@ -92,8 +111,10 @@ class HomeLayoutFocusTest {
             override suspend fun artistAlbums(artistId: String, limit: Int) = emptyList<JellyfinItem>()
             override suspend fun artistTopTracks(artistId: String, limit: Int) = emptyList<JellyfinItem>()
             override suspend fun item(itemId: String): JellyfinItem? = null
-            override suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int) =
-                ItemsResponse(items = items("Artist", "MusicArtist", 12))
+            override suspend fun artists(sortBy: String, sortOrder: String, limit: Int, startIndex: Int): ItemsResponse {
+                artistsReady?.await()
+                return ItemsResponse(items = items("Artist", "MusicArtist", 12))
+            }
 
             // Six albums and two playlists fill quick access, so artists appear once on Home.
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse =
@@ -117,13 +138,20 @@ class HomeLayoutFocusTest {
         app.jellyfin.auth.clear()
     }
 
-    private fun renderHome(waitFor: String = "Album 1") {
+    private fun showHome(inputMode: InputModeManager? = null) {
         compose.setContent {
             AuraTheme {
-                CompositionLocalProvider(LocalFocusRuntime provides runtime) { AppRoot() }
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                    if (inputMode == null) AppRoot()
+                    else CompositionLocalProvider(LocalInputModeManager provides inputMode) { AppRoot() }
+                }
             }
         }
         compose.runOnIdle { runtime.windowActive(true) }
+    }
+
+    private fun renderHome(waitFor: String = "Album 1") {
+        showHome()
         waitForText(waitFor)
         compose.waitUntil(10_000) {
             compose.runOnIdle { runtime.actualTarget()?.key?.value?.let { it != "status" } == true }
@@ -188,6 +216,34 @@ class HomeLayoutFocusTest {
             compose.onAllNodes(isFocused() and names.map { hasText(it) }.reduce { a, b -> a or b })
                 .fetchSemanticsNodes().size == 1)
         focused.assertIsDisplayed()
+    }
+
+    private fun awaitContentFocus(name: String) {
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+            compose.onAllNodes(isFocused() and hasText(name)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertContentFocused(name)
+    }
+
+    @Test
+    fun coldLaunchRecoversEntryWhenThePlatformStartsInTouchMode() {
+        showHome(TouchAtLaunch())
+        awaitContentFocus("Album 1")
+        assertNoExhaustedHandoffs()
+    }
+
+    @Test
+    fun coldLaunchFocusesLoadingThenTheFirstConfiguredShelf() {
+        val ready = CompletableDeferred<Unit>()
+        artistsReady = ready
+        HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1))
+        showHome(TouchAtLaunch())
+        val loading = app.getString(com.hans.aura.R.string.home_loading_shelves)
+        awaitContentFocus(loading)
+        ready.complete(Unit)
+        awaitContentFocus("Artist 1")
+        assertNoExhaustedHandoffs()
     }
 
     @Test

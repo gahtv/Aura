@@ -3,6 +3,7 @@ package com.hans.aura.ui.library
 import android.content.ComponentName
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -36,7 +37,6 @@ import com.hans.aura.data.toDomainItems
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.MediaPage
 import com.hans.aura.playback.PlaybackService
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.FocusRuntime
@@ -400,7 +400,7 @@ class LibraryEmptyLetterFocusTest {
     private fun showLibrary(kind: String, liked: Boolean = false, onSwitch: (Screen) -> Unit = {}) {
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost {
+                Box {
                     CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                         CoordinatedFocusScope(kind, ScopeKind.Destination) {
                             LibraryScreen(

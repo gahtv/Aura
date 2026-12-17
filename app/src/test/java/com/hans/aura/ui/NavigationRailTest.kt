@@ -46,9 +46,7 @@ import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.FocusRecovery
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.FocusRuntime
-import com.hans.aura.ui.common.InitialFocusOnPush
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.common.LocalFocusRuntime
@@ -169,32 +167,47 @@ class NavigationRailTest {
     @Test
     fun automaticRailExpansionAndCollapseDoNotCancelPendingEntry() {
         val existing = FocusRequester()
-        val loaded = FocusRequester()
+        val runtime = FocusRuntime()
         var ready by mutableStateOf(false)
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                     NavigationRailLayout(true, RailDestination.Home, null, onSelect = {}) {
-                        Column(Modifier.fillMaxSize().padding(start = 30.dp)) {
-                            Button(onClick = {}, modifier = Modifier.focusRequester(existing)) { Text("Existing action") }
-                            if (ready) Button(onClick = {}, modifier = Modifier.focusRequester(loaded)) { Text("Loaded card") }
+                        CoordinatedFocusScope(Unit, ScopeKind.Destination) {
+                            val scope = requireNotNull(LocalFocusScope.current)
+                            val region = RegionId("test")
+                            val origin = FocusId(scope, region, TargetKey("existing"))
+                            val loaded = FocusId(scope, region, TargetKey("loaded"))
+                            Column(Modifier.fillMaxSize().padding(start = 30.dp)) {
+                                Button(onClick = {}, modifier = Modifier.focusRequester(existing)
+                                    .coordinatedFocusTarget(runtime, origin) { Edge.Unmapped }) { Text("Existing action") }
+                                if (ready) Button(
+                                    onClick = {},
+                                    modifier = Modifier.coordinatedFocusTarget(runtime, loaded) { Edge.DelegateToSystem }
+                                ) { Text("Loaded card") }
+                            }
+                            LaunchedEffect(Unit) { existing.requestFocus() }
+                            LaunchedEffect(ready) { if (ready) runtime.enter(loaded) }
                         }
-                        LaunchedEffect(Unit) { existing.requestFocus() }
-                        InitialFocusOnPush(true, loaded, ready = ready)
                     }
                 }
             }
         }
-        val home = compose.onNodeWithContentDescription("Home")
-        val collapsedWidth = home.width()
-        home.performSemanticsAction(SemanticsActions.RequestFocus)
-        home.assertIsFocused()
-        assertTrue(home.width() > collapsedWidth)
-        compose.runOnIdle { existing.requestFocus() }
-        compose.onNodeWithText("Existing action").assertIsFocused()
-        assertEquals(collapsedWidth, home.width())
-        compose.runOnIdle { ready = true }
-        compose.onNodeWithText("Loaded card").assertIsFocused()
+        compose.runOnIdle { runtime.windowActive(true) }
+        try {
+            val home = compose.onNodeWithContentDescription("Home")
+            val collapsedWidth = home.width()
+            compose.onNodeWithText("Existing action").performKeyInput { pressKey(Key.DirectionLeft) }
+            home.assertIsFocused()
+            assertTrue(home.width() > collapsedWidth)
+            home.performKeyInput { pressKey(Key.DirectionRight) }
+            compose.onNodeWithText("Existing action").assertIsFocused()
+            assertEquals(collapsedWidth, home.width())
+            compose.runOnIdle { ready = true }
+            compose.onNodeWithText("Loaded card").assertIsFocused()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
     }
 
     @Test

@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -186,6 +188,14 @@ fun HomeScreen(
     var pinnedFromMenu by remember { mutableStateOf<String?>(null) }
     var contentReady by rememberSaveable { mutableStateOf(!state.loading) }
     val awaitingContent = runtime != null && state.loading && !contentReady
+    val inputMode = LocalInputModeManager.current
+    val windowActive = runtime?.isWindowActive == true
+    val entryNeedsKeyboard = savedKey == null && inputMode.inputMode == InputMode.Touch
+    LaunchedEffect(focusScope, active, windowActive, focusSuspended) {
+        if (focusScope != null && active && windowActive && !focusSuspended && entryNeedsKeyboard) {
+            inputMode.requestInputMode(InputMode.Keyboard)
+        }
+    }
     SideEffect { if (!state.loading) contentReady = true }
     val actions = HomeActions(app, player, scope, onOpenCollection, onOpenArtist, onPlayTrack) {
         if (state.layout.shows(HomeSection.PINNED)) pinnedFromMenu = it
@@ -289,7 +299,7 @@ fun HomeScreen(
                 else graph.candidates(savedKey, focusedShelfKey, savedColumn)
             val recovery = candidates
                 .map { HomeFocusBindings.id(focusScope, it) }
-            FocusRecovery(runtime, focusScope, if (active && !focusSuspended && !awaitingContent) recovery else emptyList())
+            FocusRecovery(runtime, focusScope, if (active && !focusSuspended && !entryNeedsKeyboard) recovery else emptyList())
             val pinned = graph.slots.firstOrNull { it.row == HomeSection.PINNED.key && it.itemId == pinnedFromMenu }
             LaunchedEffect(pinned, active, focusSuspended) {
                 if (pinned != null && active && !focusSuspended) {

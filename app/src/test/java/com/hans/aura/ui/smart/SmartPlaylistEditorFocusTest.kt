@@ -2,6 +2,7 @@ package com.hans.aura.ui.smart
 
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.Key
@@ -26,7 +27,6 @@ import com.hans.aura.data.SmartPlaylist
 import com.hans.aura.data.SmartRule
 import com.hans.aura.data.SmartRules
 import com.hans.aura.ui.common.CoordinatedFocusScope
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.ScopeKind
@@ -74,7 +74,7 @@ class SmartPlaylistEditorFocusTest {
     private fun open(id: String = "") {
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost {
+                Box {
                     CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                         CoordinatedFocusScope(Unit, ScopeKind.Destination) {
                             SmartPlaylistEditorScreen(app, id, onBack = { closed++ })

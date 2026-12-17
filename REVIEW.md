@@ -1,7 +1,8 @@
 # Review guidelines
 
 Instructions for Devin Review and other automated reviewers of Aura, a Kotlin /
-Compose TV Jellyfin music player for Android TV. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+Compose TV music player for Android TV supporting Jellyfin, Navidrome (OpenSubsonic),
+and Plex Media Server. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 gives the reasons behind each rule below; [CONTRIBUTING.md](CONTRIBUTING.md) has the
 ground rules. When this file and the code disagree, flag the disagreement and don't
 pick a side.
@@ -50,8 +51,9 @@ Report correctness bugs before style issues.
   in the advertised capabilities, and playback reports send `VolumeLevel = 100`.
 - Remote playback capabilities are advertised by `postCapabilities` in
   `playback/PlaybackRemote.kt`.
-- `AuthDataSourceFactory` must build the `Authorization` header on every
-  `createDataSource()` call. Flag a header that is cached or captured once.
+- `AuthDataSourceFactory` must build request headers dynamically on every
+  `createDataSource()` call from `MusicSources.current?.streamHeaders()` (falling back to
+  the live Jellyfin `Authorization` header). Flag a header that is cached or captured once.
 - A stop or progress report for an item that has been left must carry the **old**
   item's position, not `currentPosition` after the transition.
 - Resume points stay local (`Prefs.ResumePoints`, keyed per server + user), because
@@ -72,16 +74,18 @@ Report correctness bugs before style issues.
   (`LibraryCache`, `Favorites`, `PagedLibrary`, `AtmosCatalog`, `ArtworkSeedCache`,
   `TrackWaveforms`), and only then change credentials. A new session-scoped cache must be cleared in **both**
   functions.
-- `JellyfinClient.api` is a getter keyed by base URL. Flag code that caches a Retrofit
-  instance across a server change. Pre-session flows such as Quick Connect must use
-  `apiForServer(url)`.
-- Tokens, passwords and `X-Aura-Token` values must never reach logs, `AuraLog`
-  messages, exceptions or the mirror `/state` payload.
+- `JellyfinClient.api` (and the Retrofit clients in `NavidromeClient` and `PlexClient`) are
+  keyed by base URL. Flag code that caches a Retrofit instance across a server change.
+  Pre-session flows such as Quick Connect must use `apiForServer(url)`.
+- Tokens, passwords, Subsonic `t`/`s` parameters, `X-Plex-Token`, and `X-Aura-Token` values
+  must never reach logs, `AuraLog` messages, exceptions, launcher payloads, or the mirror
+  `/state` payload. `ArtworkProxyProvider` must never log upstream artwork URLs and must
+  stay read-only.
 - Keys come from the gitignored root `.env` through `buildConfigField`. A checkout with
   no `.env` must still compile, so every field needs a default. Flag any literal key
   or client id in source.
 - LRCLIB is the only third-party network call. It stays off by default and sends
-  track metadata only, never Jellyfin credentials or server URLs.
+  track metadata only, never server credentials or server URLs.
 
 ### Mirror link (`remote/MirrorServer.kt`)
 - The server listens on `0.0.0.0:8099` on the LAN. Every endpoint except `/health`
@@ -102,12 +106,18 @@ Report correctness bugs before style issues.
   check before it's treated as done.
 - Server mutations (playlists, favourites) must evict the affected `LibraryCache` keys.
 - New `@Serializable` DTOs or Retrofit interfaces called through reflection need keep
-  rules in `app/proguard-rules.pro`, or release (R8) builds crash.
+  rules in `app/proguard-rules.pro` (currently `JellyfinApi`, `NavidromeApi`, and `PlexApi`),
+  or release (R8) builds crash.
 
 ### Library filtering, caching and the source seam
 - Screens and ViewModels browse only through `SourceQueries` and get immutable
   `model/` types (`Track`, `Album`, ...). Flag UI code that calls `MediaRepository`,
-  `LibraryFilter`, `JellyfinApi`, or reads `JellyfinItem` fields directly.
+  `LibraryFilter`, `JellyfinApi`, `NavidromeApi`, `PlexApi`, or reads `JellyfinItem` fields
+  directly.
+- Owned-session backends (`MusicSource.ownsSessionData == true`, i.e. `NavidromeSource` and
+  `PlexSource`) must not fall through to Jellyfin's repository or `/Audio/{id}/lyrics`
+  endpoints. Keep `JellyfinSource` and non-owning test doubles on the existing repository
+  path.
 - Library browse cache keys (`LibraryCache`, `PagedLibrary`) include
   `LibraryFilter.cacheSuffix()`. Browse queries for music item types must respect hidden
   libraries. Direct id lookups, and caches keyed only by an artwork URL such as

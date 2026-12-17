@@ -20,7 +20,7 @@ flowchart LR
     end
     subgraph Data["data/"]
         SQ["SourceQueries"]
-        MS["MusicSource → JellyfinSource"]
+        MS["MusicSource → Jellyfin | Navidrome | Plex"]
         Repo["MediaRepository · LibraryFilter"]
         Cache["LibraryCache · AtmosCatalog · LibraryIndex (Room)"]
     end
@@ -29,15 +29,16 @@ flowchart LR
         Svc["PlaybackService (ExoPlayer)"]
     end
     Mirror["remote/MirrorServer :8099"]
-    JF[("Jellyfin")]
+    SRV[("Jellyfin / Navidrome / Plex")]
     AVR[["TV / AVR (bitstream)"]]
 
-    Screens --> SQ --> MS --> Repo --> JF
+    Screens --> SQ --> MS --> Repo --> SRV
+    MS --> SRV
     Repo <--> Cache
     Screens --> PC --> Ctrl --> Svc
-    Svc -- "direct play" --> JF
+    Svc -- "direct play" --> SRV
     Svc --> AVR
-    Svc <-. "websocket: Play On" .-> JF
+    Svc <-. "websocket: Play On (Jellyfin)" .-> SRV
     Mirror <--> PC
     Mirror <--> Shell
 ```
@@ -57,8 +58,10 @@ flowchart LR
 AuraApp              Application: builds the container, owns the Coil image loader
 MainActivity         the only Activity: starts/binds the mirror link, intercepts BACK,
                      defers debug deep links
-di/                  AppContainer — the composition root
-data/                Jellyfin I/O, caching, preferences, the library source seam
+artwork/             ArtworkProxyProvider — read-only local artwork proxy for Android TV surfaces
+di/                  AppContainer (composition root) + BackendFactory (runtime backend selection)
+data/                Jellyfin, Navidrome (data/navidrome/), and Plex (data/plex/) clients,
+                     caching, preferences, the library source seam (MusicSource / ServerBackend)
 model/               immutable media models used by the UI and player
 playback/            MediaSessionService (ExoPlayer) + the Jellyfin websocket
 player/controller/   the pieces PlayerConnection coordinates
@@ -79,18 +82,26 @@ util/                AuraLog — the log tag contract
 AuraApp.kt          builds AppContainer; ImageLoaderFactory (RGB_565, no crossfade)
 MainActivity.kt     MirrorServer.start()/bind(), BACK interception, debug-link hand-off
 
+artwork/            ArtworkProxyProvider (content://com.hans.aura.artwork/cover/... proxy for
+                    launcher search and Home channels when a backend embeds auth in artwork URLs)
 di/AppContainer.kt  Room/CacheDisk; Prefs -> LibraryCache -> AtmosFilter -> MirrorServer
-                    -> JellyfinClient -> MediaRepository
+                    -> JellyfinClient -> MediaRepository -> BackendFactory (activateBackend)
+di/BackendFactory.kt registers ServerBackend.JELLYFIN, NAVIDROME, and PLEX for signIn() / create()
 
 data/               JellyfinApi, JellyfinClient (OkHttp + shared Json, one Retrofit per
-                    server URL), JellyfinModels (@Serializable DTOs), AuthStore (session +
-                    last server, separate keys), Prefs (aura_prefs), LibraryFilter (query
-                    construction + hidden-library rules), CacheDatabase (Room), LibraryCache
-                    (24h TTL + refresh stamps), PagedLibrary, AtmosCatalog, AtmosBrowse,
-                    AtmosFilter, Favorites, LibraryIndex + LibraryIndexSync (opt-in local library),
-                    Mixes, LyricsStore, Lrclib, DeviceNames, MediaRepository (main-safe
-                    browse facade), MusicSource + JellyfinSource (the backend seam),
-                    SourceQueries (the browse path screens use)
+                    server URL), JellyfinModels (@Serializable DTOs), ServerBackend, AuthStore
+                    (session + last server + last backend + per-(server, backend) saved profiles),
+                    Prefs (aura_prefs), LibraryFilter (query construction + hidden-library rules),
+                    CacheDatabase (Room), LibraryCache (24h TTL + refresh stamps), PagedLibrary,
+                    AtmosCatalog, AtmosBrowse, AtmosFilter, Favorites, LibraryIndex +
+                    LibraryIndexSync (opt-in local library), Mixes, LyricsStore, Lrclib,
+                    DeviceNames, MediaRepository (main-safe browse facade), MusicSource +
+                    JellyfinSource (the backend seam), SourceQueries (the browse path screens use)
+data/navidrome/     NavidromeApi, NavidromeClient (OpenSubsonic v1.16.1, salted MD5 token auth),
+                    NavidromeModels, NavidromeMapping, NavidromeSource, NavidromeBrowse,
+                    NavidromePlaylists, NavidromeLyrics
+data/plex/          PlexApi, PlexClient (X-Plex-Token + Plex client headers), PlexModels,
+                    PlexMapping, PlexSource, PlexSourceBrowse, PlexSourceExtras
 
 model/              MediaItem, Track, Album, Artist, Playlist, Genre, Artwork, MediaPage
 
@@ -145,8 +156,10 @@ and its `CacheDisk` adapter, then wires the long-lived stores in dependency orde
 5. `JellyfinClient` — session store + Retrofit; needs readable prefs.
 6. `LibraryIndex` and `MediaRepository` — the opt-in local library and the main-safe facade
    over the browse layer, both over the client.
-7. `JellyfinSource` — the `MusicSource` this build targets, over the client and the
-   repository; installed into `MusicSources` right after construction.
+7. Active `MusicSource` — `BackendFactory.create(...)` builds `JellyfinSource`,
+   `NavidromeSource`, or `PlexSource` for the saved session's `ServerBackend` and installs
+   it into `MusicSources`. Switching backend on sign-in or profile switch calls
+   `AppContainer.activateBackend(backend)` to swap and publish the active source.
 
 `AuraApp.jellyfin` remains as a property that forwards to the container, so screens that
 still take `app: AuraApp` compile unchanged. Screens and state holders reach browse data
@@ -165,15 +178,31 @@ for that URL together with the headers the request must carry. It is deliberatel
 mirror of the server API — an implementation is a thin adapter over whatever it wraps, and
 does not re-derive the caching, filtering or paging rules `MediaRepository` owns.
 
-`JellyfinSource` is today's only implementation: most browse calls forward to
-`MediaRepository`, and streaming keeps the two rules the player already relied on
-(direct-play URL, `Authorization` header resolved per request from the current
-session). `AppContainer` calls `di/BackendFactory.create`, which currently always constructs
-`JellyfinSource`; `BuildConfig.MUSIC_SOURCE` defaults to `jellyfin` and is logged, but
-changing that field alone does not select a different implementation. `MusicSources.install`
-publishes the same instance for call sites outside the graph (the queue builder and playback
-service). A new backend needs factory wiring and capability implementations, not
-backend-specific browse logic in screens, ViewModels or queue builders.
+Three concrete implementations ship behind `di/BackendFactory.kt`, selectable at runtime
+from the sign-in screen and persisted in `Session.backend`:
+
+- **`JellyfinSource`** — delegates browse/caching/filtering to `MediaRepository`, uses
+  direct-play `/Audio/{id}/universal` streams with live `Authorization` headers, reports
+  live play state (`reportsPlayState = true`), and supports Jellyfin "Play On" remote control.
+- **`NavidromeSource`** (`data/navidrome/`) — speaks OpenSubsonic/Subsonic REST
+  (`rest/<endpoint>.view`, `v=1.16.1`, `c=Aura`, `f=json`) with salted MD5 token auth
+  (`t = md5(password + salt)`). Sets `ownsSessionData = true`, `proxyLauncherArtwork = true`,
+  `supportsFavorites = true`, `supportsInstantMix = true`, `reportsPlayState = false`, and
+  `hasPlayHistory = true`. Streams direct-play audio via `rest/stream.view?raw=true&format=raw`
+  and resolves lyrics via `getLyricsBySongId` -> `getLyrics` -> `Lrclib`.
+- **`PlexSource`** (`data/plex/`) — speaks Plex Media Server JSON API with `X-Plex-Token`
+  and standard `X-Plex-*` client headers. Sets `ownsSessionData = true`,
+  `supportsFavorites = true`, `supportsInstantMix = true`, `reportsPlayState = false`, and
+  `hasPlayHistory = true`. Streams direct-play audio from `/library/parts/...` with live
+  per-call `streamHeaders()`, scans music sections for E-AC-3 JOC Atmos catalogs, and
+  reads sidecar lyric streams (`/library/streams/{id}`) with `Lrclib` fallback.
+
+`ownsSessionData = true` tells `MediaRepository` and `LyricsStore` that the active source
+owns its own backend queries, favorites, playlists, mixes, and lyrics instead of falling
+through to Jellyfin's repository endpoints (while keeping `JellyfinSource` and unit-test
+doubles on the existing Jellyfin path). `MusicSources.install` publishes the active
+instance for call sites outside the graph (queue builder, `PlaybackService`,
+`TrackWaveforms`, `ArtworkProxyProvider`).
 
 Unsupported capabilities return empty/null defaults. `SourceQueries.items` returns an empty
 `MediaPage` when no source is installed, and `atmosAlbumIds` returns an empty set.
@@ -184,11 +213,10 @@ Album-artist listings now use `SourceQueries.artists` / `MusicSource.artists`, a
 jumps carry `nameStartsWithOrGreater` through `ItemsQuery`.
 
 The source also exposes optional bios, timed lyrics, play history, motion artwork and
-catalog import capabilities. Jellyfin supplies bios (HTML stripped from Overview), timed
-lyrics and history; it does **not** serve motion artwork or catalog imports. The motion
-renderer and its decoder budget are infrastructure, not an animated-cover feature for
-the current Jellyfin build. Source caches for bios and lyrics clear on manual refresh;
-missing server lyrics are not cached as permanent failures.
+catalog import capabilities. Jellyfin, Navidrome, and Plex supply bios, lyrics, and play
+history/scrobbling where available; none of the current backends serves motion artwork or
+catalog imports. Source caches clear on manual refresh and session exit; missing server
+lyrics are not cached as permanent failures.
 
 ### UI model boundary
 
@@ -325,10 +353,11 @@ sleep remaining, smart shuffle) and delegates:
 
 `PlaybackService` owns ExoPlayer, constructs `PlaybackReporter` and `PlaybackRemote` in
 `onCreate`, pins `player.volume = 1f` on construction and on every item transition, and
-builds its `DataSource` through `AuthDataSourceFactory`, which resolves the Jellyfin
-`Authorization` header from the live `AuthStore.session` + `BuildConfig.VERSION_NAME` on
-**every** `createDataSource()` call. Baking the header once in `onCreate` left streams on the
-old server's token after a sign-in change.
+builds its `DataSource` through `AuthDataSourceFactory`, which resolves request headers
+dynamically from `MusicSources.current?.streamHeaders()` (falling back to the live
+Jellyfin `Authorization` header when no source is installed) on **every**
+`createDataSource()` call. Baking headers once in `onCreate` left streams on the old
+server's token or wrong backend after a sign-in or profile change.
 
 `PausedAudioOutput` stops the player shortly after a pause on encoded passthrough audio
 (E-AC-3/JOC, AC-3, AC-4, DTS, TrueHD).
@@ -502,11 +531,13 @@ Two colour sources, deliberately split:
 
 ## Data and caching
 
-`SourceQueries` is the only browse entry point screens use. It asks the configured
-`MusicSource`, which in this build is `JellyfinSource` -> `MediaRepository` ->
-`LibraryFilter.queryItems`: with nothing hidden that passes straight through to a single
-query, and with a hidden set it issues one recursive `ParentId` query per visible library
-and merges pages client-side. Music item types only fan out into libraries whose
+`SourceQueries` is the only browse entry point screens use. It asks the active
+`MusicSource` (`JellyfinSource`, `NavidromeSource`, or `PlexSource`). For Jellyfin, that
+routes through `MediaRepository` -> `LibraryFilter.queryItems`: with nothing hidden that
+passes straight through to a single query, and with a hidden set it issues one recursive
+`ParentId` query per visible library and merges pages client-side. Navidrome and Plex
+sources honor the same hidden-library preferences and `LibraryFilter.cacheSuffix()` keys
+for their own folder/section queries. Music item types only fan out into libraries whose
 `CollectionType` is `music` or unknown (a movies/playlists root *does* return music items,
 which is how albums survived with every music library switched off). Direct lookups
 (`getItem`, `/Items?Ids=`, playlist items, the "Play On" path) are exempt. Every cache key
@@ -581,21 +612,31 @@ cache stamps in `aura_cache`. Mirror pairing has its own `aura_mirror` token sto
 
 ## Accounts and sign-in
 
-`AuthStore` keeps the session and the last server address apart. "Sign in again" drops only
-the token; "Change server" drops both. `JellyfinClient.api` is a **getter** keyed by base URL
-— Retrofit instances are bound to a URL, so a server change must rebuild it.
+`AuthStore` keeps the session, the last server address, and `lastBackend` (`ServerBackend`)
+apart. `Session.backend` defaults to `"jellyfin"` for legacy sessions. "Sign in again" drops
+only the token; "Change server" drops server address, backend, and session.
+`JellyfinClient.api` (and the Retrofit clients in `NavidromeClient` and `PlexClient`) are
+keyed by base URL — Retrofit instances are bound to a URL, so a server change rebuilds them.
 
-Two sign-in paths end in `AuthStore.save`: password (`POST /Users/AuthenticateByName`) and
-Quick Connect (initiate, poll every 2 s, `POST /Users/AuthenticateWithQuickConnect`). Quick
-Connect runs **before** a session exists, so it goes through
-`JellyfinClient.apiForServer(url)` — the `api` getter would resolve from the session and point
-at localhost.
+The revamped login screen (`ui/login/LoginScreen.kt`, `LoginFields.kt`, `LoginFocus.kt`)
+offers a D-pad backend selector (`Jellyfin`, `Navidrome`, `Plex`) and adapts its form fields
+per backend, delegating sign-in to `BackendFactory.signIn(...)` and then activating the
+selected source via `AppContainer.activateBackend(backend)`:
 
-`AuthStore` also keeps every saved profile per server. Settings > Profiles switches with
-`switchProfile`, which installs that user's saved session on the same server. The three
-exit paths are `SessionExit.SIGN_IN_AGAIN`, `SIGN_OUT` and `CHANGE_SERVER`: signing out
-removes only the current profile's saved session and keeps the server address and the
-other saved profiles; "Change server" is the path that clears everything.
+- **Jellyfin** — password (`POST /Users/AuthenticateByName`) or Quick Connect (initiate,
+  poll every 2 s, `POST /Users/AuthenticateWithQuickConnect` via `apiForServer(url)`).
+- **Navidrome / OpenSubsonic** — username + password verified with `ping.view`; `NavidromeClient`
+  generates a random salt, computes `t = md5(password + salt)`, and stores `<token>:<salt>`
+  in `Session.accessToken` (never storing or logging the plaintext password).
+- **Plex** — server URL + `X-Plex-Token` verified against `GET /` and `GET /library/sections`
+  (music sections where `type == "artist"`), scoped per account so saved profiles do not
+  collide.
+
+`AuthStore` keeps saved profiles per `(serverUrl, backend)`. Settings > Profiles switches
+with `switchProfile`, which installs that user's saved session and activates its backend.
+The three exit paths are `SessionExit.SIGN_IN_AGAIN`, `SIGN_OUT` and `CHANGE_SERVER`:
+signing out removes only the current profile's saved session and keeps the server address
+and the other saved profiles; "Change server" is the path that clears everything.
 
 Every exit path funnels through `ui/shell/SessionActions.endSession`, in this order: stop
 playback and release the controller (which stops `PlaybackService`), clear the player
@@ -613,6 +654,13 @@ metadata.
 - **Global search** — `AuraSearchProvider` answers the launcher's search through
   `SourceQueries.searchLibrary`, so it respects the library selection, hidden libraries
   and the installed source; with no session it returns nothing.
+- **Artwork proxy** — `artwork/ArtworkProxyProvider.kt` exposes a read-only local
+  `ContentProvider` (`content://com.hans.aura.artwork/cover/...`) used by
+  `HomeChannelPublisher` and `AuraSearchProvider` whenever the active `MusicSource` sets
+  `proxyLauncherArtwork = true` (Navidrome). Because Subsonic `getCoverArt.view` URLs carry
+  `u`/`t`/`s` auth query parameters, Aura publishes opaque local content URIs to the TV
+  launcher instead of raw server URLs, fetches the image internally with a size cap, and
+  never logs the upstream URL or exposes credentials outside Aura's process.
 - **Intents** — `AppIntents` turns `ACTION_SEARCH` into the Search screen and
   `ACTION_VIEW` (`aura://item/...`, search-result content URIs) into an item route.
   Channel programs and search results open through these.
@@ -661,11 +709,15 @@ Rules:
 ## Lyrics, search, discovery
 
 `LyricsStore` and `TtmlLyrics` parse lyrics; `LyricsPane` owns top-anchored auto-scroll, a 4 s auto-follow pause on
-manual scroll, and per-track timing nudges stored as `lyrics_offset_<trackId>`. When Jellyfin
-has nothing and the setting is on, `Lrclib` queries `lrclib.net/api/get` (fallback
-`/api/search`) identifying itself with a versioned client header and, when configured,
-`Lrclib-App-Id` from `BuildConfig.LRCLIB_APP_ID` (root `.env`, never in source);
-hits and misses are cached, errors are not.
+manual scroll, and per-track timing nudges stored as `lyrics_offset_<trackId>`. Each
+backend resolves its own server lyrics first (`JellyfinSource` via Jellyfin cues/LRC/TTML,
+`NavidromeSource` via `getLyricsBySongId`/`getLyrics`, `PlexSource` via validated sidecar
+`/library/streams/{id}` paths), and `LyricsStore.fetchPreferred` skips Jellyfin's
+`/Audio/{id}/lyrics` fallback when `ownsSessionData` is true. When the server has nothing
+and the setting is on, `Lrclib` queries `lrclib.net/api/get` (fallback `/api/search`)
+identifying itself with a versioned client header and, when configured, `Lrclib-App-Id`
+from `BuildConfig.LRCLIB_APP_ID` (root `.env`, never in source); hits and misses are
+cached, errors are not.
 
 `LyricsStore.pairSameStampTranslations` groups adjacent same-stamp LRC source rows
 before offset clamping and sorting, retaining repeated-stamp copies and timed

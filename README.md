@@ -2,9 +2,9 @@
 
 # Aura
 
-**A native Android TV music player for [Jellyfin](https://jellyfin.org), built around Dolby Atmos.**
+**A native Android TV music player for [Jellyfin](https://jellyfin.org), [Navidrome](https://www.navidrome.org) (OpenSubsonic), and [Plex](https://www.plex.tv), built around Dolby Atmos.**
 
-Aura streams your Jellyfin music library straight to the living room: E-AC-3 JOC
+Aura streams your self-hosted music library straight to the living room: E-AC-3 JOC
 (Dolby Atmos) is direct-played and bitstreamed to your receiver untouched, and every
 screen is designed for a D-pad, a sofa and a 10-foot view.
 
@@ -25,9 +25,9 @@ screen is designed for a D-pad, a sofa and a 10-foot view.
 
 ## Why Aura
 
-- **Atmos first.** Aura asks Jellyfin for the original file and hands the bitstream to
-  Media3, so an Atmos-capable TV/HDMI/AVR chain gets the real thing. No transcoding,
-  no in-app volume, no crossfade.
+- **Atmos first.** Aura asks your server (Jellyfin, Navidrome or Plex) for the original
+  file and hands the bitstream to Media3, so an Atmos-capable TV/HDMI/AVR chain gets the
+  real thing. No transcoding, no in-app volume, no crossfade.
 - **Built for the remote.** Visible focus rings, predictable D-pad movement, BACK that
   restores your place, and a side rail that opens only with an explicit remote action.
 - **Looks like your music.** Artist, album and Now Playing screens take their colour
@@ -53,10 +53,11 @@ A full-screen player with an artwork-tinted background, a seek bar that waves wh
 music plays, ±10 s jumps, shuffle, repeat, radio, a sleep timer and an "up next" peek.
 An optional visualizer (Settings > Visualizer) adds spectrum bars or waves in the colours
 of the artwork, or turns the seek bar into the waveform of the whole track.
-Lyrics are synced from Jellyfin (LRC, enhanced LRC with word timing, Jellyfin cues or
-TTML), with karaoke-style word highlighting, duet colours, translations beneath the
-lead line, instrumental-break dots and a per-track timing nudge. Online lookup via
-[LRCLIB](https://lrclib.net) is available and off by default.
+Lyrics are synced from your server (Jellyfin cues/LRC/TTML, Navidrome OpenSubsonic
+lyrics, or Plex sidecar lyric streams), with karaoke-style word highlighting, duet
+colours, translations beneath the lead line, instrumental-break dots and a per-track
+timing nudge. Online lookup via [LRCLIB](https://lrclib.net) is available and off by
+default.
 
 | Now Playing | Word-synced lyrics |
 |---|---|
@@ -76,7 +77,7 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
   jump and the Atmos filter.
 - **Genres, Liked and Search** — first-class destinations on the side rail. Search
   remembers recent terms and accepts voice input from the remote.
-- **Artists** — discography, popular tracks, similar artists and the Jellyfin bio.
+- **Artists** — discography, popular tracks, similar artists and server artist bios.
 - **Radio** — start an instant mix from any track, album, artist or genre; when the
   queue runs out, Aura can keep the music going.
 
@@ -84,17 +85,22 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 
 - **Queue you can steer** — reorder, clear upcoming, smart shuffle, resume where you
   left off, sleep timer.
-- **Even volume, if you want it** — optional track or album normalization from Jellyfin's
-  own loudness data. It applies to PCM output only and never touches a Dolby or DTS bitstream.
+- **Even volume, if you want it** — optional track or album normalization from server
+  loudness / ReplayGain metadata (Jellyfin and Plex). It applies to PCM output only and
+  never touches a Dolby or DTS bitstream.
 - **Playlists** — create, add, remove and reorder.
-- **Sign in from your phone** — Quick Connect shows a code to approve in Jellyfin Web
-  or a phone app; switch between saved profiles on the same server from Settings.
+- **Multi-backend sign-in** — pick **Jellyfin**, **Navidrome**, or **Plex** on the login
+  screen. Jellyfin supports username/password and Quick Connect; Navidrome uses salted
+  MD5 OpenSubsonic tokens (plaintext passwords are never stored); Plex uses token auth.
+  Saved household profiles are kept per server and backend in Settings.
 - **Choose your start screen** — open on Home, Playlists, Albums, Artists, Tracks,
   Liked or Genres.
 - **Choose your libraries** — switched-off libraries are never queried, so their
   music never appears on Home, in search or in the caches.
 - **Android TV integration** — a Home-screen channel with recent and Atmos albums,
-  system-wide search results, and `aura://item/…` deep links.
+  system-wide search results, and `aura://item/…` deep links. Backends whose artwork
+  URLs carry auth parameters (Navidrome) stream launcher art through a read-only local
+  `ContentProvider` proxy so credentials never leave Aura.
 - **Music screensaver** — select Aura in the TV's screensaver settings for a drifting
   cover, synced lyrics or a full-screen visualizer, and a clock when nothing plays.
   Settings > Screensaver can also show it inside Aura while music plays.
@@ -109,6 +115,20 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 - **Smart playlists** — rule-based playlists (genre, artist, years, favourites, plays, date added)
   in the Playlists tab, made with the remote and kept on the device. They need the Fast library index.
 
+## Supported backends
+
+| Capability | Jellyfin | Navidrome (OpenSubsonic) | Plex Media Server |
+|---|---|---|---|
+| Sign-in | Username/password, Quick Connect | Username/password (salted MD5 token) | `X-Plex-Token` |
+| Direct play | Yes | Yes (`raw=true&format=raw`) | Yes (`/library/parts/...`) |
+| Dolby Atmos catalog & filter | Yes | — | Yes |
+| Browse, search, genres, favorites, playlists, radio | Yes | Yes | Yes |
+| Server lyrics (+ optional LRCLIB) | Cues, LRC, TTML | `getLyricsBySongId` / `getLyrics` | Sidecar lyric streams |
+| Play reporting / scrobbling | Live state + history | Scrobble + history | Scrobble + history |
+| Launcher artwork | Direct URL | Local read-only proxy (`ArtworkProxyProvider`) | Direct URL |
+| "Play On" remote target | Yes | — | — |
+| Follow-up enhancements | — | [#202](https://github.com/gahtv/Aura/issues/202) | [#203](https://github.com/gahtv/Aura/issues/203) |
+
 ## Getting started
 
 ### Requirements
@@ -116,7 +136,7 @@ lead line, instrumental-break dots and a per-track timing nudge. Online lookup v
 | | |
 |---|---|
 | Device | Android TV / Google TV, Android 8.0 (API 26) or newer |
-| Server | Jellyfin with a music library (developed and tested against 12.x) |
+| Server | Jellyfin (developed and tested against 12.x), Navidrome / OpenSubsonic, or Plex Media Server |
 | Atmos | E-AC-3 JOC files (usually `.m4a`) and an HDMI chain that passes Atmos through |
 | Build | JDK 17, Android SDK platform 37.1, the bundled Gradle 9.3.1 wrapper |
 
@@ -145,13 +165,23 @@ directly.
 
 ### Sign in
 
-Enter your server address (for example `http://192.168.1.20:8096`) and sign in with a
-username and password, or choose **Sign in with a code** to approve the TV from
-another Jellyfin client.
+Choose **Jellyfin**, **Navidrome**, or **Plex** at the top of the sign-in card (prefer
+`https://` whenever your server supports TLS; use plain `http://` only on a trusted home
+LAN so credentials and tokens are not sent in cleartext):
+
+- **Jellyfin** — enter your server address (for example `https://jellyfin.example.com` or
+  `http://192.168.1.20:8096` on a trusted LAN) and sign in with a username and password, or
+  choose **Sign in with a code** to approve the TV from another Jellyfin client via Quick
+  Connect.
+- **Navidrome** — enter your server address (for example `https://music.example.com` or
+  `http://192.168.1.20:4533` on a trusted LAN) and your username and password. Aura derives
+  a salted MD5 Subsonic token and never stores your plaintext password.
+- **Plex** — enter your server address (for example `https://plex.example.com` or
+  `http://192.168.1.20:32400` on a trusted LAN) and your Plex token (`X-Plex-Token`).
 
 ### Is Atmos actually reaching my receiver?
 
-Jellyfin showing "Direct Play" only means Aura requested the original file. Whether the
+Your server showing "Direct Play" only means Aura requested the original file. Whether the
 TV passes the bitstream through or decodes it to PCM is decided on the device, so the
 receiver's display (Dolby Atmos, not PCM or multichannel) is the final word. Aura's
 playback log tag is `AURA_PLAY` (`adb logcat -s AURA_PLAY`). An emulator cannot prove
@@ -159,8 +189,8 @@ passthrough.
 
 ## Configuration
 
-Aura needs no API keys for Jellyfin. Optional settings live in a gitignored root
-`.env`, copied from `.env.example`:
+Aura needs no API keys for Jellyfin, Navidrome, or Plex. Optional settings live in a
+gitignored root `.env`, copied from `.env.example`:
 
 ```bash
 cp .env.example .env

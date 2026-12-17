@@ -1,13 +1,15 @@
 # Lyrics formats and timing
 
-Aura reads lyrics supplied by Jellyfin as structured lines, raw LRC or TTML.
-Enhanced LRC, Jellyfin word cues and TTML spans can provide word-by-word highlights;
-ordinary LRC stays line-synced. Plain text is a static page, not guessed karaoke.
-Singer metadata controls alignment and colour when present.
+Aura reads lyrics supplied by your server: Jellyfin structured lines, raw LRC or TTML;
+Navidrome / OpenSubsonic synced (`getLyricsBySongId`) or plain (`getLyrics`) lyrics; and
+Plex sidecar lyric streams (`/library/streams/{id}`). Enhanced LRC, Jellyfin word cues and
+TTML spans can provide word-by-word highlights; ordinary LRC stays line-synced. Plain text
+is a static page, not guessed karaoke. Singer metadata controls alignment and colour when
+present.
 
-When Jellyfin has no lyrics, Settings > Look up lyrics online enables optional
-LRCLIB fallback (off by default). This sends track metadata, not Jellyfin credentials,
-to LRCLIB; its LRC uses the same parser. A client-id header is optional (see the
+When the server has no lyrics, Settings > Look up lyrics online enables optional LRCLIB
+fallback (off by default). This sends track metadata, never server credentials or URLs, to
+LRCLIB; its LRC uses the same parser. A client-id header is optional (see the
 [README configuration](../README.md#configuration)).
 
 ## LRC translations

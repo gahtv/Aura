@@ -14,8 +14,9 @@ Personal project, but PRs are welcome. Ground rules:
 - Follow the existing patterns: Navigation 3 back-stack navigation in `AppRoot`, shared
   `JellyfinClient` `Json` with `encodeDefaults = true`, overlays at screen root,
   `docs/ARCHITECTURE.md` has the full list of invariants.
-- Route browse work through `SourceQueries` / `MusicSource`; keep Jellyfin-specific
-  implementation in the data layer. Use the shared theme typography and shape tokens.
+- Route browse work through `SourceQueries` / `MusicSource`; keep backend-specific
+  implementation (`data/Jellyfin*`, `data/navidrome/`, `data/plex/`) in the data layer.
+  Use the shared theme typography and shape tokens.
 - For lyric changes, preserve the [format and timing rules](docs/LYRICS.md).
   Parser coverage lives in `LyricsStoreTest`, `TtmlLyricsTest` and `LyricBreaksTest`;
   changes to lyric presentation also need device checks.

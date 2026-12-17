@@ -347,7 +347,7 @@ fun AppRoot() {
                                     ) {
                                         DestinationFocusGate(
                                             active,
-                                            restoreFocus = screen != Screen.Home,
+                                            restoreFocus = screen != Screen.Home && !screen.usesBrowseFocus(),
                                             focusRequester = if (active) destFocus else null
                                         ) {
                                             DestinationHost(
@@ -481,6 +481,9 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
 }
 
 /** The one place a [Screen] turns into a screen composable. */
+private fun Screen.usesBrowseFocus() =
+    NavSpec.isLibraryScreen(this) || this == Screen.Liked || this == Screen.Genres || this is Screen.Genre
+
 @Composable
 private fun DestinationHost(
     app: AuraApp,
@@ -513,12 +516,10 @@ private fun DestinationHost(
         Screen.Artists, Screen.Albums, Screen.Tracks, Screen.Playlists, Screen.Liked -> LibraryScreen(
             app = app, kind = requireNotNull(NavSpec.libraryKind(top)), player = player,
             refreshKey = refreshKey,
-            focusTick = focusTick,
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,
             onSwitchCategory = actions::onSwitchLibraryCategory,
-            likedOnly = top == Screen.Liked,
-            initialFocus = pendingFocus
+            likedOnly = top == Screen.Liked
         )
 
         Screen.Settings -> SettingsScreen(
@@ -562,11 +563,8 @@ private fun DestinationHost(
 
         Screen.Genres -> GenresScreen(
             app = app,
-            player = player,
             onBack = actions::onBack,
-            onOpenGenre = actions::onOpenGenre,
-            focusTick = focusTick,
-            initialFocus = pendingFocus
+            onOpenGenre = actions::onOpenGenre
         )
 
         is Screen.Genre -> GenreScreen(
@@ -574,9 +572,7 @@ private fun DestinationHost(
             player = player,
             genreName = top.name,
             onBack = actions::onBack,
-            onOpenCollection = actions::onOpenCollection,
-            focusTick = focusTick,
-            initialFocus = pendingFocus
+            onOpenCollection = actions::onOpenCollection
         )
 
         is Screen.Collection -> CollectionScreen(

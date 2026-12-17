@@ -1,5 +1,8 @@
 # Local Android TV focus fixture
 
+Use these scripts to replay the [focus contracts](../../docs/focus-migration-guide.md)
+on a debug build and capture `AuraFocus` handoff traces and screenshots.
+
 Use a disposable Jellyfin server and a separate TV emulator, not an existing personal account. Requirements: Docker, FFmpeg with the MP3 encoder, Python 3.9+, a configured Android SDK/TV AVD, and the repo's JDK/Gradle environment.
 
 From the repo root:

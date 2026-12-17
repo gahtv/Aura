@@ -239,10 +239,9 @@ Consequences that are easy to break:
   its stack after process death, while a switch to another profile starts fresh.
 
 `ui/AppRoot.kt` is the shell: auth gate, the destination host, the side navigation rail
-and the overlay hosts. `NavigationRail.kt` replaces the top bar: it expands when focused,
-offers root destinations, Search and Now Playing, and shows the current track when one
-is available. It is hidden on Now Playing only; it stays pinned while overlays are up
-(their focus traps keep D-pad focus inside the overlay).
+and the overlay hosts. `NavigationRail.kt` offers root destinations, Search and Now Playing,
+and shows the current track when one is available. Its compact column stays visible behind
+in-app overlays and is hidden on Now Playing.
 The non-screen wiring sits beside it in
 `ui/shell/`: `MirrorWiring` (publish state, honour remote navigation), `DebugWiring` (the
 debug extras) and `SessionActions.endSession` (session teardown).
@@ -254,18 +253,42 @@ to content, pop, dismiss overlay, or go from a root tab to Home) or the default 
 
 Screen state survives BACK through the two `NavDisplay` entry decorators (per-entry
 saveable state and ViewModel store) plus the session-scoped `SaveableStateHolder` for tab
-roots, keyed by `NavSpec.key` (byte-identical to the old keys). Exact-focus restore is a
-second layer: `FocusKeeper`
-(`ui/common/FocusSupport.kt`) holds per-item `FocusRequester`s, each card/row reports the
-focused id via `onFocused`, and `RestoreFocusOnBack` waits until the active destination
-has focusable content. It requests the saved item on a frame, falling back to the container
-when the target is unavailable.
+roots, keyed by `NavSpec.key` (byte-identical to the old keys). The focus runtime restores
+the remembered leaf separately from navigation and scroll state.
 
-Overlays are the last child of a screen-root `Box`, trap focus with
-`FocusRequester.Cancel`, and request focus shortly after composition. The
-navigation rail stays drawn while overlays are up — the focus trap, not rail
-visibility, keeps D-pad focus inside the dialog (user decision: the rail only
-comes off on Now Playing).
+### Focus system
+
+`ui/common/FocusCoordinator.kt` is the platform-independent state machine. It resolves
+input for the current owner and tracks target eligibility, observed focus, and one pending
+handoff. `FocusRuntime.kt` is the Android/Compose bridge: the activity supplies key and
+window events; destinations, modals and the rail register scopes; placed Compose leaves
+report their actual focus via observers.
+
+An open modal owns focus ahead of the destination and rail; the topmost modal wins.
+Otherwise the active destination owns content focus unless the user explicitly activates
+the rail. The rail can own input until the user returns to content or changes destination,
+but it is never a recovery target. Expansion requires an authored LEFT or BACK action
+(including BACK returning to a rail-opened destination's rail item); missing or lost
+content focus never opens it.
+
+Each family defines its own entry, directional boundaries and return targets using stable
+scope, region and item IDs. This includes Home and login, Library and Genres, detail,
+Search, Settings, dialogs and other overlays, and playback surfaces. Families define
+targets for loading, empty and error states where applicable. The runtime can reveal a
+lazy item within a bounded handoff, then requests it; a successful request is not enough.
+The handoff completes only after the intended target is observed focused. Later input,
+ownership changes and inactive windows cancel stale work. Dismissing a modal or returning
+from the rail restores the original leaf when eligible, otherwise an authored content
+fallback.
+
+`FocusKeeper`, `RestoreFocusOnBack`, `InitialFocusOnPush`, `requestFocusOnFrame` and
+the old navigation tick adapter in `FocusSupport.kt` are compatibility-only, pending a
+separate removal change. Do not use them for new UI.
+
+Test the coordinator in isolation, then exercise feature contracts in Robolectric with
+paired D-pad events and assertions on the actual focused node. Use [scripts/focus](../scripts/focus/README.md)
+for reproducible TV fixture replays, debug `AuraFocus` traces and screenshots. See the
+[focus migration guide](focus-migration-guide.md) for API examples and verification steps.
 
 ## Motion and transitions
 
@@ -577,9 +600,10 @@ translation segments. Cue-only/inline-only Jellyfin lines without `Start` do not
 `LyricLine.endMs` / `TimedLyricLine.endMs` carry explicit line ends from TTML,
 Jellyfin cues or enhanced LRC; `foldBlankLines` folds blank synced rows into the
 previous line's end. `lyricBreaks` requires a gap of at least 4 seconds after all
-earlier vocals (including timed adlibs) end. `LyricsPane` gives the active break's
-non-focusable dots the current-line scroll anchor and removes current-line styling
-from the ended lyric. See [lyrics formats and timing](LYRICS.md) for edge cases.
+earlier vocals (including timed adlibs) end. `LyricsPane` anchors the non-focusable
+countdown during the gap and starts scrolling the next lyric before it lights up.
+Focus stays on a lyric rather than moving to the countdown. See
+[lyrics formats and timing](LYRICS.md) for edge cases.
 
 Search runs one query with `IncludeItemTypes=Audio,MusicAlbum,MusicArtist,Playlist` and splits
 results client-side into three stacked shelves — no tabs. The field auto-focuses on entry,

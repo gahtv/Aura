@@ -116,7 +116,7 @@ Report correctness bugs before style issues.
 - Room (`CacheDatabase`, `app/schemas/`): bumping the schema version needs an exported
   schema JSON and a migration, or a deliberate and documented destructive fallback.
 
-### Navigation and focus (`ui/nav/`, `ui/AppRoot.kt`, `ui/common/FocusSupport.kt`)
+### Navigation and focus (`ui/nav/`, `ui/AppRoot.kt`, `ui/common/FocusRuntime.kt`)
 - A new destination is a `Screen` case plus a `ScreenMeta` entry. Flag a new
   string-to-screen `when` that duplicates `NavSpec`.
 - Saveable-state keys (`home`, `albums`, `col:<id>`, `artist:<id>`, `genre:<name>`)
@@ -128,13 +128,18 @@ Report correctness bugs before style issues.
   in-memory counter.
 - BACK is handled in `MainActivity.dispatchKeyEvent`, then by `BackHandler`. BACK must
   return focus and scroll to exactly where they were.
+- Route per-family focus through the coordinator and runtime, using stable leaf IDs,
+  authored directional edges, and content fallbacks. Flag rail entry without an explicit
+  LEFT or BACK and handoffs that treat request success as proof of focus. Do not add
+  calls to the compatibility-only `FocusSupport.kt` helpers. See the
+  [focus migration guide](docs/focus-migration-guide.md) for tests and emulator tooling.
 - `.onFocusChanged {}` must come before `.clickable {}` / `.focusable()`.
 - A clickable control nested inside a focusable card or row can't be reached by D-pad.
   Flag it.
 - TV text fields need `singleLine = true` plus a `KeyboardOptions` imeAction. Material3
   `TextField`s in dialogs need an explicit `onPreviewKeyEvent` for DOWN.
-- Overlays are the last child of the screen-root `Box`, trap focus, and set
-  `OverlayVisibility.dialogOpen`.
+- In-app overlays are the last child of the screen-root `Box`. Modal scopes own focus
+  over the destination or rail, then return it to the opener or an authored fallback.
 - A `MutableStateFlow` counter used as an event trigger needs `.drop(1)`, or its
   initial value fires on cold start. That is how a 0-valued "open Now Playing" counter
   pushed the screen on every launch. Nullable request flows that are consumed and reset

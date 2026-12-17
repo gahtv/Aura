@@ -45,6 +45,10 @@ internal sealed interface HandoffEffect {
     data class Exhausted(val generation: Long) : HandoffEffect
 }
 
+/**
+ * Routes input for the top modal, the explicitly active rail, or the active destination.
+ * Recovery stays in content; a handoff is accepted only when its eligible target is observed focused.
+ */
 internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
     private data class Scope(val window: String, val contract: FocusContract, var state: ContentState)
     private data class Target(var eligible: Boolean)

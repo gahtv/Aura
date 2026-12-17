@@ -30,6 +30,10 @@ import kotlinx.coroutines.launch
 internal val LocalFocusRuntime = staticCompositionLocalOf<FocusRuntime?> { null }
 internal val LocalFocusScope = staticCompositionLocalOf<ScopeId?> { null }
 
+/**
+ * Bridges Android input and Compose scope, placement and focus callbacks to [FocusCoordinator].
+ * Runs bounded materialization and focus requests without treating request success as focus.
+ */
 internal class FocusRuntime(
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
     private val awaitHandoffFrame: suspend () -> Unit = { awaitFrame() }

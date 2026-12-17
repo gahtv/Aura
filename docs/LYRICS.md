@@ -79,6 +79,10 @@ the lead.
 
 ## Playback adjustments
 
-Manual scrolling pauses auto-follow for 4 seconds. D-pad timing nudges while the
-lyric list has focus are remembered per track; plain-text lyrics have no clock
-to nudge. If no lyrics are available, Aura shows an explicit no-lyrics state.
+Opening synced lyrics leaves auto-follow on. UP/DOWN moves between lines and
+pauses follow for four seconds after the last browse press; OK seeks to the
+focused line. DOWN from the final line reveals any credits without moving focus
+off the line. During an instrumental countdown, focus stays on a lyric while
+the viewport starts scrolling toward the next line before it highlights.
+The separate timing controls remember nudges per track; plain-text lyrics have
+no clock to nudge. If no lyrics are available, Aura shows an explicit no-lyrics state.

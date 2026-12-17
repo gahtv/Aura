@@ -5,6 +5,8 @@
 > `SharedTransitionLayout` transitions, `AuraMotion` on `MotionScheme.expressive()`, the
 > `MusicSource` seam and immutable domain models. Version numbers below are the ones the
 > plan started from. For how the app works today, read [ARCHITECTURE.md](ARCHITECTURE.md).
+> The [coordinator-owned focus system](ARCHITECTURE.md#focus-system) supersedes
+> the Compose-only focus approach proposed below.
 
 Restarting Aura around Material 3 Expressive (M3E) and a modern Compose TV stack yields meaningful wins in frame-rate and cold-start performance, visual polish and focus fluidity, and architectural cleanliness — with one key TV-specific caveat around `tv-material` vs. mobile M3E.
 

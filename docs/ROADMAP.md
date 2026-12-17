@@ -31,7 +31,10 @@ personal project; this list follows what gets used in a real living room.
 - **Artwork-driven theming and shared-element transitions** between screens.
 
 ### Accounts and setup
-- **Quick Connect sign-in** and **household profiles** on the same server.
+- **Multi-backend support** — Jellyfin (username/password and Quick Connect),
+  Navidrome / OpenSubsonic (salted MD5 token auth), and Plex Media Server (`X-Plex-Token`)
+  selectable on the revamped sign-in screen, with household profiles scoped per server and
+  backend.
 - **Library selection** — hidden libraries are excluded at the query level.
 - **Room-backed cache** for library lists and the Atmos catalogue, with manual refresh.
 - **Fast library index** — an opt-in local copy of the library for browsing, sorting
@@ -48,15 +51,23 @@ personal project; this list follows what gets used in a real living room.
   state, navigation, transport and key input.
 
 ### Engineering
-- **Clean source seam** — UI depends on `SourceQueries`/`MusicSource` and immutable
-  domain models, not Jellyfin DTOs.
+- **Runtime multi-backend `MusicSource` seam** — `JellyfinSource`, `NavidromeSource`, and
+  `PlexSource` behind `SourceQueries`/`MusicSource` and `BackendFactory`, using immutable
+  domain models.
 - **Material 3 Expressive motion**, lazy shelves and a frame-locked playback clock.
-- **Baseline profile** generation for release builds and a ~117-file JVM test suite.
+- **Baseline profile** generation for release builds, CI (compile, lint, JVM tests on
+  every PR), and a Robolectric JVM test suite.
 - **Portable dev scripts** — `scripts/common.sh` reads paths and device serials from
   the environment, with the author's macOS setup as defaults.
 
 ## Next
 
+- **Navidrome / OpenSubsonic enhancements** ([#202](https://github.com/gahtv/Aura/issues/202))
+  — server-native capabilities beyond the shared `MusicSource` seam (smart playlists,
+  ratings, ReplayGain, richer OpenSubsonic extensions).
+- **Plex enhancements** ([#203](https://github.com/gahtv/Aura/issues/203)) — Plex OAuth PIN
+  sign-in, Sonic Analysis / Mixes, Plexamp-style loudness & radio features, and deeper
+  server integrations.
 - **Push instead of polling for remotes.** The mirror link serves HTTP snapshots
   (`/state`); a push channel would make queue and progress changes instant in Aura
   Remote.
@@ -70,9 +81,8 @@ Aura's own HTTP link cannot start an app whose process is not running.
 
 - **Home Assistant volume bridging.** Aura never touches volume (the receiver owns it),
   so an HA slider would have to drive the AVR, not the app.
-- **More music sources.** The `MusicSource` seam allows a second backend; none is
-  planned until Jellyfin support is complete.
-- **Continuous integration** running compile, lint and JVM tests on every PR.
+- **Additional music sources.** The `MusicSource` seam and `BackendFactory` make further
+  backends straightforward if demand arises.
 
 ## Not planned
 

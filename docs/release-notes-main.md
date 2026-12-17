@@ -6,6 +6,21 @@ of their original releases, including the checks reported at the time.
 
 ## New in 0.8.0-alpha.1
 
+### Multi-backend support and sign-in
+
+- **Revamped sign-in screen** — choose **Jellyfin**, **Navidrome**, or **Plex** from a
+  D-pad backend selector with adaptive fields, per-(server, backend) saved household
+  profiles, and runtime backend switching via `BackendFactory` / `AppContainer.activateBackend`.
+- **Navidrome / OpenSubsonic backend** — salted MD5 token authentication (no plaintext
+  passwords stored), direct-play streaming (`raw=true&format=raw`), full library browsing,
+  search, genres, favorites, playlists CRUD, instant mixes, OpenSubsonic lyrics with LRCLIB
+  fallback, scrobbling, and a read-only local `ArtworkProxyProvider` for Android TV launcher
+  and search artwork so Subsonic auth parameters never leave Aura.
+- **Plex Media Server backend** — `X-Plex-Token` sign-in with music section discovery,
+  direct-play streaming over `/library/parts/...` with dynamic per-call headers, Dolby Atmos
+  catalog scanning and filtering, browsing/paging, search, genres, favorites, playlists CRUD,
+  instant mixes, sidecar lyric streams with LRCLIB fallback, and scrobbling.
+
 ### Home and navigation
 
 - **Arrange Home your way** — show, hide and reorder Home rows in Settings > Home screen;
@@ -48,10 +63,11 @@ of their original releases, including the checks reported at the time.
 
 ## Library and data
 
-- Browse work routes through `SourceQueries` and a `MusicSource` selected at startup.
-  Jellyfin is the only implemented backend; this is not multi-server-provider support.
+- Browse work routes through `SourceQueries` and the active `MusicSource` (`JellyfinSource`,
+  `NavidromeSource`, or `PlexSource`) selected via `BackendFactory` and activated at runtime
+  on sign-in or profile switch.
 - Album-artist queries and album letter jumps work through that seam.
-- Jellyfin bios, timed lyrics and play-history hooks are wired into source capabilities.
+- Server bios, timed lyrics and play-history/scrobble hooks are wired into source capabilities.
   Manual library refresh also drops detail/bio/lyric caches; failed server lyric fetches
   can be retried rather than remembered as permanent misses.
 

@@ -222,4 +222,7 @@ class FakeJellyfinApi(
 
     override suspend fun reportPlaybackStopped(body: PlaybackStopInfo): retrofit2.Response<Unit> =
         nope("reportPlaybackStopped")
+
+    override suspend fun headPrimaryImage(itemId: String): retrofit2.Response<Void> =
+        nope("headPrimaryImage")
 }

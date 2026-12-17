@@ -38,6 +38,7 @@ class JellyfinSource(
     override val hasPlayHistory: Boolean = true
     override val playHistoryItemType: String = "Audio"
     override val supportsInstantMix: Boolean = true
+    override val servesMotionArtwork: Boolean = true
 
     override fun sessionSnapshot(): SourceSessionSnapshot? {
         val s = client.auth.session ?: return null
@@ -60,6 +61,7 @@ class JellyfinSource(
         ).items
 
     private val bios = ConcurrentHashMap<String, String>()
+    private val primaryImageIsGif = ConcurrentHashMap<String, Boolean>()
     private val serverLyrics = ConcurrentHashMap<Pair<String, Boolean>, List<LyricLine>>()
     private val webLyricsFound = ConcurrentHashMap<String, Boolean>()
     private val webLyricMatches = ConcurrentHashMap<String, WebLyricMatch>()
@@ -166,6 +168,40 @@ class JellyfinSource(
         }
         return lines.filter { it.isSynced }.map { it.toTimedLyricLine() }
             .takeIf { it.isNotEmpty() }
+    }
+
+    override suspend fun motionArtworkTarget(itemId: String): MotionArtworkTarget? {
+        if (itemId.isBlank()) return null
+        val serverUrl = client.auth.session?.serverUrl?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: return null
+        val cacheKey = "$serverUrl|$itemId"
+        val isGif = primaryImageIsGif[cacheKey] ?: probePrimaryImageIsGif(itemId)?.also {
+            primaryImageIsGif[cacheKey] = it
+        }
+        if (isGif != true) return null
+        // Omit maxWidth/format so Jellyfin serves the original animated GIF bytes untouched.
+        return MotionArtworkTarget(
+            url = "$serverUrl/Items/$itemId/Images/Primary",
+            type = MotionArtworkType.AnimatedImage
+        )
+    }
+
+    private suspend fun probePrimaryImageIsGif(itemId: String): Boolean? = try {
+        val response = client.api.headPrimaryImage(itemId)
+        when {
+            response.isSuccessful -> {
+                val mime = response.headers()["Content-Type"]
+                    ?.substringBefore(';')
+                    ?.trim()
+                mime.equals(GIF_MIME_TYPE, ignoreCase = true)
+            }
+            response.code() in 400..499 -> false
+            else -> null
+        }
+    } catch (c: kotlinx.coroutines.CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
     }
 
     // ---- Streaming ---------------------------------------------------------
@@ -303,6 +339,7 @@ class JellyfinSource(
 
     override fun clearCaches() {
         bios.clear()
+        primaryImageIsGif.clear()
         serverLyrics.clear()
         webLyricsFound.clear()
         webLyricMatches.clear()
@@ -312,6 +349,7 @@ class JellyfinSource(
     private companion object {
         /** Standard Authorization scheme the server expects (10.10+). */
         const val HEADER_AUTHORIZATION = "Authorization"
+        const val GIF_MIME_TYPE = "image/gif"
         val PLAIN_TEXT = "text/plain; charset=utf-8".toMediaType()
     }
 }

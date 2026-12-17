@@ -205,6 +205,13 @@ internal class FocusRuntime(
         startHandoff(candidates, FocusCause.Enter)
     }
 
+    fun enterDestinationIfUnfocused(target: FocusId) {
+        val focusedScope = actualTarget()?.scope
+        if (model.owner == target.scope && destination == target.scope &&
+            focusedScope != target.scope && !model.isRail(focusedScope)
+        ) enter(target)
+    }
+
     fun registerDestinationReturn(id: ScopeId, candidates: (FocusId?) -> List<FocusId>) {
         destinationReturns[id] = candidates
     }
@@ -217,7 +224,7 @@ internal class FocusRuntime(
 
     fun restoreFromModal(origin: FocusId, vararg fallback: FocusId) {
         val candidates = restoreCandidates(origin) + fallback
-        if (actualTarget() != candidates.firstOrNull()) {
+        if (actualTarget() == null || actualTarget() != candidates.firstOrNull()) {
             startHandoff(candidates, FocusCause.ModalRestore)
         }
     }
@@ -433,7 +440,7 @@ internal class FocusRuntime(
                         candidate = step.target
                         revealing?.cancel()
                         requesting = step
-                        requestAt = SystemClock.uptimeMillis()
+                        requestAt = uptimeMillis()
                         val requested = try {
                             if (actualTarget() == step.target) {
                                 model.observe(step.target, true, uptimeMillis(), generation)
@@ -466,7 +473,7 @@ internal class FocusRuntime(
                         if (BuildConfig.DEBUG) {
                             val stage = if (requesting == null) "phase=reveal" else
                                 "phase=request returned=$requestReturned focused_at_result=$focusedAtResult " +
-                                    "request_ms=${resultAt - requestAt} elapsed_ms=${SystemClock.uptimeMillis() - requestAt}"
+                                    "request_ms=${resultAt - requestAt} elapsed_ms=${uptimeMillis() - requestAt}"
                             FocusTrace.shadow(
                                 "handoff result=exhausted cause=$cause target=${label(candidate)} " +
                                     "$stage actual=${label(actualTarget())}"

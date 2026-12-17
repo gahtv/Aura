@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,7 +74,7 @@ import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.common.TargetKey
 import com.hans.aura.ui.common.artworkRequest
 import com.hans.aura.ui.common.coordinatedFocusTarget
-import com.hans.aura.ui.common.requestFocusOnFrame
+import com.hans.aura.ui.nav.StackEntry
 import com.hans.aura.ui.common.FocusTrace
 import com.hans.aura.ui.common.focusTraceItem
 import com.hans.aura.ui.common.focusTraceRegion
@@ -153,7 +154,8 @@ internal fun NavigationRailLayout(
     backFocusesRail: Boolean = false,
     artworkTransition: SharedTransitionScope? = null,
     shareRailArtwork: Boolean = false,
-    nowPlayingFocusTick: Int = 0,
+    railReturnFrom: StackEntry? = null,
+    onRailReturn: (StackEntry) -> Unit = {},
     allowSpatialRailEntry: Boolean = true,
     contentFocus: FocusRequester = remember { FocusRequester() },
     railFocus: FocusRequester = remember { FocusRequester() },
@@ -175,15 +177,12 @@ internal fun NavigationRailLayout(
         }
         onDispose { runtime?.openRail = null }
     }
-    var restoredFocusTick by remember { mutableStateOf(nowPlayingFocusTick) }
-    LaunchedEffect(nowPlayingFocusTick, showRail) {
-        if (showRail && nowPlayingFocusTick != restoredFocusTick) {
-            if (explicitRailEntry == null) {
-                nowPlayingFocus.requestFocusOnFrame(traceReason = "restore_rail")
-            } else {
-                explicitRailEntry.allow { nowPlayingFocus.requestFocus() }
-            }
-            restoredFocusTick = nowPlayingFocusTick
+    LaunchedEffect(railReturnFrom, showRail) {
+        if (showRail && railReturnFrom != null) {
+            withFrameNanos { }
+            if (explicitRailEntry == null) nowPlayingFocus.requestFocus()
+            else explicitRailEntry.allow(explicitRailEntry.returnTarget) { nowPlayingFocus.requestFocus() }
+            onRailReturn(railReturnFrom)
         }
     }
     val railAlpha by animateFloatAsState(

@@ -108,7 +108,6 @@ import kotlinx.coroutines.delay
 fun SearchScreen(
     app: AuraApp,
     player: PlayerConnection,
-    @Suppress("UNUSED_PARAMETER") focusTick: Int = 0,
     onBack: () -> Unit,
     onOpenCollection: (CollectionItem) -> Unit,
     onOpenArtist: (Artist) -> Unit,
@@ -667,7 +666,6 @@ private fun SearchResultShelf(
                         serverUrl = serverUrl,
                         size = AuraSizes.shelfCardWidth,
                         badge = badgeFor?.invoke(item),
-                        focusKeeper = null,
                         onFocused = onFocused,
                         modifier = boundary.searchTarget(idFor(item.id)),
                         onLongPress = onLongPress?.let { cb -> { cb(item) } }

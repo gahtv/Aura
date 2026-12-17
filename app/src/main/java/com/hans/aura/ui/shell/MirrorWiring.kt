@@ -54,7 +54,7 @@ internal fun MirrorWiring(
                 runCatchingCancellable { SourceQueries.item(itemId) }
                     .onSuccess { item ->
                         NavSpec.fromMirrorRoute(route.screen, itemId, item)?.let {
-                            nav.jumpTo(it, bumpFocus = true)
+                            nav.jumpTo(it)
                         }
                     }
                     .onFailure { android.util.Log.w("AURA_MIRROR", "nav fetch failed: $it") }
@@ -62,7 +62,7 @@ internal fun MirrorWiring(
             }
             val target = NavSpec.fromMirrorRoute(route.screen, null, null) ?: return@collect
             if (NavSpec.isRootRoute(target)) {
-                nav.jumpTo(target, bumpFocus = true)
+                nav.jumpTo(target)
             } else {
                 nav.push(target)
             }

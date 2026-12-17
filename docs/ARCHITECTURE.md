@@ -212,17 +212,17 @@ Consequences that are easy to break:
 - Saveable-state keys stay **byte-identical** to the pre-refactor format (`home`, `albums`,
   `col:<id>`, `artist:<id>`, `genre:<name>`); focus restore depends on them.
 - `ui/nav/NavActions.kt` defines `NavActions` (back, tab, search, settings, now playing,
-  queue, genres, genre, collection, artist) and `NavState`, which owns the stack,
-  `pendingFocus` (set on push so a new screen claims focus) and `focusTick` (bumped on pop
-  so the revealed screen pulls focus back into content). Screens receive individual
-  callbacks from `AppRoot`; nothing navigates by calling a global.
+  queue, genres, genre, collection, artist) and `NavState`, which owns the stack.
+  The active entry's focus scope owns content entry and restoration. A pop from
+  rail-opened Now Playing has an explicit one-shot return to the rail. Screens receive
+  individual callbacks from `AppRoot`; nothing navigates by calling a global.
 - The stack is a `SnapshotStateList<StackEntry>` hosted by `NavDisplay`. Each `StackEntry`
   carries a monotonic id, so pushing the same album twice (A → Artist → A) yields distinct
   NavDisplay entries instead of a key collision. Stack replacements are atomic
   (`Snapshot.withMutableSnapshot`) and `resetToHome` is a no-op when already on Home.
 - A fresh stack starts on `Prefs.startScreen` (Home by default), resolved by
-  `NavSpec.startScreen`. A restored stack wins. Any start screen other than Home sets
-  `pendingFocus`, so its content claims focus once loaded.
+  `NavSpec.startScreen`. A restored stack wins. The active destination establishes
+  focus when its content is ready.
 - Scoping is deliberate: rail tab roots (Home, Library kinds, Liked, Playlists, Genres,
   Search, Settings) stay **session-scoped** (`sessionOwner` + a `SaveableStateHolder`) so
   switching tabs keeps their ViewModels, scroll and focus. Pushed destinations

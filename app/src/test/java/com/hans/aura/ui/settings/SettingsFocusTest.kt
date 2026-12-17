@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -106,7 +107,8 @@ class SettingsFocusTest {
             val signIn = compose.onNodeWithText("Sign in again")
             val changeServer = compose.onNodeWithText("Change server")
             val refresh = compose.onNodeWithText("Refresh library now")
-            signIn.performSemanticsAction(SemanticsActions.RequestFocus)
+            signIn.assertIsFocused()
+            compose.onNodeWithContentDescription("Settings").assertIsNotFocused()
             move(KeyEvent.KEYCODE_DPAD_RIGHT)
             changeServer.assertIsFocused()
             move(KeyEvent.KEYCODE_DPAD_RIGHT)

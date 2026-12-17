@@ -240,7 +240,7 @@ class ContextMenuFocusReturnTest {
     @Test
     fun overflowPillPickerReturnsFocusToThatPill() {
         setUpPlaylistAba()
-        compose.runOnIdle { keeper.requesterFor(trackRowFocusId("Song A", 1)).requestFocus() }
+        compose.runOnIdle { secondEntryRequester.requestFocus() }
         val secondA = compose.onAllNodesWithText("Song A")[1]
         secondA.performKeyInput { pressKey(Key.DirectionRight) }
         compose.onAllNodesWithContentDescription("Add to favorites")[2]
@@ -434,7 +434,7 @@ class ContextMenuFocusReturnTest {
         return removals
     }
 
-    private val keeper = FocusKeeper()
+    private val secondEntryRequester = FocusRequester()
 
     @Test
     fun pickerRetryKeepsFocusDuringLoadingAndAfterRecovery() {
@@ -559,7 +559,8 @@ class ContextMenuFocusReturnTest {
                                 track = track,
                                 isCurrent = false,
                                 onClick = {},
-                                focusKeeper = keeper,
+                                contentModifier = if (i == 2) Modifier.focusRequester(secondEntryRequester) else Modifier,
+                                menuInvoker = secondEntryRequester.takeIf { i == 2 },
                                 favorite = false,
                                 onToggleFavorite = {},
                                 focusId = trackRowFocusId(track.id, occurrence),

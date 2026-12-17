@@ -74,6 +74,8 @@ internal class FocusCoordinator(private val candidateTimeoutMs: Long = 250) {
 
     fun isModal(id: ScopeId?): Boolean = scopes[id]?.contract?.kind == ScopeKind.Modal
 
+    fun isRail(id: ScopeId?): Boolean = scopes[id]?.contract?.kind == ScopeKind.Rail
+
     fun registerScope(id: ScopeId, window: String, contract: FocusContract, state: ContentState) {
         check(scopes.putIfAbsent(id, Scope(window, contract, state)) == null)
         if (contract.kind == ScopeKind.Modal) {

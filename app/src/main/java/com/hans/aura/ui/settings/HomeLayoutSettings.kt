@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.MaterialTheme
@@ -26,7 +25,6 @@ import com.hans.aura.data.HomeSection
 import com.hans.aura.ui.common.ContextAction
 import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuSpec
-import com.hans.aura.ui.common.FocusKeeper
 import com.hans.aura.ui.common.contextMenuKeys
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
@@ -53,7 +51,6 @@ private fun title(section: HomeSection): Int = when (section) {
 @Composable
 internal fun HomeLayoutSettings(layout: HomeLayout) {
     val resources = LocalResources.current
-    val focusKeeper = remember { FocusKeeper() }
     val bringers = remember { HomeSection.entries.associateWith { BringIntoViewRequester() } }
     var moved by remember { mutableStateOf<HomeSection?>(null) }
 
@@ -99,7 +96,6 @@ internal fun HomeLayoutSettings(layout: HomeLayout) {
         layout.order.forEach { section ->
             key(section) {
                 val shown = layout.shows(section)
-                val requester = focusKeeper.requesterFor(section.key)
                 SettingsToggleRow(
                     title = stringResource(title(section)),
                     subtitle = when (section) {
@@ -111,10 +107,8 @@ internal fun HomeLayoutSettings(layout: HomeLayout) {
                     focusKey = "home_layout:${section.key}",
                     modifier = Modifier
                         .bringIntoViewRequester(bringers.getValue(section))
-                        .focusRequester(requester)
                         .contextMenuKeys(
-                            if (section == HomeSection.HERO) null else ({ openMoveMenu(section) }),
-                            requester
+                            if (section == HomeSection.HERO) null else ({ openMoveMenu(section) })
                         ),
                     titleColor = if (shown) TextPrimary else TextSecondary,
                     onToggle = { HomeLayouts.update(layout.toggled(section)) }

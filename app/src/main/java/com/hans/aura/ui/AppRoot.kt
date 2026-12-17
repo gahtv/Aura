@@ -48,7 +48,6 @@ import com.hans.aura.ui.collection.ArtistScreen
 import com.hans.aura.ui.collection.CollectionScreen
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.LocalOverlayReturnGroups
-import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.ui.common.PlaybackErrorBanner
@@ -60,8 +59,6 @@ import com.hans.aura.ui.common.LocalArtworkCorners
 import com.hans.aura.ui.common.ArtworkCorners
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.CoordinatedFocusScope
-import com.hans.aura.ui.common.LocalFocusRuntime
-import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.genres.GenreScreen
 import com.hans.aura.ui.genres.GenresScreen
@@ -76,7 +73,6 @@ import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.queue.QueueScreen
 import com.hans.aura.ui.search.SearchScreen
 import com.hans.aura.ui.settings.SettingsScreen
-import com.hans.aura.ui.settings.settingsId
 import com.hans.aura.ui.shell.DebugWiring
 import com.hans.aura.ui.shell.MirrorWiring
 import com.hans.aura.ui.shell.NavigationRailLayout
@@ -171,11 +167,11 @@ fun AppRoot() {
                     runCatchingCancellable { SourceQueries.item(req.itemId) }
                         .onSuccess { item ->
                             when (item) {
-                                is Artist -> nav.jumpTo(Screen.Artist(item), bumpFocus = true)
+                                is Artist -> nav.jumpTo(Screen.Artist(item))
                                 is Track -> player.playQueue(listOf(item), 0, resume = false)
-                                is com.hans.aura.model.Album -> nav.jumpTo(Screen.Collection(item), bumpFocus = true)
-                                is com.hans.aura.model.Playlist -> nav.jumpTo(Screen.Collection(item), bumpFocus = true)
-                                is com.hans.aura.model.Genre -> nav.jumpTo(Screen.Collection(item), bumpFocus = true)
+                                is com.hans.aura.model.Album -> nav.jumpTo(Screen.Collection(item))
+                                is com.hans.aura.model.Playlist -> nav.jumpTo(Screen.Collection(item))
+                                is com.hans.aura.model.Genre -> nav.jumpTo(Screen.Collection(item))
                                 null -> Unit
                             }
                         }
@@ -258,14 +254,13 @@ fun AppRoot() {
     val railContentFocus = remember { FocusRequester() }
     val railFocus = remember { FocusRequester() }
     val destFocus = remember { FocusRequester() }
-    var openSettingsFromHome by remember { mutableStateOf(false) }
     val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
     val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
         com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
         pairingRequest != null
 
     CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(destFocus, railContentFocus, contentFocus)) {
-    FocusHandoffHost(
+    Box(
         Modifier
             .fillMaxSize()
             .background(Canvas)
@@ -293,7 +288,8 @@ fun AppRoot() {
                 playback = rememberRailPlayback(player, SourceQueries.session()?.serverUrl),
                 artworkTransition = this@SharedTransitionLayout,
                 shareRailArtwork = nav.shareRailArtwork,
-                nowPlayingFocusTick = nav.railFocusTick,
+                railReturnFrom = nav.railReturnFrom,
+                onRailReturn = nav::consumeRailReturn,
                 contentFocus = railContentFocus,
                 railFocus = railFocus,
                 onSelect = { destination ->
@@ -333,14 +329,6 @@ fun AppRoot() {
                             val screen = entry.screen
                             val active = entry == nav.topEntry
                             val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
-                            var entryFocusTick by remember {
-                                mutableIntStateOf(if (screen == Screen.Home) 0 else nav.contentFocusTick)
-                            }
-                            var entryPendingFocus by remember { mutableStateOf(screen != Screen.Home && nav.pendingFocus) }
-                            if (active && screen != Screen.Home) {
-                                entryFocusTick = nav.contentFocusTick
-                                entryPendingFocus = nav.pendingFocus
-                            }
                             val renderDestination: @Composable () -> Unit = {
                                 val artworkSource = rememberSaveable { mutableStateOf<Long?>(null) }
                                 CompositionLocalProvider(
@@ -360,9 +348,6 @@ fun AppRoot() {
                                     ) {
                                         DestinationFocusGate(
                                             active,
-                                            restoreFocus = screen != Screen.Home && !screen.usesBrowseFocus() &&
-                                                screen !is Screen.Collection && screen !is Screen.Artist &&
-                                                screen != Screen.NowPlaying && screen != Screen.Queue,
                                             focusRequester = if (active) destFocus else null
                                         ) {
                                             DestinationHost(
@@ -370,8 +355,6 @@ fun AppRoot() {
                                                 player = player,
                                                 nav = nav,
                                                 top = screen,
-                                                focusTick = entryFocusTick,
-                                                pendingFocus = entryPendingFocus,
                                                 nowPlayingFromRail = entry.openedFromRail && nav.shareRailArtwork,
                                                 endSession = exitSession,
                                                 onSwitchProfile = onSwitchProfile,
@@ -379,7 +362,6 @@ fun AppRoot() {
                                                 onRefreshKey = sessionViewModels::bumpRefreshKey,
                                                 homeFocusSuspended = modalOverlayOpen || playbackError != null,
                                                 onOpenSettingsFromHome = {
-                                                    openSettingsFromHome = true
                                                     nav.push(Screen.Settings)
                                                 }
                                             )
@@ -388,17 +370,6 @@ fun AppRoot() {
                                 }
                             }
                             CoordinatedFocusScope(entry, ScopeKind.Destination, active) {
-                                if (active && screen == Screen.Settings && openSettingsFromHome) {
-                                    val runtime = LocalFocusRuntime.current
-                                    val focusScope = LocalFocusScope.current
-                                    LaunchedEffect(runtime, focusScope) {
-                                        if (runtime != null && focusScope != null) {
-                                            androidx.compose.runtime.withFrameNanos { }
-                                            runtime.enter(settingsId(focusScope, "again"))
-                                        }
-                                        openSettingsFromHome = false
-                                    }
-                                }
                                 if (isTabRoot) {
                                     tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
                                         CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
@@ -513,17 +484,12 @@ private fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
 }
 
 /** The one place a [Screen] turns into a screen composable. */
-private fun Screen.usesBrowseFocus() =
-    NavSpec.isLibraryScreen(this) || this == Screen.Liked || this == Screen.Genres || this is Screen.Genre
-
 @Composable
 private fun DestinationHost(
     app: AuraApp,
     player: PlayerConnection,
     nav: com.hans.aura.ui.nav.NavState,
     top: Screen,
-    focusTick: Int,
-    pendingFocus: Boolean,
     nowPlayingFromRail: Boolean,
     endSession: (com.hans.aura.ui.shell.SessionExit) -> Unit,
     onSwitchProfile: (com.hans.aura.data.Session) -> Unit,
@@ -575,7 +541,6 @@ private fun DestinationHost(
         Screen.Search -> SearchScreen(
             app = app,
             player = player,
-            focusTick = if (pendingFocus) 0 else focusTick,
             onBack = actions::onBack,
             onOpenCollection = actions::onOpenCollection,
             onOpenArtist = actions::onOpenArtist,

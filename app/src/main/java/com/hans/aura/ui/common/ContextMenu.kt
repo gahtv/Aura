@@ -76,8 +76,7 @@ data class ContextMenuSpec(
 object ContextMenuHost {
     var current by mutableStateOf<ContextMenuSpec?>(null)
     var pickerTracks by mutableStateOf<List<Track>?>(null)
-    // The focusable that long-pressed the menu open (its OWN requester, the
-    // row/card focusKeeper entry). Dismissal hands focus straight back to it:
+    // The focusable that long-pressed the menu open. Dismissal returns to it:
     // cleared focus used to fall to the nav rail, which expands on focus
     // (user-reported now that the rail stays pinned while overlays are up).
     var lastInvoker: FocusRequester? = null
@@ -126,7 +125,7 @@ object ContextMenuHost {
  */
 fun Modifier.contextMenuKeys(
     onLongPress: (() -> Unit)?,
-    // The long-pressed node's own focus requester (its focusKeeper entry).
+    // The long-pressed node's own focus requester.
     // Recorded when the long-press fires so menu dismissal can hand focus
     // straight back; null for non-menu long-presses (e.g. remove chips).
     invoker: FocusRequester? = null,

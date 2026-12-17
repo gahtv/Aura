@@ -79,7 +79,7 @@ fun ArtworkCard(
     serverUrl: String,
     size: Dp,
     badge: String? = null,
-    focusKeeper: FocusKeeper? = null,
+    menuInvoker: FocusRequester? = null,
     onFocused: ((String) -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     // Liked state for album cards (null = draw no heart, e.g. artists).
@@ -119,13 +119,11 @@ fun ArtworkCard(
             .width(size)
             .zIndex(if (focused) 2f else 0f)
             .then(
-                if (focusKeeper != null) {
-                    Modifier.focusRequester(focusKeeper.requesterFor(item.id))
-                } else Modifier
+                if (menuInvoker != null) Modifier.focusRequester(menuInvoker) else Modifier
             )
             .contextMenuKeys(
                 onLongPress,
-                focusKeeper?.requesterFor(item.id),
+                menuInvoker,
                 openOnMenuKey = item is Album || item is Track
             )
             .onFocusChanged {
@@ -278,7 +276,6 @@ fun TrackRow(
     isCurrent: Boolean,
     onClick: () -> Unit,
     atmos: Boolean = false,
-    focusKeeper: FocusKeeper? = null,
     onFocused: ((String) -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
@@ -326,12 +323,7 @@ fun TrackRow(
             modifier = contentModifier
                 .focusTraceItem("track_row", focusId)
                 .weight(1f)
-                .then(
-                    if (focusKeeper != null) {
-                        Modifier.focusRequester(focusKeeper.requesterFor(focusId))
-                    } else Modifier
-                )
-                .contextMenuKeys(onLongPress, menuInvoker ?: focusKeeper?.requesterFor(focusId), openOnMenuKey = true)
+                .contextMenuKeys(onLongPress, menuInvoker, openOnMenuKey = true)
                 .onFocusChanged {
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused?.invoke(focusId)
@@ -495,7 +487,6 @@ fun ItemShelf(
     title: String,
     items: List<MediaItem>?,
     serverUrl: String,
-    focusKeeper: FocusKeeper? = null,
     onFocused: (String) -> Unit,
     onOpen: (MediaItem, Int) -> Unit,
     size: Dp = AuraSizes.shelfCardWidth,
@@ -593,7 +584,6 @@ fun ItemShelf(
                         serverUrl = serverUrl,
                         size = size,
                         badge = badgeFor?.invoke(item),
-                        focusKeeper = focusKeeper,
                         onFocused = onFocused,
                         animate = item is Album && idx in animatableRange,
                         // Earlier cards outrank later ones, so the budget keeps

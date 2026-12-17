@@ -47,6 +47,7 @@ import com.hans.aura.data.VisualizerStyle
 import com.hans.aura.model.VolumeNormalization
 import com.hans.aura.ui.common.ConfirmDialog
 import com.hans.aura.ui.common.FocusMaterializer
+import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.library.SortPill
@@ -98,6 +99,14 @@ fun SettingsScreen(
     var confirm by remember { mutableStateOf<String?>(null) }
     val runtime = LocalFocusRuntime.current
     val focusScope = LocalFocusScope.current
+    val active = LocalDestinationActive.current
+    val windowActive = runtime?.isWindowActive == true
+    LaunchedEffect(runtime, focusScope, active, windowActive) {
+        if (runtime != null && focusScope != null && active && windowActive) {
+            androidx.compose.runtime.withFrameNanos { }
+            runtime.enterDestinationIfUnfocused(settingsId(focusScope, "again"))
+        }
+    }
     fun dismissConfirm() {
         confirm = null
     }

@@ -3,7 +3,6 @@ package com.hans.aura.ui
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -42,11 +41,11 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
-import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.FocusRecovery
 import com.hans.aura.ui.common.FocusHandoffHost
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.InitialFocusOnPush
@@ -58,7 +57,6 @@ import com.hans.aura.ui.common.RegionId
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.common.TargetKey
 import com.hans.aura.ui.common.coordinatedFocusTarget
-import com.hans.aura.ui.common.RestoreFocusOnBack
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
 import com.hans.aura.ui.shell.RailDestination
@@ -209,7 +207,8 @@ class NavigationRailTest {
                     selected = RailDestination.forStack(nav.stack),
                     playback = null,
                     onSelect = { nav.openNowPlaying(fromRail = true) },
-                    nowPlayingFocusTick = nav.railFocusTick
+                    railReturnFrom = nav.railReturnFrom,
+                    onRailReturn = nav::consumeRailReturn
                 ) { }
             }
         }
@@ -220,7 +219,7 @@ class NavigationRailTest {
         compose.runOnIdle {
             assertTrue(nav.topEntry.openedFromRail)
             nav.pop()
-            assertEquals(0, nav.focusTick)
+            assertTrue(nav.railReturnFrom?.openedFromRail == true)
         }
         nowPlaying.assertIsFocused()
     }
@@ -228,12 +227,13 @@ class NavigationRailTest {
     @Test
     fun navDisplayBackReturnsToNowPlayingRailInsteadOfRememberedContent() {
         val nav = NavState()
+        val runtime = FocusRuntime()
         nav.openNowPlaying()
         nav.pop()
-        assertEquals(1, nav.focusTick)
+        assertEquals(null, nav.railReturnFrom)
         compose.setContent {
             AuraTheme {
-                FocusHandoffHost {
+                CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                     SharedTransitionLayout {
                         NavigationRailLayout(
                             showRail = nav.top != Screen.NowPlaying,
@@ -241,7 +241,8 @@ class NavigationRailTest {
                             playback = null,
                             onSelect = { nav.openNowPlaying(fromRail = true) },
                             insetContent = false,
-                            nowPlayingFocusTick = nav.railFocusTick
+                            railReturnFrom = nav.railReturnFrom,
+                            onRailReturn = nav::consumeRailReturn
                         ) {
                             val transition = {
                                 fadeIn(AuraMotion.scheme.fastEffectsSpec()) togetherWith
@@ -258,21 +259,20 @@ class NavigationRailTest {
                                     NavEntry(entry) {
                                         val active = nav.topEntry == entry
                                         CompositionLocalProvider(LocalDestinationActive provides active) {
-                                            DestinationFocusGate(active) {
-                                                val focus = remember { FocusRequester() }
-                                                val isNowPlaying = entry.screen == Screen.NowPlaying
-                                                Button(onClick = {}, modifier = Modifier.padding(start = 250.dp).focusRequester(focus)) {
-                                                    Text(if (isNowPlaying) "Pause" else "Glass Tides")
-                                                }
-                                                InitialFocusOnPush(isNowPlaying, focus)
-                                                if (!isNowPlaying) {
-                                                    val transition = LocalNavAnimatedContentScope.current?.transition
-                                                    RestoreFocusOnBack(
-                                                        nav.contentFocusTick,
-                                                        focus,
-                                                        ready = transition?.currentState == EnterExitState.Visible &&
-                                                            !transition.isRunning
-                                                    )
+                                            CoordinatedFocusScope(entry, ScopeKind.Destination, active) {
+                                                DestinationFocusGate(active) {
+                                                    val runtime = checkNotNull(LocalFocusRuntime.current)
+                                                    val scope = checkNotNull(LocalFocusScope.current)
+                                                    val target = FocusId(scope, RegionId("test"), TargetKey("entry"))
+                                                    val isNowPlaying = entry.screen == Screen.NowPlaying
+                                                    FocusRecovery(runtime, scope, listOf(target))
+                                                    Button(
+                                                        onClick = {},
+                                                        modifier = Modifier.padding(start = 250.dp)
+                                                            .coordinatedFocusTarget(runtime, target) { Edge.Unmapped }
+                                                    ) {
+                                                        Text(if (isNowPlaying) "Pause" else "Glass Tides")
+                                                    }
                                                 }
                                             }
                                         }
@@ -285,15 +285,21 @@ class NavigationRailTest {
             }
         }
 
-        val home = compose.onNodeWithText("Glass Tides")
-        home.performSemanticsAction(SemanticsActions.RequestFocus)
-        home.performKeyInput { pressKey(Key.DirectionLeft) }
-        val nowPlaying = compose.onNodeWithContentDescription("Now Playing")
-        nowPlaying.performSemanticsAction(SemanticsActions.RequestFocus)
-        nowPlaying.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.onNodeWithText("Pause").assertIsFocused()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        nowPlaying.assertIsFocused()
+        try {
+            compose.runOnIdle { runtime.windowActive(true) }
+            val home = compose.onNodeWithText("Glass Tides")
+            home.performSemanticsAction(SemanticsActions.RequestFocus)
+            home.performKeyInput { pressKey(Key.DirectionLeft) }
+            val nowPlaying = compose.onNodeWithContentDescription("Now Playing")
+            nowPlaying.performSemanticsAction(SemanticsActions.RequestFocus)
+            nowPlaying.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("Pause").assertIsFocused()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            nowPlaying.assertIsFocused()
+            compose.runOnIdle { assertEquals(null, nav.railReturnFrom) }
+        } finally {
+            compose.runOnIdle { runtime.close() }
+        }
     }
 
     @Test

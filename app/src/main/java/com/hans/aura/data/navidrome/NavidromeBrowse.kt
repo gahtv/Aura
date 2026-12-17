@@ -81,7 +81,11 @@ internal class NavidromeBrowse(
                 limit = size
             )
         }
-        val mergeOrder = if (type == "byYear") query.sortOrder else "Ascending"
+        val mergeOrder = when (type) {
+            "alphabeticalByName", "alphabeticalByArtist" -> "Ascending"
+            "newest", "recent", "frequent" -> "Descending"
+            else -> query.sortOrder
+        }
         return pagedVisibleFolders(
             includeItemTypes = "MusicAlbum",
             startIndex = offset,

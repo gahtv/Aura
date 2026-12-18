@@ -402,15 +402,17 @@ internal fun HaCredentialsDialog(
 
     focus.Entry("url")
 
-    val saveAndTest: () -> Unit = saveAndTest@{
+    val saveAndTest: (Boolean) -> Unit = saveAndTest@{ moveFocusToCancel ->
         val url = serverUrl.trim()
         val tok = token.trim()
         if (busy || url.isBlank() || tok.isBlank()) return@saveAndTest
         busy = true
         feedback = null
-        // Move focus off Save before disabling it so FocusRuntime keeps an
-        // active modal target while testing and after a failed test.
-        focus.move("cancel")
+        if (moveFocusToCancel) {
+            // Move focus off Save before disabling it so FocusRuntime keeps an
+            // active modal target while testing and after a failed test.
+            focus.move("cancel")
+        }
         scope.launch {
             haVolume.testConnection(url, tok)
                 .onSuccess {
@@ -503,7 +505,7 @@ internal fun HaCredentialsDialog(
                 placeholder = "Access token",
                 secure = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                onKeyboardAction = { saveAndTest() },
+                onKeyboardAction = { saveAndTest(false) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(focus.target("token", up = "url", down = belowToken, delegate = setOf(Dpad.Left, Dpad.Right)))
@@ -519,7 +521,7 @@ internal fun HaCredentialsDialog(
                                 true
                             }
                             Key.DirectionCenter, Key.Enter -> {
-                                saveAndTest()
+                                saveAndTest(false)
                                 true
                             }
                             else -> false
@@ -537,7 +539,7 @@ internal fun HaCredentialsDialog(
             Spacer(Modifier.height(AuraSpacing.lg))
             Row(horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md)) {
                 androidx.tv.material3.Button(
-                    onClick = saveAndTest,
+                    onClick = { saveAndTest(true) },
                     enabled = saveEnabled,
                     modifier = focus.target("save", enabled = saveEnabled, up = "token", right = "cancel")
                 ) {

@@ -103,6 +103,63 @@ class HomeAssistantCredentialsFocusTest {
         }
     }
 
+    @Test
+    fun submittingFromTokenFieldWithCenterLeavesDialogOpenWithFeedback() {
+        val prevUrl = Prefs.haServerUrl
+        val prevToken = Prefs.haAccessToken
+        Prefs.haServerUrl = ""
+        Prefs.haAccessToken = ""
+
+        val runtime = FocusRuntime()
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(401).setBody("401: Unauthorized"))
+        server.start()
+        val controller = HomeAssistantVolumeController(client = HomeAssistantClient())
+        var dismissed = false
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        HaCredentialsDialog(
+                            haVolume = controller,
+                            onDismiss = { dismissed = true }
+                        )
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+
+            val fields = compose.onAllNodes(hasSetTextAction())
+            val urlField = fields[0]
+            val tokenField = fields[1]
+
+            urlField.assertIsFocused()
+            urlField.performTextInput(server.url("/").toString().trimEnd('/'))
+
+            dpad(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
+            tokenField.assertIsFocused()
+            tokenField.performTextInput("bad-token")
+
+            // Press and release Center directly from the token field: release must
+            // not land on Cancel and dismiss the dialog.
+            tokenField.performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Could not reach Home Assistant", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            assertFalse("Dialog must stay open when submitting from token field", dismissed)
+            tokenField.assertIsFocused()
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            controller.close()
+            server.shutdown()
+            Prefs.haServerUrl = prevUrl
+            Prefs.haAccessToken = prevToken
+        }
+    }
+
     private fun dpad(runtime: FocusRuntime, keyCode: Int) {
         compose.runOnIdle {
             runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, keyCode)) { false }

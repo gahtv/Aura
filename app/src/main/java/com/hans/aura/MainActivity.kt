@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.AppIntents
 import com.hans.aura.ui.AppRoot
@@ -72,7 +73,13 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // First of all: the key that ends the screensaver does nothing else, so
         // neither its press nor its release can move focus underneath.
-        screensaver.onKey(event, (application as AuraApp).container.player.value)?.let { return it }
+        screensaver.onKey(event, (application as AuraApp).container.player.value)?.let { handled ->
+            if (handled) return true
+            // Screensaver left the key to the platform (e.g. volume keys). Give
+            // opt-in Home Assistant volume key capture a chance to consume it
+            // without waking the screensaver or leaking to the screen underneath.
+            return dispatchCapturedVolumeKey(event)
+        }
         return if (BuildConfig.DEBUG) {
             FocusTrace.withKey(event) { focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) } }
         } else focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) }
@@ -96,35 +103,48 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
+        if (dispatchCapturedVolumeKey(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun dispatchCapturedVolumeKey(event: KeyEvent): Boolean {
         // Opt-in hardware volume key capture (HA bridge); off by default so the
         // OS/CEC passthrough keeps owning the volume keys.
         val ha = (application as? AuraApp)?.container?.haVolumeController
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (ha?.canHandleVolumeStep() == true) {
-                        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
-                        capturedVolumeKeys.add(event.keyCode)
-                        return true
-                    }
-                } else if (event.action == KeyEvent.ACTION_UP) {
-                    if (capturedVolumeKeys.remove(event.keyCode)) return true
+        return handleCapturedVolumeKey(event, ha, capturedVolumeKeys)
+    }
+}
+
+internal fun handleCapturedVolumeKey(
+    event: KeyEvent,
+    ha: HomeAssistantVolumeController?,
+    capturedVolumeKeys: MutableSet<Int>
+): Boolean {
+    when (event.keyCode) {
+        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (ha?.canHandleVolumeStep() == true) {
+                    if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
+                    capturedVolumeKeys.add(event.keyCode)
+                    return true
                 }
-            }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (ha?.canHandleMute() == true) {
-                        if (event.repeatCount == 0) ha.toggleMute()
-                        capturedVolumeKeys.add(event.keyCode)
-                        return true
-                    }
-                } else if (event.action == KeyEvent.ACTION_UP) {
-                    if (capturedVolumeKeys.remove(event.keyCode)) return true
-                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                if (capturedVolumeKeys.remove(event.keyCode)) return true
             }
         }
-        return super.dispatchKeyEvent(event)
+        KeyEvent.KEYCODE_VOLUME_MUTE -> {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (ha?.canHandleMute() == true) {
+                    if (event.repeatCount == 0) ha.toggleMute()
+                    capturedVolumeKeys.add(event.keyCode)
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                if (capturedVolumeKeys.remove(event.keyCode)) return true
+            }
+        }
     }
+    return false
 }
 
 /**

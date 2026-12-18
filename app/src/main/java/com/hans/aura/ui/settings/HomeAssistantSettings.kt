@@ -408,6 +408,9 @@ internal fun HaCredentialsDialog(
         if (busy || url.isBlank() || tok.isBlank()) return@saveAndTest
         busy = true
         feedback = null
+        // Move focus off Save before disabling it so FocusRuntime keeps an
+        // active modal target while testing and after a failed test.
+        focus.move("cancel")
         scope.launch {
             haVolume.testConnection(url, tok)
                 .onSuccess {

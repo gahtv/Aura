@@ -37,7 +37,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.util.ReflectionHelpers
-import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** Every way a queue can be filled must hand the server's loudness data to the player. */
 @RunWith(RobolectricTestRunner::class)
@@ -185,12 +184,8 @@ class QueueLoudnessTest {
             assertEquals(1f, player.volume)
             val remote = ReflectionHelpers.getField<PlaybackRemote>(service.get(), "remote")
             for ((index, command) in listOf("PlayNow", "PlayNext", "PlayLast").withIndex()) {
-                ReflectionHelpers.callInstanceMethod<Unit>(
-                    remote, "handle",
-                    ClassParameter.from(
-                        String::class.java,
-                        """{"MessageType":"Play","Data":{"ItemIds":["cast"],"PlayCommand":"$command"}}"""
-                    )
+                remote.handle(
+                    """{"MessageType":"Play","Data":{"ItemIds":["cast"],"PlayCommand":"$command"}}"""
                 )
                 awaitMain(command) { player.mediaItemCount == index + 1 }
             }

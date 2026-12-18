@@ -16,6 +16,10 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+# Home Assistant REST/WebSocket DTOs (kotlinx.serialization reflective surface)
+-keep class com.hans.aura.data.ha.** { *; }
+-keep class com.hans.aura.data.ha.**$$serializer { *; }
+
 # Media3 session AIDL/callbacks are reflection-sensitive
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**

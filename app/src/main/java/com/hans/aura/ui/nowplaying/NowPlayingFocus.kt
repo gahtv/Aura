@@ -13,7 +13,8 @@ internal class NowPlayingFocus(
     private val lyrics: Boolean,
     private val hasPeek: Boolean,
     private val lyricEntry: FocusId?,
-    private val timingEntry: FocusId?
+    private val timingEntry: FocusId?,
+    hasVolume: Boolean = false
 ) {
     private val header = buildList {
         addAll(listOf("back", "queue"))
@@ -31,6 +32,7 @@ internal class NowPlayingFocus(
         addAll(listOf("shuffle", "repeat"))
         if (hasTrack) addAll(listOf("favorite", "radio"))
         add("dim")
+        if (hasVolume) add("volume")
     }
 
     fun eligible(key: String) = key in header || (!lyrics && (key in details || key in transport || key in toggles))

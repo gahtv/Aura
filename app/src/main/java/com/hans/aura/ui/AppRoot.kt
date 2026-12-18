@@ -48,6 +48,7 @@ import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.LocalArtworkCorners
 import com.hans.aura.ui.common.LocalArtworkSource
+import com.hans.aura.ui.common.VolumeHudOverlay
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalArtworkVisibility
 import com.hans.aura.ui.common.LocalDestinationActive
@@ -72,6 +73,7 @@ import com.hans.aura.ui.shell.rememberRailPlayback
 import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraSizes
+import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.Canvas
 
 /**
@@ -273,6 +275,16 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
                             }
                         }
                     }
+                    // Home Assistant volume HUD pill: non-focusable readout that pops on
+                    // volume interactions and fades 2.5 s later. Drawn BEFORE the error
+                    // banner / context menus / pairing prompt so real overlays always sit
+                    // on top, and it carries no focusable content so it never steals D-pad focus.
+                    VolumeHudOverlay(
+                        app.container.haVolumeController,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
+                    )
                     playbackError?.let { error ->
                         PlaybackErrorBanner(
                             error = error,

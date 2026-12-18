@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import com.hans.aura.data.DeviceNames
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
 import io.ktor.http.HttpStatusCode
@@ -39,7 +40,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * Lifecycle: [init] from the app container, [start] from the Activity, [bind]
  * the Activity for synthetic input and [bindPlayer] once a player exists;
- * [unbind] / [unbindPlayer] clear those references on disposal.
+ * [unbind] / [unbindPlayer] clear those references on disposal. The Home
+ * Assistant volume controller is bridged through [bindVolume]/[unbindVolume].
  */
 object MirrorServer {
     private const val PORT = 8099
@@ -87,6 +89,9 @@ object MirrorServer {
 
     @Volatile private var player: com.hans.aura.ui.player.PlayerConnection? = null
 
+    /** Home Assistant volume controller bridged into `/state` and `/control`. */
+    @Volatile private var haVolume: HomeAssistantVolumeController? = null
+
     /** Null until the app container has built the library behind it. */
     @Volatile var smartPlaylists: SmartPlaylistFeed? = null
 
@@ -119,6 +124,16 @@ object MirrorServer {
     /** Release [p] when its owner disposes it (Activity UI disposal). */
     fun unbindPlayer(p: com.hans.aura.ui.player.PlayerConnection) {
         if (player === p) player = null
+    }
+
+    /** Bind the HA volume controller exposed to the mirror link. */
+    fun bindVolume(controller: HomeAssistantVolumeController) {
+        haVolume = controller
+    }
+
+    /** Release [controller] when its owner disposes it; a newer binding is kept. */
+    fun unbindVolume(controller: HomeAssistantVolumeController) {
+        if (haVolume === controller) haVolume = null
     }
 
     fun deviceName(): String = DeviceNames.get()
@@ -246,8 +261,11 @@ object MirrorServer {
                 request(query["screen"] ?: "home", query["itemId"])
                 call.respondMirror(HttpStatusCode.NoContent)
             }
-            MirrorEndpoint.CONTROL ->
-                call.respondMirror(mirrorStatus(control(query["action"] ?: "", query)))
+            MirrorEndpoint.CONTROL -> {
+                val status = control(query["action"] ?: "", query)
+                val body = if (status == 409) HA_VOLUME_DISABLED_JSON else ""
+                call.respondMirror(mirrorStatus(status), body)
+            }
             MirrorEndpoint.INPUT -> {
                 val key = query["key"] ?: ""
                 val ok = handleInput(key)
@@ -314,35 +332,12 @@ object MirrorServer {
     }
 
     private fun stateJson(): String =
-        stateJson(deviceName(), _state.value, queue, queueIndex, player)
+        stateJson(deviceName(), _state.value, queue, queueIndex, player, haVolume?.state?.value)
 
     // ---------------- playback / input ----------------
 
-    private fun control(action: String, query: Map<String, String>): Boolean {
-        val p = player ?: return false
-        if (action !in CONTROL_ACTIONS) return false
-
-        // Every PlayerConnection call must happen on the main thread — Media3
-        // throws "Player is accessed on the wrong thread" from an HTTP worker,
-        // and the request would hang instead of answering.
-        main.post {
-            runCatching {
-                when (action) {
-                    "play" -> if (!p.isPlaying.value) p.playPause()
-                    "pause" -> if (p.isPlaying.value) p.playPause()
-                    "playpause" -> p.playPause()
-                    "next" -> p.next()
-                    "prev" -> p.previous()
-                    "seek" -> query["position"]?.toLongOrNull()?.let { p.seekTo(it) }
-                    "skip" -> query["index"]?.toIntOrNull()?.let { p.skipToQueue(it) }
-                    "shuffle" -> query["on"]?.let { p.setShuffle(it == "true") }
-                    "repeat" -> query["mode"]?.toIntOrNull()?.let { p.setRepeat(it) }
-                }
-            }.onFailure { AuraLog.w(AuraTag.MIRROR, "control $action failed: ${it.message}") }
-        }
-        AuraLog.i(AuraTag.MIRROR, "control $action")
-        return true
-    }
+    private fun control(action: String, query: Map<String, String>): Int =
+        mirrorControl(action, query, player, haVolume, main)
 
     private fun dispatchKey(code: Int): Boolean {
         val activity = activityRef?.get() ?: return false
@@ -354,7 +349,7 @@ object MirrorServer {
     }
 
     private fun handleInput(key: String): Boolean {
-        if (key == "playpause") return control("playpause", emptyMap())
+        if (key == "playpause") return control("playpause", emptyMap()) == 204
         // "home" is app-level: Android's HOME needs a system permission, and
         // leaving Aura is never what a music remote means by home.
         if (key == "home") {

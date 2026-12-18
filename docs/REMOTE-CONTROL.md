@@ -48,9 +48,16 @@ Arguments are strings. Repeat values are `RepeatNone`, `RepeatOne`, `RepeatAll`.
 Aura reports playback state back to Jellyfin so senders can track it.
 
 Aura advertises `Play`, `Playstate`, `DisplayMessage`, `SetRepeatMode` and
-`SetShuffleQueue`, but **does not currently handle DisplayMessage**. Volume commands
-are deliberately ignored: drive the AVR, not Aura. Do not rely on Jellyfin's session
-queue as Aura's live queue; use the mirror link below.
+`SetShuffleQueue`, but **does not currently handle DisplayMessage**. Media3 playback
+always stays at unity gain (`player.volume = 1f`) to preserve bit-perfect Dolby Atmos
+passthrough. By default, Jellyfin volume commands are ignored; when **Settings → Home
+Assistant volume** is enabled with **Bridge Jellyfin remote volume** on, Aura also
+advertises the volume commands supported by the configured Home Assistant
+`media_player` entity and forwards them to it: `SetVolume`, `VolumeUp` and
+`VolumeDown` for volume-set entities (`VolumeUp`/`VolumeDown` only for step-only
+entities), and `ToggleMute`, `Mute` and `Unmute` for mute-capable entities.
+Capabilities are re-posted when the entity hydrates or changes target. Do not rely on
+Jellyfin's session queue as Aura's live queue; use the mirror link below.
 
 ## 2. Mirror link
 
@@ -96,7 +103,11 @@ GET /state
    "lyrics":true,"playing":true,"positionMs":4193,"durationMs":210000,
    "trackId":"…","trackTitle":"Vanessa","trackArtist":"…",
    "queue":[{"id":"…","title":"Vanessa","artist":"…"}],
-   "queueIndex":0,"shuffle":false,"repeat":0}
+   "queueIndex":0,"shuffle":false,"repeat":0,
+   "volume":{"enabled":true,"available":true,"connected":true,
+             "entityId":"media_player.living_room_avr","name":"Living Room AVR",
+             "level":0.42,"muted":false,
+             "supportsSet":true,"supportsStep":true,"supportsMute":true}}
 
 POST /navigate?screen=collection&itemId=<id>  -> 204
 ```
@@ -144,9 +155,15 @@ POST /input?key=down
 
 Control actions: `play`, `pause`, `playpause`, `next`, `prev`, `seek&position=<ms>`,
 `skip&index=<n>`, `shuffle&on=true|false`, `repeat&mode=0|1|2` (off/one/all).
+When Home Assistant volume bridging is enabled, `/control` also accepts
+`volume_up`, `volume_down`, `volume_mute` (optional `&muted=true|false`, else toggle),
+`volume_set&level=<0.0..1.0>` (canonical fraction, clamped) or
+`volume_set&percent=<0..100>` (divided by 100 and clamped; takes precedence if both are
+given), returning `409 {"error":"ha_volume_disabled"}` when the HA bridge is disabled or
+unconfigured.
 Commands are posted to the main thread. A recognised action with a bound player returns
 204 even if a required numeric argument is missing/invalid or execution later fails;
-unknown actions or no player return 400. There is no mirror stop or volume action.
+unknown actions or no player return 400. There is no mirror stop action.
 
 Input keys: `up`, `down`, `left`, `right`, `select`, `back`, `playpause`, `home`.
 They dispatch in-app Android key events, without ADB. `home` navigates to Aura Home,

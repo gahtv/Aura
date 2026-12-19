@@ -12,6 +12,8 @@ okhttp = "4.12.0"
 serializationJson = "1.7.3"
 retrofitSerializationConverter = "1.0.0"
 ktor = "3.3.0"
+# 4.2.22 keeps VarHandle code out of the buffer classes, so they load on Android 11 and 12.
+netty = "4.2.22.Final"
 lifecycle = "2.11.1"
 navigation3 = "1.2.2"
 coroutines = "1.9.0"
@@ -61,6 +63,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 retrofit-kotlinx-serialization-converter = { module = "com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter", version.ref = "retrofitSerializationConverter" }
 ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
 ktor-server-netty = { module = "io.ktor:ktor-server-netty", version.ref = "ktor" }
+netty-bom = { module = "io.netty:netty-bom", version.ref = "netty" }
 
 # --- Lifecycle / coroutines / navigation ---
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }

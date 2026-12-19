@@ -144,6 +144,7 @@ dependencies {
     implementation(libs.retrofit.kotlinx.serialization.converter)
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)
+    implementation(platform(libs.netty.bom))
 
     // Lifecycle / coroutines / navigation
     implementation(libs.androidx.lifecycle.viewmodel.compose)

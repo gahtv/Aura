@@ -1,15 +1,24 @@
 # Review guidelines
 
-Instructions for Devin Review and other automated reviewers of Aura, a Kotlin /
+Instructions for automated and human reviewers of Aura, a Kotlin /
 Compose TV music player for Android TV supporting Jellyfin, Navidrome (OpenSubsonic),
 and Plex Media Server. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 gives the reasons behind each rule below; [CONTRIBUTING.md](CONTRIBUTING.md) has the
 ground rules. When this file and the code disagree, flag the disagreement and don't
 pick a side.
 
+Failure in this repo means breaking E-AC-3 JOC Dolby Atmos passthrough, crashing
+Media3 on a non-main thread, leaking credentials or LAN mirror tokens, or trapping
+10-foot D-pad focus. That is always Important.
+
 Aura is AI-written and has had no security review (see [AI_USAGE.md](AI_USAGE.md)),
 so look at what the diff actually does instead of trusting its commit messages.
-Report correctness bugs before style issues.
+Report correctness bugs before style issues:
+
+- Every claim about behavior needs a file and line (`path:line`) as evidence.
+- If a bug is part of a repeated pattern, say so, so every case gets fixed together.
+- Skip generated code, lockfiles, and anything CI (`scripts/check.sh`) already checks.
+- Style and naming are a Nit. Report five of those at most.
 
 ## How to verify
 

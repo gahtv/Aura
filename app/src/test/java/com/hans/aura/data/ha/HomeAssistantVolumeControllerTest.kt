@@ -1,5 +1,7 @@
 package com.hans.aura.data.ha
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -82,7 +84,7 @@ class HomeAssistantVolumeControllerTest {
                             val msg = json.parseToJsonElement(text).jsonObject
                             when (msg["type"]?.jsonPrimitive?.content) {
                                 "auth" -> webSocket.send("""{"type":"auth_ok"}""")
-                                "subscribe_events" -> Unit
+                                "subscribe_events" -> webSocket.send("""{"type":"result","id":1,"success":true}""")
                             }
                         }
                     })
@@ -296,7 +298,7 @@ class HomeAssistantVolumeControllerTest {
                                 val msg = json.parseToJsonElement(text).jsonObject
                                 when (msg["type"]?.jsonPrimitive?.content) {
                                     "auth" -> webSocket.send("""{"type":"auth_ok"}""")
-                                    "subscribe_events" -> Unit
+                                    "subscribe_events" -> webSocket.send("""{"type":"result","id":1,"success":true}""")
                                 }
                             }
                         }
@@ -352,7 +354,10 @@ class HomeAssistantVolumeControllerTest {
                                 val msg = json.parseToJsonElement(text).jsonObject
                                 when (msg["type"]?.jsonPrimitive?.content) {
                                     "auth" -> webSocket.send("""{"type":"auth_ok"}""")
-                                    "subscribe_events" -> serverSocket.set(webSocket)
+                                    "subscribe_events" -> {
+                                        serverSocket.set(webSocket)
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                    }
                                 }
                             }
                         }
@@ -450,5 +455,226 @@ class HomeAssistantVolumeControllerTest {
         assertNull(c.state.value.level)
         assertNull(c.state.value.muted)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `concurrent volume steps never lose updates and flush latest level`() {
+        configureServer()
+        val c = startController(activeConfig(step = 5))
+        awaitState { it.connected && it.available && it.level != null }
+
+        val threads = 8
+        val pool = Executors.newFixedThreadPool(threads)
+        val ready = CountDownLatch(threads)
+        val go = CountDownLatch(1)
+        try {
+            repeat(threads) {
+                pool.submit {
+                    ready.countDown()
+                    if (!go.await(5, TimeUnit.SECONDS)) return@submit
+                    c.volumeUp()
+                }
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS))
+            go.countDown()
+            pool.shutdown()
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertEquals(0.7f, c.state.value.level!!, 0.0001f)
+        val req = takeRequestMatching(predicate = isService("volume_set"))
+        val body = json.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals(0.7f, body["volume_level"]!!.jsonPrimitive.content.toFloat(), 0.0001f)
+    }
+
+    @Test
+    fun `concurrent mute toggles never double-toggle and post in order`() {
+        val calls = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        configureServer(
+            initialState = stateJson(features = 1036, muted = false),
+            onService = { req ->
+                if (req.path == "/api/services/media_player/volume_mute") {
+                    val body = json.parseToJsonElement(req.body.readUtf8()).jsonObject
+                    calls.add(
+                        body["is_volume_muted"]!!.jsonPrimitive.content.toBoolean()
+                    )
+                }
+            }
+        )
+        val c = startController(activeConfig())
+        awaitState { it.connected && it.available && it.muted == false }
+
+        val threads = 8
+        val pool = Executors.newFixedThreadPool(threads)
+        val ready = CountDownLatch(threads)
+        val go = CountDownLatch(1)
+        try {
+            repeat(threads) {
+                pool.submit {
+                    ready.countDown()
+                    if (!go.await(5, TimeUnit.SECONDS)) return@submit
+                    c.toggleMute()
+                }
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS))
+            go.countDown()
+            pool.shutdown()
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertEquals(false, c.state.value.muted)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (calls.size < threads && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(
+            listOf(true, false, true, false, true, false, true, false),
+            calls.toList()
+        )
+    }
+
+    @Test
+    fun `target switch drops queued mutation and stale error`() {
+        val firstPostArrived = CountDownLatch(1)
+        val releaseFirstPost = CountDownLatch(1)
+        val servicePosts = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" ->
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(stateJson())
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" -> {
+                        servicePosts.incrementAndGet()
+                        if (servicePosts.get() == 1) {
+                            firstPostArrived.countDown()
+                            releaseFirstPost.await(5, TimeUnit.SECONDS)
+                        }
+                        MockResponse().setResponseCode(500).setBody("boom")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig())
+        awaitState { it.connected && it.available && it.level != null }
+
+        c.setMute(true)
+        c.setMute(false)
+        assertTrue(firstPostArrived.await(5, TimeUnit.SECONDS))
+
+        config = config.copy(enabled = false)
+        c.refreshConfig()
+        releaseFirstPost.countDown()
+        Thread.sleep(300)
+
+        assertEquals(1, servicePosts.get())
+        assertNull(c.state.value.lastError)
+        assertNull(c.state.value.muted)
+    }
+
+    @Test
+    fun `local preference changes preserve live stream and state`() {
+        val wsRequests = AtomicInteger(0)
+        val socket = AtomicReference<WebSocket?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> {
+                        wsRequests.incrementAndGet()
+                        MockResponse().withWebSocketUpgrade(
+                            object : WebSocketListener() {
+                                override fun onOpen(webSocket: WebSocket, response: Response) {
+                                    socket.set(webSocket)
+                                    webSocket.send("""{"type":"auth_required"}""")
+                                }
+
+                                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                    webSocket.close(1000, null)
+                                }
+
+                                override fun onMessage(webSocket: WebSocket, text: String) {
+                                    val msg = json.parseToJsonElement(text).jsonObject
+                                    when (msg["type"]?.jsonPrimitive?.content) {
+                                        "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                        "subscribe_events" ->
+                                            webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(stateJson())
+                    path == "/api/states" && request.method == "GET" ->
+                        MockResponse().setBody("[${stateJson()}]")
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" ->
+                        MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5, bridge = true))
+        awaitState { it.connected && it.available && it.level != null }
+        assertTrue(c.state.value.bridgeJellyfinVolume)
+        assertEquals(1, wsRequests.get())
+
+        config = config.copy(
+            volumeStepPercent = 10,
+            bridgeJellyfinVolume = false,
+            captureVolumeKeys = true,
+            showNowPlayingVolume = true
+        )
+        c.refreshConfig()
+
+        assertEquals(1, wsRequests.get())
+        val after = c.state.value
+        assertTrue(after.connected)
+        assertTrue(after.available)
+        assertEquals(0.3f, after.level!!, 0.0001f)
+        assertTrue(after.supportsSet && after.supportsStep && after.supportsMute)
+        assertFalse(after.bridgeJellyfinVolume)
+        assertFalse(c.isJellyfinBridgeActive())
+        assertTrue(c.isKeyCaptureActive())
+        assertTrue(c.isNowPlayingControlActive())
+
+        socket.get()!!.send(
+            """
+            {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+              "entity_id":"media_player.tv","new_state":{"entity_id":"media_player.tv",
+              "state":"on","attributes":{"friendly_name":"Living Room TV",
+              "supported_features":1036,"volume_level":0.6,"is_volume_muted":false}}}}}
+            """.trimIndent()
+        )
+        val updated = awaitState { it.level == 0.6f }
+        assertEquals(0.6f, updated.level!!, 0.0001f)
+        assertEquals(1, wsRequests.get())
     }
 }

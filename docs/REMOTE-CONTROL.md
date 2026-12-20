@@ -115,7 +115,9 @@ POST /navigate?screen=collection&itemId=<id>  -> 204
 All examples in this section require the token header. State is a polled snapshot, not
 a push stream; 1–2 Hz is sufficient. The queue snapshot is capped at 300 entries, while
 `queueIndex` is the player's actual index (which can exceed the returned list).
-Without a player, transport fields return idle defaults; metadata may be null.
+The `volume` block only reports public bridge state; it never includes the Home
+Assistant access token or server URL. Without a player, transport fields return idle
+defaults; metadata may be null.
 
 Screen names and item routes are defined in `ui/nav/Destinations.kt`; navigation is
 applied in `ui/shell/MirrorWiring.kt`. `lyrics` describes the Now Playing lyrics/artwork
@@ -155,15 +157,18 @@ POST /input?key=down
 
 Control actions: `play`, `pause`, `playpause`, `next`, `prev`, `seek&position=<ms>`,
 `skip&index=<n>`, `shuffle&on=true|false`, `repeat&mode=0|1|2` (off/one/all).
-When Home Assistant volume bridging is enabled, `/control` also accepts
-`volume_up`, `volume_down`, `volume_mute` (optional `&muted=true|false`, else toggle),
+`/control` also accepts the Home Assistant volume actions `volume_up`,
+`volume_down`, `volume_mute` (optional `&muted=true|false`, else toggle), and
 `volume_set&level=<0.0..1.0>` (canonical fraction, clamped) or
-`volume_set&percent=<0..100>` (divided by 100 and clamped; takes precedence if both are
-given), returning `409 {"error":"ha_volume_disabled"}` when the HA bridge is disabled or
-unconfigured.
-Commands are posted to the main thread. A recognised action with a bound player returns
-204 even if a required numeric argument is missing/invalid or execution later fails;
-unknown actions or no player return 400. There is no mirror stop action.
+`volume_set&percent=<0..100>` (divided by 100 and clamped; takes precedence if
+both are given). These `volume_*` actions work without a bound player. An
+unknown action (including unknown `volume_*` actions) or a missing/invalid
+`level`/`percent` returns 400. Only a valid volume action when the HA bridge is
+disabled or unconfigured returns `409 {"error":"ha_volume_disabled"}`.
+Commands are posted to the main thread. For non-volume actions, a recognised
+action with a bound player returns 204 even if a required numeric argument is
+missing/invalid or execution later fails; unknown actions or no player return
+400. There is no mirror stop action.
 
 Input keys: `up`, `down`, `left`, `right`, `select`, `back`, `playpause`, `home`.
 They dispatch in-app Android key events, without ADB. `home` navigates to Aura Home,

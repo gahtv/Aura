@@ -236,8 +236,9 @@ class PlaybackRemoteVolumeBridgeTest {
 
                             override fun onMessage(webSocket: WebSocket, text: String) {
                                 val msg = json.parseToJsonElement(text).jsonObject
-                                if (msg["type"]?.jsonPrimitive?.content == "auth") {
-                                    webSocket.send("""{"type":"auth_ok"}""")
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" -> webSocket.send("""{"type":"result","id":1,"success":true}""")
                                 }
                             }
                         }
@@ -381,7 +382,7 @@ class PlaybackRemoteVolumeBridgeTest {
                                 val msg = json.parseToJsonElement(text).jsonObject
                                 when (msg["type"]?.jsonPrimitive?.content) {
                                     "auth" -> webSocket.send("""{"type":"auth_ok"}""")
-                                    "subscribe_events" -> Unit
+                                    "subscribe_events" -> webSocket.send("""{"type":"result","id":1,"success":true}""")
                                 }
                             }
                         }

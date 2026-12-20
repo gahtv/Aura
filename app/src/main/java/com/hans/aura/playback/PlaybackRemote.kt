@@ -122,7 +122,7 @@ class PlaybackRemote(
                 ).toSet()
                 volume.state.collect { state ->
                     val next = advertisedVolumeCommands(
-                        volume.isJellyfinBridgeActive(),
+                        volume.isJellyfinBridgeActive() && state.bridgeJellyfinVolume,
                         state
                     ).toSet()
                     if (next != advertised) {
@@ -445,7 +445,7 @@ class PlaybackRemote(
             bridgeActive: Boolean,
             state: HaVolumeState?
         ): List<String> {
-            if (!bridgeActive || state == null) return emptyList()
+            if (!bridgeActive || state == null || !state.bridgeJellyfinVolume) return emptyList()
             return buildList {
                 if (state.supportsSet) {
                     add("SetVolume")

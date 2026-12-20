@@ -2,6 +2,7 @@ package com.hans.aura.data.ha
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -299,8 +300,172 @@ class HomeAssistantClientTest {
         assertEquals("http://ha.local:8123", HomeAssistantClient.normalizeBaseUrl(" ha.local:8123/// "))
         assertEquals("https://ha.example.com", HomeAssistantClient.normalizeBaseUrl("https://ha.example.com/"))
         assertEquals("", HomeAssistantClient.normalizeBaseUrl("   "))
+        assertEquals("", HomeAssistantClient.normalizeBaseUrl("http://bad host"))
+        assertEquals("", HomeAssistantClient.normalizeBaseUrl("http://[invalid"))
+        assertEquals("", HomeAssistantClient.normalizeBaseUrl("https://"))
         assertEquals("ws://ha.local:8123", HomeAssistantClient.toWebSocketUrl("http://ha.local:8123/"))
         assertEquals("wss://ha.example.com", HomeAssistantClient.toWebSocketUrl("https://ha.example.com"))
+        assertEquals("ws://ha.local:8123", HomeAssistantClient.toWebSocketUrl("ws://ha.local:8123/"))
+        assertEquals("", HomeAssistantClient.toWebSocketUrl("ws://[invalid"))
+    }
+
+    @Test
+    fun `malformed URLs fail without throwing from REST calls or stream open`() = runTest {
+        val errors = AtomicReference<String>()
+        val handle = client.openStateStream(
+            baseUrl = "http://[invalid",
+            token = "token",
+            entityId = "media_player.tv",
+            onConnected = {},
+            onUpdate = {},
+            onError = { errors.set(it) }
+        )
+        handle.close()
+        assertEquals("Invalid Home Assistant URL", errors.get())
+
+        val result = client.testConnection("http://[invalid", "token")
+        assertTrue(result.isFailure)
+        assertTrue(client.listVolumeMediaPlayers("http://[invalid", "token").isFailure)
+        assertTrue(client.setVolume("http://[invalid", "token", "media_player.tv", 0.5f).isFailure)
+    }
+
+    @Test
+    fun `postService rejects 302 redirects without following them`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .setHeader("Location", server.url("/login").toString())
+        )
+        server.enqueue(MockResponse().setBody("[]"))
+
+        val result = client.setVolume(baseUrl(), "tok", "media_player.tv", 0.5f)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("302"))
+        assertEquals("/api/services/media_player/volume_set", server.takeRequest().path)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `postService rejects 200 HTML login pages`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/html; charset=utf-8")
+                .setBody("<!DOCTYPE html><html><body>Sign in</body></html>")
+        )
+
+        val result = client.setVolume(baseUrl(), "tok", "media_player.tv", 0.5f)
+
+        assertTrue(result.isFailure)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `openStateStream reports auth_invalid without reconnecting in a loop`() {
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"type":"auth_required"}""")
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val msg = json.parseToJsonElement(text).jsonObject
+                    if (msg["type"]?.jsonPrimitive?.content == "auth") {
+                        webSocket.send("""{"type":"auth_invalid","message":"bad token"}""")
+                    }
+                }
+            })
+        )
+        val errorLatch = CountDownLatch(1)
+        val errors = AtomicReference<String>()
+        val connected = AtomicInteger(0)
+        val handle = client.openStateStream(
+            baseUrl = baseUrl(),
+            token = "bad-token",
+            entityId = "media_player.tv",
+            onConnected = { if (it) connected.incrementAndGet() },
+            onUpdate = {},
+            onError = {
+                errors.set(it)
+                errorLatch.countDown()
+            }
+        )
+        try {
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS))
+            assertEquals("bad token", errors.get())
+            // Longer than the 2 s initial reconnect backoff: auth failure is permanent.
+            Thread.sleep(2_400)
+            assertEquals(1, server.requestCount)
+            assertEquals(0, connected.get())
+        } finally {
+            handle.close()
+        }
+    }
+
+    @Test
+    fun `openStateStream waits for subscribe_events result ack before connected`() {
+        val socket = AtomicReference<WebSocket?>()
+        val subscribed = CountDownLatch(1)
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    socket.set(webSocket)
+                    webSocket.send("""{"type":"auth_required"}""")
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val msg = json.parseToJsonElement(text).jsonObject
+                    when (msg["type"]?.jsonPrimitive?.content) {
+                        "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                        "subscribe_events" -> {
+                            assertEquals("1", msg["id"]?.jsonPrimitive?.content)
+                            subscribed.countDown()
+                        }
+                    }
+                }
+            })
+        )
+        val connected = AtomicInteger(0)
+        val errors = AtomicReference<String>()
+        val handle = client.openStateStream(
+            baseUrl = baseUrl(),
+            token = "good-token",
+            entityId = "media_player.tv",
+            onConnected = { if (it) connected.incrementAndGet() },
+            onUpdate = {},
+            onError = { errors.set(it) }
+        )
+        try {
+            assertTrue("subscribe was not sent", subscribed.await(5, TimeUnit.SECONDS))
+            Thread.sleep(150)
+            assertEquals("must not connect before result ack", 0, connected.get())
+
+            socket.get()!!.send("""{"type":"result","id":1,"success":true}""")
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (connected.get() == 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertEquals(1, connected.get())
+            assertNull(errors.get())
+
+            socket.get()!!.send("""{"type":"result","id":1,"success":false}""")
+            val errorDeadline = System.currentTimeMillis() + 5_000L
+            while (errors.get() == null && System.currentTimeMillis() < errorDeadline) {
+                Thread.sleep(10)
+            }
+            assertTrue(errors.get() != null)
+        } finally {
+            handle.close()
+        }
     }
 
     @Test
@@ -327,6 +492,7 @@ class HomeAssistantClientTest {
                     "subscribe_events" -> {
                         assertEquals("1", msg["id"]?.jsonPrimitive?.content)
                         assertEquals("state_changed", msg["event_type"]?.jsonPrimitive?.content)
+                        webSocket.send("""{"type":"result","id":1,"success":true}""")
                         webSocket.send(
                             """
                             {

@@ -170,12 +170,52 @@ class MirrorServerVolumeTest {
         assertEquals(0L, c.state.value.lastInteractionMs)
     }
 
+    @Test
+    fun `unknown volume actions and invalid args return 400 even when HA is disabled`() {
+        val c = startController(level = 0.20f)
+
+        val unknown = http("POST", "/control?action=volume_typo", token)
+        assertEquals(400, unknown.status)
+
+        config = config.copy(enabled = false)
+        c.refreshConfig()
+        assertFalse(c.isActive())
+
+        assertEquals(400, http("POST", "/control?action=volume_typo", token).status)
+        assertEquals(
+            400,
+            http("POST", "/control?action=volume_set&level=abc", token).status
+        )
+        assertEquals(
+            400,
+            http("POST", "/control?action=volume_set&percent=NaN", token).status
+        )
+    }
+
+    @Test
+    fun `state never leaks HA server url or token`() {
+        val secretToken = "ha-secret-token-xyz"
+        val c = startController(level = 0.42f, accessToken = secretToken)
+        val response = http("GET", "/state", token)
+        assertEquals(200, response.status)
+
+        assertFalse("HA server URL leaked", response.body.contains(config.serverUrl))
+        assertFalse("HA token leaked", response.body.contains(secretToken))
+        assertFalse("server url key leaked", response.body.contains("serverUrl"))
+        assertFalse("access token key leaked", response.body.contains("accessToken"))
+
+        val volume = json.parseToJsonElement(response.body).jsonObject
+            .getValue("volume").jsonObject
+        assertEquals("media_player.avr", volume.getValue("entityId").jsonPrimitive.content)
+    }
+
     private fun startController(
         level: Float = 0.42f,
         muted: Boolean = false,
         features: Int = 1036,
         enabled: Boolean = true,
-        bridge: Boolean = true
+        bridge: Boolean = true,
+        accessToken: String = "token"
     ): HomeAssistantVolumeController {
         val initialState = stateJson(level, muted, features)
         server.dispatcher = object : Dispatcher() {
@@ -196,7 +236,7 @@ class MirrorServerVolumeTest {
                                 val msg = json.parseToJsonElement(text).jsonObject
                                 when (msg["type"]?.jsonPrimitive?.content) {
                                     "auth" -> webSocket.send("""{"type":"auth_ok"}""")
-                                    "subscribe_events" -> Unit
+                                    "subscribe_events" -> webSocket.send("""{"type":"result","id":1,"success":true}""")
                                 }
                             }
                         }
@@ -218,7 +258,7 @@ class MirrorServerVolumeTest {
         config = HaVolumeConfig(
             enabled = enabled,
             serverUrl = server.url("/").toString().trimEnd('/'),
-            accessToken = "token",
+            accessToken = accessToken,
             entityId = "media_player.avr",
             entityName = "Aura Dummy AVR",
             volumeStepPercent = 5,

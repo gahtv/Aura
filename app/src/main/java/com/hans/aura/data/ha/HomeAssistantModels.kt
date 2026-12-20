@@ -39,7 +39,8 @@ data class HaVolumeState(
     val supportsMute: Boolean = false,
     val lastStepDirection: Int = 0,
     val lastError: String? = null,
-    val lastInteractionMs: Long = 0L
+    val lastInteractionMs: Long = 0L,
+    val bridgeJellyfinVolume: Boolean = true
 )
 
 /** `GET /api/` response. */
@@ -87,9 +88,11 @@ internal data class HaWsAuthRequest(
     @SerialName("access_token") val accessToken: String
 )
 
+const val HA_WS_SUBSCRIBE_ID = 1
+
 @Serializable
 internal data class HaWsSubscribeRequest(
-    val id: Int = 1,
+    val id: Int = HA_WS_SUBSCRIBE_ID,
     val type: String = "subscribe_events",
     @SerialName("event_type") val eventType: String = "state_changed"
 )
@@ -98,6 +101,7 @@ internal data class HaWsSubscribeRequest(
 internal data class HaWsMessageDto(
     val type: String = "",
     val id: Int? = null,
+    val success: Boolean? = null,
     val message: String? = null,
     val event: HaWsEventDto? = null
 )

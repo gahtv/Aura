@@ -91,6 +91,19 @@ internal fun dispatchVolumeControl(
     ha: HomeAssistantVolumeController?
 ): Int? {
     if (!action.startsWith("volume_")) return null
+    val normalizedLevel: Float? = when (action) {
+        "volume_set" -> if (query.containsKey("percent")) {
+            val raw = query["percent"]?.trim()?.toFloatOrNull()
+            if (raw == null || !raw.isFinite()) return 400
+            (raw / 100f).coerceIn(0f, 1f)
+        } else {
+            val raw = query["level"]?.trim()?.toFloatOrNull()
+            if (raw == null || !raw.isFinite()) return 400
+            raw.coerceIn(0f, 1f)
+        }
+        "volume_up", "volume_down", "volume_mute" -> null
+        else -> return 400
+    }
     if (ha == null || !ha.isActive()) return 409
     when (action) {
         "volume_up" -> ha.volumeUp()
@@ -100,18 +113,7 @@ internal fun dispatchVolumeControl(
             "false" -> ha.setMute(false)
             else -> ha.toggleMute()
         }
-        "volume_set" -> {
-            val normalized = if (query.containsKey("percent")) {
-                val raw = query["percent"]?.trim()?.toFloatOrNull()
-                if (raw == null || !raw.isFinite()) return 400
-                raw / 100f
-            } else {
-                val raw = query["level"]?.trim()?.toFloatOrNull()
-                if (raw == null || !raw.isFinite()) return 400
-                raw
-            }
-            ha.setVolume(normalized.coerceIn(0f, 1f))
-        }
+        "volume_set" -> ha.setVolume(normalizedLevel ?: return 400)
         else -> return 400
     }
     return 204

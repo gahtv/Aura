@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hans.aura.AuraApp
+import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
@@ -38,12 +39,13 @@ data class ArtistUiState(
     val error: UiText? = null,
     val albumsError: UiText? = null,
     val topTracksError: UiText? = null,
-    val similarError: UiText? = null
+    val similarError: UiText? = null,
+    internal val atmosFilter: AtmosFilter = AtmosFilter()
 ) {
     fun shown(fallback: Artist): Artist = fetchedArtist ?: fallback
 
     val atmosOnly: Boolean
-        get() = atmosView || com.hans.aura.data.AtmosFilter.on
+        get() = atmosView || atmosFilter.on
 
     val visibleAlbums: List<Album>
         get() = when {
@@ -76,7 +78,7 @@ class ArtistViewModel(
     private val artistId: String
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(ArtistUiState())
+    private val _state = MutableStateFlow(ArtistUiState(atmosFilter = app.container.atmosFilter))
     val state: StateFlow<ArtistUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null

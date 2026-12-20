@@ -29,13 +29,13 @@ class SessionIndexTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         player = PlayerConnection(app) { session }
     }
 
     @After
-    fun tearDown() = app.jellyfin.auth.clear()
+    fun tearDown() = app.container.auth.clear()
 
     private val dao get() = app.container.cacheDatabase.libraryIndexDao()
 

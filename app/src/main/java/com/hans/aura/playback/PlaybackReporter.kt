@@ -12,7 +12,7 @@ import com.hans.aura.data.PlaybackProgressInfo
 import com.hans.aura.data.PlaybackStartInfo
 import com.hans.aura.data.PlaybackStopInfo
 import com.hans.aura.data.QueueItem
-import com.hans.aura.data.ResumePoints
+import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.Session
 import com.hans.aura.data.invalidateHistoryOnSuccess
 import com.hans.aura.util.AuraLog
@@ -37,6 +37,7 @@ internal class PlaybackReporter(
     ),
     private val onPlayReported: suspend (itemId: String) -> Unit = {},
     private val libraryCache: LibraryCache? = null,
+    private val resumePoints: ResumePointStore = ResumePointStore(),
     private val isOutputReleased: () -> Boolean = { false }
 ) {
     private var playSessionId: String = UUID.randomUUID().toString()
@@ -72,7 +73,7 @@ internal class PlaybackReporter(
                         currentItemId?.let { oldId ->
                             val oldTicks = lastTicksForCurrent.coerceAtLeast(0)
                             val oldSessionId = playSessionId
-                            session?.let { ResumePoints.save(it, oldId, oldTicks / 10_000L) }
+                            session?.let { resumePoints.save(it, oldId, oldTicks / 10_000L) }
                             AuraLog.i(AuraTag.REPORT, "switch stop old=$oldId at=$oldTicks")
                             scope.launch {
                                 runCatchingCancellable {
@@ -122,7 +123,7 @@ internal class PlaybackReporter(
                         if (pausedChanged) lastProgressAt = 0L
                         if (now - lastProgressAt >= 10_000L) {
                             if (!paused || pausedChanged || ticks != lastProgressTicks) {
-                                session?.let { ResumePoints.save(it, id, ticks / 10_000L) }
+                                session?.let { resumePoints.save(it, id, ticks / 10_000L) }
                             }
                             lastProgressTicks = ticks
                             lastPausedReported = paused
@@ -197,7 +198,7 @@ internal class PlaybackReporter(
         val session = session ?: return
         val position = if (player.currentMediaItem?.mediaId == itemId) player.currentPosition
         else lastTicksForCurrent / 10_000L
-        ResumePoints.save(session, itemId, position)
+        resumePoints.save(session, itemId, position)
     }
 
     fun stop() {

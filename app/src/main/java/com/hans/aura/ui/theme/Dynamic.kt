@@ -77,8 +77,9 @@ internal fun rememberArtworkSeed(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort palette decode: artwork load/decode failure falls back to the static theme seed.
+            android.util.Log.d("AURA_THEME", "palette decode failed: ${e.message}", e)
             null
         }
     }

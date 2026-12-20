@@ -203,7 +203,7 @@ class OverlayFocusTest {
                     }
                 }
             }
-            app.jellyfin.auth.installSession(Session(server.url("/").toString(), "overlay-menu", "test", "token", "device"))
+            app.container.auth.installSession(Session(server.url("/").toString(), "overlay-menu", "test", "token", "device"))
             try {
                 var refreshes = 0
                 install {
@@ -239,7 +239,7 @@ class OverlayFocusTest {
                 }
             } finally {
                 player.teardown()
-                app.jellyfin.auth.clear()
+                app.container.auth.clear()
             }
         }
     }
@@ -266,8 +266,8 @@ class OverlayFocusTest {
                 }
             }
             val account = Session(server.url("/").toString(), "overlay-reverse", "test", "token", "device")
-            app.jellyfin.auth.installSession(account)
-            HomePins.toggle(account, playlist.id)
+            app.container.auth.installSession(account)
+            app.container.homePins.toggle(account, playlist.id)
             try {
                 install {
                     val scope = rememberCoroutineScope()
@@ -296,11 +296,11 @@ class OverlayFocusTest {
                 focusMenuAction("Unpin from Home")
                 pressOk("Unpin from Home")
                 node("Opener").assertIsFocused()
-                assertTrue(playlist.id !in HomePins.ids(account))
+                assertTrue(playlist.id !in app.container.homePins.ids(account))
             } finally {
-                if (playlist.id in HomePins.ids(account)) HomePins.toggle(account, playlist.id)
+                if (playlist.id in app.container.homePins.ids(account)) app.container.homePins.toggle(account, playlist.id)
                 player.teardown()
-                app.jellyfin.auth.clear()
+                app.container.auth.clear()
             }
         }
     }
@@ -488,7 +488,7 @@ class OverlayFocusTest {
         val base = requireNotNull(MusicSources.current)
         val finishLoading = CompletableDeferred<Unit>()
         var attempts = 0
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
         MusicSources.install(object : MusicSource by base {
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 if (++attempts == 1) {
@@ -524,7 +524,7 @@ class OverlayFocusTest {
             node("Opener").assertIsFocused()
         } finally {
             MusicSources.install(base)
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 
@@ -691,7 +691,7 @@ class OverlayFocusTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest) = respond(request)
             }
-            app.jellyfin.auth.installSession(Session(server.url("/").toString(), "overlay-picker", "test", "token", "device"))
+            app.container.auth.installSession(Session(server.url("/").toString(), "overlay-picker", "test", "token", "device"))
             MusicSources.install(object : MusicSource by base {
                 override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) = browse()
             })
@@ -707,7 +707,7 @@ class OverlayFocusTest {
                 check()
             } finally {
                 MusicSources.install(base)
-                app.jellyfin.auth.clear()
+                app.container.auth.clear()
             }
         }
     }

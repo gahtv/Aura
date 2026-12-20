@@ -14,11 +14,15 @@ import kotlinx.serialization.json.put
  * the only place to read them; their tracks are ordinary Jellyfin items the remote can
  * play the way it plays any other list.
  */
-class SmartPlaylistFeed(private val store: SmartPlaylists, private val index: LibraryIndex) {
+class SmartPlaylistFeed(
+    private val store: SmartPlaylists,
+    private val index: LibraryIndex,
+    private val enabled: () -> Boolean = { Prefs.libraryIndex }
+) {
 
     /** Empty while the index the playlists need is off, as on the TV. */
     suspend fun list(): JsonObject {
-        val playlists = if (Prefs.libraryIndex) store.all() else emptyList()
+        val playlists = if (enabled()) store.all() else emptyList()
         val entries = playlists.map { playlist ->
             val covers = index.smartCovers(playlist).orEmpty()
             buildJsonObject {
@@ -38,7 +42,7 @@ class SmartPlaylistFeed(private val store: SmartPlaylists, private val index: Li
     /** HTTP status and body: 404 for an unknown playlist, 503 while the index cannot answer. */
     suspend fun tracks(id: String): Pair<Int, String> {
         val playlist = store.find(id) ?: return 404 to """{"error":"unknown playlist"}"""
-        val tracks = (if (Prefs.libraryIndex) index.smartTracks(playlist.rules) else null)
+        val tracks = (if (enabled()) index.smartTracks(playlist.rules) else null)
             ?: return 503 to """{"error":"library index not ready"}"""
         return 200 to buildJsonObject {
             put("id", playlist.id)

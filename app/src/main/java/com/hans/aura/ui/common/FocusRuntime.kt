@@ -476,7 +476,9 @@ internal class FocusRuntime(
                                 model.observe(step.target, true, uptimeMillis(), generation)
                                 true
                             } else targets[step.target]?.request?.invoke() ?: false
-                        } catch (_: IllegalStateException) {
+                        } catch (e: IllegalStateException) {
+                            // Requesting focus mid-composition is a known race; treat as "not focused".
+                            android.util.Log.d("AURA_NAV", "focus handoff request failed: ${e.message}", e)
                             false
                         }
                         requestReturned = requested

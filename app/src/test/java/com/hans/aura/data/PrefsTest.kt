@@ -18,11 +18,12 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class PrefsTest {
     private val alex = Session("http://jellyfin.local:8096", "alex", "Alex", "token-a", "device")
+    private val resumePoints = ResumePointStore()
 
     @Before
     fun setUp() {
         Prefs.init(ApplicationProvider.getApplicationContext())
-        ResumePoints.clear()
+        resumePoints.clear()
     }
 
     // ---- resume points -----------------------------------------------------
@@ -43,17 +44,17 @@ class PrefsTest {
         val auth = AuthStore(ApplicationProvider.getApplicationContext())
         val sam = alex.copy(userId = "sam", userName = "Sam", accessToken = "token-b")
         val track = Track(id = "shared-track", name = "Shared track", durationMs = 240_000L)
-        val policy = ResumePolicy()
+        val policy = ResumePolicy(resumePoints)
 
         auth.save(sam)
         auth.save(alex)
-        ResumePoints.save(auth.session!!, track.id, 42_000L)
+        resumePoints.save(auth.session!!, track.id, 42_000L)
         assertEquals(42_000L, policy.positionMs(auth.session!!, track))
 
         assertEquals(sam, auth.switchProfile(sam.serverUrl, sam.userId))
         assertNull("Sam has never played this track", policy.positionMs(auth.session!!, track))
         assertEquals(23_000L, policy.positionMs(auth.session!!, track.copy(resumePositionMs = 23_000L)))
-        ResumePoints.save(auth.session!!, track.id, 61_000L)
+        resumePoints.save(auth.session!!, track.id, 61_000L)
         assertEquals(61_000L, policy.positionMs(auth.session!!, track))
 
         assertEquals(alex, auth.switchProfile(alex.serverUrl, alex.userId))
@@ -63,11 +64,11 @@ class PrefsTest {
     @Test
     fun `matching user and track ids on different servers do not share a bookmark`() {
         val other = alex.copy(serverUrl = "http://jellyfin.local:8097")
-        ResumePoints.save(alex, "track-1", 42_000L)
-        ResumePoints.save(other, "track-1", 61_000L)
+        resumePoints.save(alex, "track-1", 42_000L)
+        resumePoints.save(other, "track-1", 61_000L)
 
-        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
-        assertEquals(61_000L, ResumePoints.position(other, "track-1"))
+        assertEquals(42_000L, resumePoints.position(alex, "track-1"))
+        assertEquals(61_000L, resumePoints.position(other, "track-1"))
     }
 
     @Test
@@ -85,12 +86,12 @@ class PrefsTest {
             .apply()
 
         val sam = alex.copy(userId = "sam")
-        ResumePoints.save(sam, "track-0", 42_000L)
-        for (i in 1..400) ResumePoints.save(alex, "track-$i", 61_000L)
+        resumePoints.save(sam, "track-0", 42_000L)
+        for (i in 1..400) resumePoints.save(alex, "track-$i", 61_000L)
 
-        assertEquals(42_000L, ResumePoints.position(sam, "track-0"))
-        assertNull(ResumePoints.position(alex, "track-0"))
-        for (i in 1..400) assertEquals(61_000L, ResumePoints.position(alex, "track-$i"))
+        assertEquals(42_000L, resumePoints.position(sam, "track-0"))
+        assertNull(resumePoints.position(alex, "track-0"))
+        for (i in 1..400) assertEquals(61_000L, resumePoints.position(alex, "track-$i"))
     }
 
     @Test
@@ -98,99 +99,99 @@ class PrefsTest {
         val file = Prefs.file()!!
         file.edit().putString("resume_points", "track-1:42000:${System.currentTimeMillis()}").apply()
 
-        assertNull(ResumePoints.position(alex, "track-1"))
+        assertNull(resumePoints.position(alex, "track-1"))
         assertTrue(!file.contains("resume_points"))
     }
 
     @Test
     fun `resume point round trips`() {
-        ResumePoints.save(alex, "track-1", 42_000L)
-        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+        resumePoints.save(alex, "track-1", 42_000L)
+        assertEquals(42_000L, resumePoints.position(alex, "track-1"))
     }
 
     @Test
     fun `resume point is dropped after a forget`() {
-        ResumePoints.save(alex, "track-1", 42_000L)
-        ResumePoints.forget(alex, "track-1")
-        assertNull(ResumePoints.position(alex, "track-1"))
+        resumePoints.save(alex, "track-1", 42_000L)
+        resumePoints.forget(alex, "track-1")
+        assertNull(resumePoints.position(alex, "track-1"))
     }
 
     @Test
     fun `positions under five seconds are not stored`() {
-        ResumePoints.save(alex, "intro", 4_999L)
-        assertNull("a track barely started must not resume", ResumePoints.position(alex, "intro"))
+        resumePoints.save(alex, "intro", 4_999L)
+        assertNull("a track barely started must not resume", resumePoints.position(alex, "intro"))
     }
 
     @Test
     fun `blank ids are ignored`() {
-        ResumePoints.save(alex, "", 30_000L)
-        assertNull(ResumePoints.position(alex, ""))
+        resumePoints.save(alex, "", 30_000L)
+        assertNull(resumePoints.position(alex, ""))
     }
 
     @Test
     fun `resume points survive a fresh load from prefs`() {
-        ResumePoints.save(alex, "track-1", 61_000L)
+        resumePoints.save(alex, "track-1", 61_000L)
         // Stored as JSON via kotlinx.serialization.
         val raw = Prefs.file()!!.getString("resume_points_by_profile", null)
         assertNotNull(raw)
         assertTrue(raw!!.trimStart().startsWith("{"))
         // Drop the in-memory map so the value has to come back off disk.
-        ResumePoints.reset()
+        resumePoints.reset()
 
-        assertEquals(61_000L, ResumePoints.position(alex, "track-1"))
+        assertEquals(61_000L, resumePoints.position(alex, "track-1"))
     }
 
     @Test
     fun `legacy pipe and colon resume points are read and migrated on next save`() {
         val now = 1_700_000_000_000L
-        ResumePoints.clock = { now }
+        resumePoints.clock = { now }
         val encodedPrefix = "${Uri.encode(alex.serverUrl.trimEnd('/'))}/${Uri.encode(alex.userId)}/"
         val legacy = "${encodedPrefix}track-1:42000:$now|${encodedPrefix}track-2:88000:${now - 5_000L}|malformed"
         Prefs.file()!!.edit().putString("resume_points_by_profile", legacy).apply()
-        ResumePoints.reset()
+        resumePoints.reset()
 
-        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
-        assertEquals(88_000L, ResumePoints.position(alex, "track-2"))
+        assertEquals(42_000L, resumePoints.position(alex, "track-1"))
+        assertEquals(88_000L, resumePoints.position(alex, "track-2"))
 
         // Next save persists everything in JSON format.
-        ResumePoints.save(alex, "track-3", 99_000L)
+        resumePoints.save(alex, "track-3", 99_000L)
         val persisted = Prefs.file()!!.getString("resume_points_by_profile", null)!!
         assertTrue(persisted.trimStart().startsWith("{"))
-        ResumePoints.reset()
+        resumePoints.reset()
 
-        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
-        assertEquals(88_000L, ResumePoints.position(alex, "track-2"))
-        assertEquals(99_000L, ResumePoints.position(alex, "track-3"))
+        assertEquals(42_000L, resumePoints.position(alex, "track-1"))
+        assertEquals(88_000L, resumePoints.position(alex, "track-2"))
+        assertEquals(99_000L, resumePoints.position(alex, "track-3"))
     }
 
     @Test
     fun `resume point expires after TTL`() {
         var now = 1_700_000_000_000L
-        ResumePoints.clock = { now }
-        ResumePoints.save(alex, "track-1", 42_000L)
+        resumePoints.clock = { now }
+        resumePoints.save(alex, "track-1", 42_000L)
 
-        now += ResumePoints.POSITION_TTL_MS
-        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+        now += resumePoints.POSITION_TTL_MS
+        assertEquals(42_000L, resumePoints.position(alex, "track-1"))
 
         now += 1L
-        assertNull(ResumePoints.position(alex, "track-1"))
+        assertNull(resumePoints.position(alex, "track-1"))
     }
 
     @Test
     fun `clear removes both cached and persisted resume points`() {
-        ResumePoints.save(alex, "track-1", 42_000L)
-        assertEquals(42_000L, ResumePoints.position(alex, "track-1"))
+        resumePoints.save(alex, "track-1", 42_000L)
+        assertEquals(42_000L, resumePoints.position(alex, "track-1"))
 
-        ResumePoints.clear()
-        assertNull(ResumePoints.position(alex, "track-1"))
+        resumePoints.clear()
+        assertNull(resumePoints.position(alex, "track-1"))
         assertNull(Prefs.file()!!.getString("resume_points_by_profile", null))
     }
 
     @Test
     fun `saving again overwrites the previous position`() {
-        ResumePoints.save(alex, "track-1", 20_000L)
-        ResumePoints.save(alex, "track-1", 50_000L)
-        assertEquals(50_000L, ResumePoints.position(alex, "track-1"))
+        resumePoints.save(alex, "track-1", 20_000L)
+        resumePoints.save(alex, "track-1", 50_000L)
+        assertEquals(50_000L, resumePoints.position(alex, "track-1"))
     }
 
     // ---- lyrics offset -----------------------------------------------------

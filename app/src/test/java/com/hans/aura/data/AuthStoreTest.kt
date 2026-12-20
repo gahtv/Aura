@@ -43,7 +43,7 @@ class AuthStoreTest {
 
     @Test
     fun `auth header carries no token before sign-in`() {
-        val header = AuthStore.authHeader(null, deviceId = "device-1", appName = "Aura", version = "0.4.0")
+        val header = store.authHeader(null, deviceId = "device-1", appName = "Aura", version = "0.4.0")
 
         assertTrue(header.startsWith("MediaBrowser "))
         assertTrue(header.contains("Client=\"Aura\""))
@@ -54,14 +54,14 @@ class AuthStoreTest {
 
     @Test
     fun `auth header appends the token when signed in`() {
-        val header = AuthStore.authHeader(session, deviceId = "device-1", appName = "Aura", version = "0.4.0")
+        val header = store.authHeader(session, deviceId = "device-1", appName = "Aura", version = "0.4.0")
 
         assertTrue(header.endsWith(", Token=\"tok-123\""))
     }
 
     @Test
     fun `auth header never uses the legacy X-Emby scheme`() {
-        val header = AuthStore.authHeader(session, "device-1", "Aura", "0.4.0")
+        val header = store.authHeader(session, "device-1", "Aura", "0.4.0")
         assertTrue(header.startsWith("MediaBrowser Client="))
     }
 

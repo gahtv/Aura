@@ -66,7 +66,7 @@ class BioFocusReturnTest {
 
     @Before
     fun setUp() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
@@ -86,12 +86,12 @@ class BioFocusReturnTest {
     @After
     fun tearDown() {
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
     fun albumBioBackRestoresMore() {
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         setContent {
             CollectionScreen(app, Album("album", "Test album"), player, onBack = {})
         }
@@ -100,7 +100,7 @@ class BioFocusReturnTest {
 
     @Test
     fun artistBioBackRestoresMore() {
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         setContent {
             ArtistScreen(app, Artist("artist", "Test artist"), player, onBack = {}, onOpenCollection = {})
         }
@@ -119,7 +119,7 @@ class BioFocusReturnTest {
 
     private fun assertCoordinatedBioReturnsFocus(screen: @Composable (PlayerConnection) -> Unit) {
         val runtime = FocusRuntime()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         try {
             setContent(runtime) { screen(player) }
             compose.runOnIdle { runtime.windowActive(true) }

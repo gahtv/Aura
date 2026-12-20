@@ -30,10 +30,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.tv.material3.Text
 import com.hans.aura.AuraApp
 import com.hans.aura.R
-import com.hans.aura.data.AtmosFilter
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.FocusRuntime
@@ -136,14 +134,15 @@ private fun SearchScreenContent(
     }
     val showError = q.length >= 2 && !state.searching && state.error != null && state.nothingAnywhere
     val showNoResults = q.length >= 2 && !state.searching && state.error == null && state.nothingAnywhere
+    val atmosFilter = app.container.atmosFilter
     val shownArtists = remember(state.artists) {
-        state.artists?.filter { AtmosFilter.keep(it) }?.distinctBy { it.id }
+        state.artists?.filter { atmosFilter.keep(it) }?.distinctBy { it.id }
     }
     val shownAlbums = remember(state.albums) {
-        state.albums?.filter { AtmosFilter.keep(it) }?.distinctBy { it.id }
+        state.albums?.filter { atmosFilter.keep(it) }?.distinctBy { it.id }
     }
     val shownTracks = remember(state.tracks) {
-        state.tracks?.filter { AtmosFilter.keep(it) }?.distinctBy { it.id }
+        state.tracks?.filter { atmosFilter.keep(it) }?.distinctBy { it.id }
     }
     val actionableCatalogIds = remember(canImportCatalog, state.catalog.hits, state.catalog.imports) {
         if (!canImportCatalog) emptyList()
@@ -189,7 +188,7 @@ private fun SearchScreenContent(
         }
     }
 
-    val overlayOpen = ContextMenuHost.current != null || ContextMenuHost.pickerTracks != null
+    val overlayOpen = app.container.contextMenu.current != null || app.container.contextMenu.pickerTracks != null
     var wasOverlayOpen by remember { mutableStateOf(false) }
     LaunchedEffect(overlayOpen) {
         if (wasOverlayOpen && !overlayOpen) {

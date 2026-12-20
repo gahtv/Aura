@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.hans.aura.AuraApp
 import com.hans.aura.ui.DebugNav
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenus
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.NavState
@@ -91,14 +90,14 @@ internal fun DebugWiring(
                         "AURA_MENU",
                         "open \"${spec.title}\" actions=${spec.actions.map { it.name }}"
                     )
-                    ContextMenuHost.open(spec)
+                    app.container.contextMenu.open(spec)
                     if (link.menuAction >= 0) {
                         kotlinx.coroutines.delay(500)
                         val action = spec.actions.getOrNull(link.menuAction)
                         android.util.Log.d("AURA_MENU", "select[" + link.menuAction + "]=" + (action?.name ?: "OUT OF RANGE"))
                         val loadPicker = action?.loadPicker
                         if (loadPicker == null) action?.onSelect?.invoke()
-                        else loadPicker()?.let { ContextMenuHost.openPicker(it) }
+                        else loadPicker()?.let { app.container.contextMenu.openPicker(it) }
                         kotlinx.coroutines.delay(2000)
                         android.util.Log.d(
                             "AURA_QUEUE",

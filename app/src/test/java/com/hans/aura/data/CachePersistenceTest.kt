@@ -42,6 +42,7 @@ class CachePersistenceTest {
     private lateinit var libraryCache: LibraryCache
     private lateinit var pagedLibrary: PagedLibrary
     private lateinit var atmosCatalog: AtmosCatalog
+    private lateinit var atmosFilter: AtmosFilter
     private lateinit var favorites: Favorites
     private val items = listOf(Fixtures.item("a"), Fixtures.item("b"))
 
@@ -52,15 +53,16 @@ class CachePersistenceTest {
         Prefs.hiddenLibraries = emptySet()
         db = Room.inMemoryDatabaseBuilder(context, CacheDatabase::class.java).build()
         disk = CacheDisk(db.cacheDao())
+        atmosFilter = AtmosFilter()
         coldStart()
     }
 
     private fun coldStart() {
         libraryCache = LibraryCache().apply { install(disk) }
         pagedLibrary = PagedLibrary()
-        atmosCatalog = AtmosCatalog().apply { install(disk) }
+        atmosCatalog = AtmosCatalog(atmosFilter).apply { install(disk) }
         favorites = Favorites(libraryCache, pagedLibrary)
-        AtmosFilter.adopt(AtmosCatalog.Catalog())
+        atmosFilter.resetCatalog()
     }
 
     @After
@@ -340,14 +342,14 @@ class CachePersistenceTest {
             assertEquals(1, server.requestCount)
             coldStart()
             assertEquals(scanned, atmosCatalog.catalog(api, "u"))
-            AtmosFilter.setEnabled(true)
+            atmosFilter.setEnabled(true)
             try {
-                assertTrue(AtmosFilter.keep(Album(id = "a", name = "A")))
-                assertTrue(AtmosFilter.keep(Track(id = "t", name = "T", durationMs = 1L)))
-                assertFalse(AtmosFilter.keep(Album(id = "other", name = "Other")))
-                assertFalse(AtmosFilter.keep(Track(id = "other", name = "Other", durationMs = 1L)))
+                assertTrue(atmosFilter.keep(Album(id = "a", name = "A")))
+                assertTrue(atmosFilter.keep(Track(id = "t", name = "T", durationMs = 1L)))
+                assertFalse(atmosFilter.keep(Album(id = "other", name = "Other")))
+                assertFalse(atmosFilter.keep(Track(id = "other", name = "Other", durationMs = 1L)))
             } finally {
-                AtmosFilter.setEnabled(false)
+                atmosFilter.setEnabled(false)
             }
             assertEquals(1, server.requestCount)
             atmosCatalog.clear()

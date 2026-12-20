@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.ContextMenuHost
+import com.hans.aura.ui.common.rememberAppContainer
 import com.hans.aura.ui.player.PlayerConnection.Companion.isAtmos
 import com.hans.aura.ui.theme.AuraColors
 import com.hans.aura.ui.theme.AuraShapes
@@ -56,9 +56,13 @@ internal fun NowPlayingTopRow(
     onFindLyrics: (() -> Unit)?,
     onToggleLyrics: () -> Unit,
     focusModifier: @Composable (String) -> Modifier = { Modifier },
-    onAddToPlaylist: (Track) -> Unit = { ContextMenuHost.openPicker(listOf(it)) }
+    onAddToPlaylist: ((Track) -> Unit)? = null
 ) {
     if (!visible) return
+    // Default opens the shared playlist picker; the container owns the host,
+    // so the fallback resolves it instead of a caller.
+    val menu = rememberAppContainer().contextMenu
+    val openPicker = onAddToPlaylist ?: { track: Track -> menu.openPicker(listOf(track)) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -84,7 +88,7 @@ internal fun NowPlayingTopRow(
             label = stringResource(R.string.menu_add_to_playlist),
             enabled = item != null,
             modifier = if (item != null) focusModifier("playlist") else Modifier,
-            onClick = { item?.let(onAddToPlaylist) }
+            onClick = { item?.let(openPicker) }
         )
         Spacer(Modifier.width(AuraSpacing.sm))
         if (onFindLyrics != null) {

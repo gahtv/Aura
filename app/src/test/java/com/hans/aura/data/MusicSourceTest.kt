@@ -132,12 +132,20 @@ class MusicSourceTest {
     }
 
     @Test
+    fun `jellyfin source advertises local index and repository browse capabilities`() {
+        assertTrue(source.supportsLocalIndex)
+        assertTrue(source.usesRepositoryBrowse)
+    }
+
+    @Test
     fun `default MusicSource implementations return safe empty values`() = runTest {
         val minimal = object : MusicSource by source {
             override val id: String = "minimal"
             override val displayName: String = "Minimal"
             override fun sessionSnapshot(): SourceSessionSnapshot? = super<MusicSource>.sessionSnapshot()
             override val supportsInstantMix: Boolean get() = super<MusicSource>.supportsInstantMix
+            override val supportsLocalIndex: Boolean get() = super<MusicSource>.supportsLocalIndex
+            override val usesRepositoryBrowse: Boolean get() = super<MusicSource>.usesRepositoryBrowse
             override suspend fun instantMix(seedId: String, userId: String, limit: Int): List<JellyfinItem> =
                 super<MusicSource>.instantMix(seedId, userId, limit)
             override fun cachedWebLyricsFound(itemId: String): Boolean? =
@@ -146,6 +154,8 @@ class MusicSourceTest {
 
         assertNull(minimal.sessionSnapshot())
         assertFalse(minimal.supportsInstantMix)
+        assertFalse(minimal.supportsLocalIndex)
+        assertFalse(minimal.usesRepositoryBrowse)
         assertTrue(minimal.instantMix("seed-1", "user-1", 25).isEmpty())
         assertNull(minimal.cachedWebLyricsFound("item-1"))
     }

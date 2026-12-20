@@ -53,8 +53,8 @@ class SearchShelfFocusTest {
         val source = requireNotNull(MusicSources.current)
         val tipDismissed = Prefs.searchRemoteTipDismissed
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
-        app.jellyfin.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
+        val player = PlayerConnection(app) { app.container.auth.session }
+        app.container.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
         Prefs.searchRemoteTipDismissed = true
         MusicSources.install(object : MusicSource by source {
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) =
@@ -80,7 +80,7 @@ class SearchShelfFocusTest {
         } finally {
             player.disconnect()
             MusicSources.install(source)
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
             Prefs.searchRemoteTipDismissed = tipDismissed
         }
     }

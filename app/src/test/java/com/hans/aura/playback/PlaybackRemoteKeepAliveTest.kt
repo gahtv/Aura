@@ -44,7 +44,7 @@ class PlaybackRemoteKeepAliveTest {
         // An open socket keeps the server's queue busy and makes shutdown fail.
         serverSocket?.close(1000, null)
         server.shutdown()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
@@ -66,7 +66,7 @@ class PlaybackRemoteKeepAliveTest {
         }
         server.start()
         val url = server.url("/").toString().trimEnd('/')
-        app.jellyfin.auth.installSession(Session(url, "user", "Test", "token", "device"))
+        app.container.auth.installSession(Session(url, "user", "Test", "token", "device"))
         val player = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Player::class.java)) { _, _, _ -> null } as Player
         remote = PlaybackRemote(app.jellyfin, player) { _, _, _, _ -> }
         remote.start()
@@ -105,12 +105,12 @@ class PlaybackRemoteKeepAliveTest {
         server.start()
         val url = server.url("/").toString().trimEnd('/')
         val session = Session(url, "user", "Test", "token-123", "device-456")
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         val player = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Player::class.java)) { _, _, _ -> null } as Player
         remote = PlaybackRemote(app.jellyfin, player) { _, _, _, _ -> }
         remote.start()
 
-        val expectedAuth = AuthStore.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
+        val expectedAuth = app.container.auth.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
         val wsReq = socketRequests.poll(5, TimeUnit.SECONDS)!!
         assertEquals(expectedAuth, wsReq.getHeader("Authorization"))
 

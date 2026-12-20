@@ -62,7 +62,7 @@ internal suspend fun MediaRepository.rawBrowse(
     query: LibraryFilter.ItemsQuery,
     cachePrefix: String? = null
 ): ItemsResponse = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, cachePrefix) }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.browse(query, cachePrefix) }
     val uid = userId() ?: return@withContext ItemsResponse()
     if (query.parentId != null && SmartPlaylists.isSmart(query.parentId)) {
         return@withContext smartTracks(query.parentId).let { ItemsResponse(it, it.size) }
@@ -76,7 +76,7 @@ internal suspend fun MediaRepository.rawBrowse(
 
 /** Item detail (never filtered: detail screens must open for any id). */
 internal suspend fun MediaRepository.rawItem(itemId: String): JellyfinItem? = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.item(itemId) }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.item(itemId) }
     val uid = userId() ?: return@withContext null
     if (SmartPlaylists.isSmart(itemId)) return@withContext smartItem(itemId)
     try {
@@ -92,7 +92,7 @@ internal suspend fun MediaRepository.rawItem(itemId: String): JellyfinItem? = wi
 /** Albums by an album artist, both FLAC and Atmos copies (no dedupe). */
 internal suspend fun MediaRepository.rawArtistAlbums(artistId: String, limit: Int = 100): List<JellyfinItem> =
     withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistAlbums(artistId, limit) }
+        MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.artistAlbums(artistId, limit) }
         val uid = userId() ?: return@withContext emptyList()
         LibraryFilter.queryItems(
             api(), uid,
@@ -110,7 +110,7 @@ internal suspend fun MediaRepository.rawArtistAlbums(artistId: String, limit: In
 /** Most-played tracks of an album artist. */
 internal suspend fun MediaRepository.rawArtistTopTracks(artistId: String, limit: Int = 10): List<JellyfinItem> =
     withContext(Dispatchers.IO) {
-        MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.artistTopTracks(artistId, limit) }
+        MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.artistTopTracks(artistId, limit) }
         val uid = userId() ?: return@withContext emptyList()
         LibraryFilter.queryItems(
             api(), uid,
@@ -136,7 +136,7 @@ internal suspend fun MediaRepository.rawSimilarArtists(artistId: String, limit: 
 
 /** One query across tracks, albums, artists and playlists (split by caller). */
 internal suspend fun MediaRepository.rawSearch(term: String, limit: Int = 60): ItemsResponse = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.search(term, limit) }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.search(term, limit) }
     val uid = userId() ?: return@withContext ItemsResponse()
     val query = LibraryFilter.ItemsQuery(
         includeItemTypes = "Audio,MusicAlbum,MusicArtist,Playlist",
@@ -169,7 +169,7 @@ internal suspend fun MediaRepository.rawSearchFresh(
         searchTerm = term,
         limit = limit
     )
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.browse(query, null) }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.browse(query, null) }
     val initiatingSession = sessionProvider() ?: return@withContext ItemsResponse()
     val uid = initiatingSession.userId
     val api = api()
@@ -293,7 +293,7 @@ internal suspend fun MediaRepository.rawAtmosAlbums(
     startIndex: Int = 0,
     limit: Int = 60
 ): ItemsResponse = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosAlbums(sortBy, desc, favoritesOnly, startIndex, limit) }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.atmosAlbums(sortBy, desc, favoritesOnly, startIndex, limit) }
     val uid = userId() ?: return@withContext ItemsResponse()
     atmosBrowse.albums(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
 }
@@ -305,7 +305,7 @@ internal suspend fun MediaRepository.rawAtmosTracks(
     startIndex: Int = 0,
     limit: Int = 60
 ): ItemsResponse = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosTracks(sortBy, desc, favoritesOnly, startIndex, limit) }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.atmosTracks(sortBy, desc, favoritesOnly, startIndex, limit) }
     val uid = userId() ?: return@withContext ItemsResponse()
     atmosBrowse.tracks(api(), uid, sortBy, desc, favoritesOnly, startIndex, limit)
 }
@@ -318,7 +318,7 @@ suspend fun MediaRepository.artists(
     limit: Int = 100,
     startIndex: Int = 0
 ): MediaPage<Artist> = withContext(Dispatchers.IO) {
-    val raw = MusicSources.current?.takeIf { it.id != "jellyfin" }?.artists(sortBy, sortOrder, limit, startIndex)
+    val raw = MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.artists(sortBy, sortOrder, limit, startIndex)
         ?: rawArtists(sortBy, sortOrder, limit, startIndex)
     raw.toDomainPage().typed()
 }

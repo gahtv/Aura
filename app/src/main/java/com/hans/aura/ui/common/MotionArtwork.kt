@@ -108,7 +108,11 @@ fun MotionArtwork(
                     source.motionArtworkTarget(itemId)
                 } catch (c: CancellationException) {
                     throw c
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    android.util.Log.d(
+                        "AURA_MOTION",
+                        "motion artwork unavailable item=$itemId: ${e.message}", e
+                    )
                     null
                 }
             }

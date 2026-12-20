@@ -104,7 +104,7 @@ class PlaybackRemote(
             .url("${session.serverUrl.trimEnd('/')}/Sessions/Capabilities/Full")
             .header(
                 "Authorization",
-                AuthStore.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
+                jellyfin.auth.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
             )
             .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
             .build()
@@ -139,7 +139,7 @@ class PlaybackRemote(
             .replace("https://", "wss://")
             .replace("http://", "ws://")
             .trimEnd('/') + "/socket?api_key=${session.accessToken}&deviceId=${session.deviceId}"
-        val auth = AuthStore.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
+        val auth = jellyfin.auth.authHeader(session, session.deviceId, APP_NAME, APP_VERSION)
         // Reuse one client so reconnects don't pile up connection pools/threads.
         val http = client ?: OkHttpClient.Builder()
             .pingInterval(java.time.Duration.ofSeconds(30))

@@ -34,6 +34,8 @@ class JellyfinSource(
     override val id: String = "jellyfin"
 
     override val displayName: String = "Jellyfin"
+    override val supportsLocalIndex: Boolean get() = true
+    override val usesRepositoryBrowse: Boolean get() = true
 
     override val hasPlayHistory: Boolean = true
     override val playHistoryItemType: String = "Audio"
@@ -202,7 +204,8 @@ class JellyfinSource(
         }
     } catch (c: kotlinx.coroutines.CancellationException) {
         throw c
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        android.util.Log.d("AURA_DETAIL", "primary image probe failed item=$itemId: ${e.message}", e)
         null
     }
 
@@ -214,7 +217,7 @@ class JellyfinSource(
     }
 
     override fun streamHeaders(): Map<String, String> = mapOf(
-        HEADER_AUTHORIZATION to AuthStore.authHeader(
+        HEADER_AUTHORIZATION to client.auth.authHeader(
             client.auth.session,
             client.deviceId,
             APP_NAME,

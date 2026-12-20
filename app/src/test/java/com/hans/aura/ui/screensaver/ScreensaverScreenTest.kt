@@ -90,7 +90,7 @@ class ScreensaverScreenTest {
 
     @Test
     fun withoutAConnectionThereIsAClockAndNoServiceIsStarted() {
-        app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         show()
         assertClock()
         assertNull(shadowOf(app).nextStartedService)
@@ -124,7 +124,7 @@ class ScreensaverScreenTest {
     @Test
     fun aTrackWithoutASessionIsNotShown() {
         app.connectPlayer(Fixtures.domainTrack("Private Song"), playing = true)
-        app.jellyfin.auth.clearSession()
+        app.container.auth.clearSession()
         show()
         compose.onAllNodesWithText("Private Song").assertCountEquals(0)
         assertClock()

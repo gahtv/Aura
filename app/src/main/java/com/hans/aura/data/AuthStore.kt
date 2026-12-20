@@ -25,7 +25,10 @@ data class Session(
  * the token and the login screen comes back with the old URL prefilled, while
  * "Change server" drops both (see [clearSession] / [clearServer]).
  */
-class AuthStore(context: Context) {
+class AuthStore(
+    context: Context,
+    private val deviceNames: DeviceNames = DeviceNames().apply { init(context) }
+) {
     private val prefs = context.getSharedPreferences("aura_session", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val sessionsSerializer = ListSerializer(Session.serializer())
@@ -179,6 +182,22 @@ class AuthStore(context: Context) {
         prefs.edit().clear().apply()
     }
 
+    /**
+     * Standard Authorization header value. Jellyfin 10.10+ requires this
+     * scheme; the legacy X-Emby-Authorization header is rejected (HTTP 400).
+     */
+    fun authHeader(session: Session?, deviceId: String, appName: String, version: String): String {
+        val base = "MediaBrowser Client=\"$appName\", Device=\"${deviceNames.get()}\", " +
+            "DeviceId=\"$deviceId\", Version=\"$version\""
+        return session?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
+    }
+
+    fun authHeader(snapshot: SourceSessionSnapshot?, appName: String, version: String): String {
+        val base = "MediaBrowser Client=\"$appName\", Device=\"${deviceNames.get()}\", " +
+            "DeviceId=\"${snapshot?.deviceId.orEmpty()}\", Version=\"$version\""
+        return snapshot?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
+    }
+
     companion object {
         private const val KEY_SESSION = "session"
         private const val KEY_LAST_SERVER = "last_server_url"
@@ -190,22 +209,6 @@ class AuthStore(context: Context) {
             return prefs.getString("id", null) ?: UUID.randomUUID().toString().also {
                 prefs.edit().putString("id", it).apply()
             }
-        }
-
-        /**
-         * Standard Authorization header value. Jellyfin 10.10+ requires this
-         * scheme; the legacy X-Emby-Authorization header is rejected (HTTP 400).
-         */
-        fun authHeader(session: Session?, deviceId: String, appName: String, version: String): String {
-            val base = "MediaBrowser Client=\"$appName\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
-                "DeviceId=\"$deviceId\", Version=\"$version\""
-            return session?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
-        }
-
-        fun authHeader(snapshot: SourceSessionSnapshot?, appName: String, version: String): String {
-            val base = "MediaBrowser Client=\"$appName\", Device=\"${com.hans.aura.data.DeviceNames.get()}\", " +
-                "DeviceId=\"${snapshot?.deviceId.orEmpty()}\", Version=\"$version\""
-            return snapshot?.accessToken?.let { "$base, Token=\"$it\"" } ?: base
         }
 
         /** Direct-play URL: /Audio/{id}/stream.{container}?static=true serves the original bitstream untouched. */

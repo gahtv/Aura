@@ -1,7 +1,7 @@
 package com.hans.aura.data.plex
 
+import android.util.Log
 import com.hans.aura.data.AtmosCatalog
-import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.LibraryFilter
@@ -253,8 +253,9 @@ private suspend fun PlexSource.tryPlaylistChildrenFallback(
     browsePlaylistChildren(parentId, startIndex, limit).takeIf { it.items.isNotEmpty() }
 } catch (c: CancellationException) {
     throw c
-} catch (_: Exception) {
+} catch (e: Exception) {
     // Parent was not a playlist; preserve the original metadataChildren result or error.
+    Log.d("AURA_PLEX", "playlist fallback failed parent=$parentId: ${e.message}")
     null
 }
 
@@ -265,8 +266,9 @@ private suspend fun PlexSource.browseByIds(query: LibraryFilter.ItemsQuery): Ite
             fetchMetadataRaw(id)?.toJellyfinItem()
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort single-id hydration; skip missing/deleted items so remaining pinned items load.
+            Log.d("AURA_PLEX", "hydrate id=$id failed: ${e.message}")
             null
         }
     }
@@ -362,7 +364,7 @@ internal fun plexSort(sortBy: String, sortOrder: String): String {
 internal suspend fun PlexSource.atmosCatalogImpl(): AtmosCatalog.Catalog = withContext(ioDispatcher) {
     val cacheKey = LibraryFilter.cacheSuffix()
     cachedAtmosCatalogs[cacheKey]?.let {
-        AtmosFilter.adopt(it)
+        atmosFilter.adopt(it)
         return@withContext it
     }
     val sections = activeMusicSections()
@@ -393,7 +395,7 @@ internal suspend fun PlexSource.atmosCatalogImpl(): AtmosCatalog.Catalog = withC
     }
     val catalog = AtmosCatalog.Catalog(albumIds = albumIds, trackIds = trackIds)
     cachedAtmosCatalogs[cacheKey] = catalog
-    AtmosFilter.adopt(catalog)
+    atmosFilter.adopt(catalog)
     catalog
 }
 
@@ -443,15 +445,17 @@ private suspend fun PlexSource.hydrateCatalogIds(ids: Set<String>): List<Jellyfi
             recordAndMap(container.metadata)
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Fall back per-id only if a chunk fails (e.g. a deleted item in the batch).
+            Log.d("AURA_PLEX", "metadata batch size=${chunk.size} failed: ${e.message}")
             for (id in chunk) {
                 try {
                     client.api.metadata(id).mediaContainer.metadata.firstOrNull()?.let(::recordMetadata)
                 } catch (c: CancellationException) {
                     throw c
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // Skip missing/deleted item so remaining Atmos entries still render.
+                    Log.d("AURA_PLEX", "metadata id=$id failed: ${e.message}")
                 }
             }
         }

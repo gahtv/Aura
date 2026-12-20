@@ -176,8 +176,9 @@ class SearchViewModel(private val app: AuraApp) : ViewModel() {
                     source?.catalogImportState(jobId)
                 } catch (c: CancellationException) {
                     throw c
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // Transient poll failure (offline, 5xx): keep retrying until JOB_MAX_POLLS.
+                    Log.d(TAG, "import state poll failed (job=$jobId): ${e.message}", e)
                     null
                 }
             } ?: return@repeat

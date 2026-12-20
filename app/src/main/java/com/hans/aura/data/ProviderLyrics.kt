@@ -31,6 +31,7 @@ internal suspend fun <T> providerLyricsRequest(request: suspend () -> T): Provid
             404, 405 -> ProviderLyricsResult.Unavailable
             else -> ProviderLyricsResult.Failed
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        android.util.Log.w("AURA_LYRICS", "provider lyrics request failed: ${e.message}")
         ProviderLyricsResult.Failed
     }

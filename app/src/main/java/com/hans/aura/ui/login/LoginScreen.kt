@@ -125,7 +125,7 @@ private fun LoginForm(
 
     val backendSupported = BackendFactory.isSupported(selectedBackend)
     val savedProfiles = remember(serverUrl, selectedBackend) {
-        app.jellyfin.auth.profilesForServer(serverUrl, selectedBackend)
+        app.container.auth.profilesForServer(serverUrl, selectedBackend)
     }
     val fieldKeys = if (selectedBackend.usesTokenAuth) {
         listOf(ServerField, TokenField)
@@ -227,11 +227,15 @@ private fun LoginForm(
             runCatchingCancellable {
                 BackendFactory.signIn(
                     backend = selectedBackend,
-                    jellyfin = app.jellyfin,
+                    jellyfin = app.container.jellyfin,
                     serverUrl = serverUrl,
                     username = username,
                     password = password,
-                    token = plexToken
+                    token = plexToken,
+                    // Backend-agnostic session store and device id: Plex and
+                    // Navidrome sign in against these, not the Jellyfin client.
+                    auth = app.container.auth,
+                    deviceId = app.container.deviceId
                 )
             }
                 .onSuccess { onSignedIn() }
@@ -313,7 +317,7 @@ private fun LoginForm(
                         enabled = qcPanel == null,
                         onFocusKey = { lastFocused = it },
                         onSelect = { profile ->
-                            app.jellyfin.auth.save(profile)
+                            app.container.auth.save(profile)
                             onSignedIn()
                         }
                     )

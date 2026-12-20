@@ -48,7 +48,6 @@ import com.hans.aura.data.MusicSource
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
@@ -94,16 +93,18 @@ class HomeLayoutFocusTest {
 
     @Before
     fun setUp() {
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         app.container.session.libraryCache.clear()
-        HomeLayouts.reset()
-        app.jellyfin.auth.installSession(session)
+        app.container.homeLayouts.reset()
+        app.container.auth.installSession(session)
         val base = requireNotNull(MusicSources.current)
         fun items(name: String, type: String, count: Int) =
             (1..count).map { JellyfinItem(id = "$name$it", name = "$name $it", type = type) }
         MusicSources.install(object : MusicSource by base {
             override val id = "home-layout-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override val hasPlayHistory = false
             override suspend fun refreshLibraryList() = emptyList<LibraryRef>()
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()
@@ -130,12 +131,12 @@ class HomeLayoutFocusTest {
     @After
     fun tearDown() {
         compose.runOnIdle { runtime.close() }
-        ContextMenuHost.close()
-        HomePins.ids(session).forEach { HomePins.toggle(session, it) }
-        HomeLayouts.reset()
+        app.container.contextMenu.close()
+        app.container.homePins.ids(session).forEach { app.container.homePins.toggle(session, it) }
+        app.container.homeLayouts.reset()
         MusicSources.reset()
         app.container.session.libraryCache.clear()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     private fun showHome(inputMode: InputModeManager? = null) {
@@ -186,7 +187,7 @@ class HomeLayoutFocusTest {
         rail("Settings").requestFocus()
         rail("Settings").performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Signed in as")
-        compose.runOnIdle { HomeLayouts.update(edit(HomeLayouts.current.value)) }
+        compose.runOnIdle { app.container.homeLayouts.update(edit(app.container.homeLayouts.current.value)) }
         rail("Home").requestFocus()
         rail("Home").performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitUntil(10_000) {
@@ -237,7 +238,7 @@ class HomeLayoutFocusTest {
     fun coldLaunchFocusesLoadingThenTheFirstConfiguredShelf() {
         val ready = CompletableDeferred<Unit>()
         artistsReady = ready
-        HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1))
+        app.container.homeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1))
         showHome(TouchAtLaunch())
         val loading = app.getString(com.hans.aura.R.string.home_loading_shelves)
         awaitContentFocus(loading)
@@ -257,7 +258,7 @@ class HomeLayoutFocusTest {
 
     @Test
     fun launchFocusesTheFirstConfiguredShelfWhenQuickAccessIsLower() {
-        HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1))
+        app.container.homeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1))
         renderHome(waitFor = "Artist 1")
         assertContentFocused("Artist 1")
         assertNoExhaustedHandoffs()
@@ -265,7 +266,7 @@ class HomeLayoutFocusTest {
 
     @Test
     fun launchWithQuickAccessHiddenFocusesTheFirstShelfCard() {
-        HomeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
+        app.container.homeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
         renderHome()
         assertContentFocused("Album 1")
         settleFocus()
@@ -342,7 +343,7 @@ class HomeLayoutFocusTest {
         renderHome()
         focusArtist().performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Radio")
-        compose.runOnIdle { HomeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1)) }
+        compose.runOnIdle { app.container.homeLayouts.update(HomeLayout().moved(HomeSection.ARTISTS, 1)) }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         settleFocus()
         compose.onNode(hasText("Artist 3") and isFocusable()).assertIsFocused().assertIsDisplayed()
@@ -353,7 +354,7 @@ class HomeLayoutFocusTest {
         renderHome()
         focusArtist().performKeyInput { pressKey(Key.DirectionCenter) }
         waitForText("Radio")
-        compose.runOnIdle { HomeLayouts.update(HomeLayout().toggled(HomeSection.ARTISTS)) }
+        compose.runOnIdle { app.container.homeLayouts.update(HomeLayout().toggled(HomeSection.ARTISTS)) }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         settleFocus()
         assertContentFocused("Album 1")
@@ -361,8 +362,8 @@ class HomeLayoutFocusTest {
 
     @Test
     fun unpinningHandsFocusToTheNextCardThenToTheNextRow() {
-        HomePins.toggle(session, "List1")
-        HomePins.toggle(session, "List2")
+        app.container.homePins.toggle(session, "List1")
+        app.container.homePins.toggle(session, "List2")
         renderHome(waitFor = "Pinned")
         homeList.performScrollToNode(hasText("Pinned"))
         waitForText("List 2")
@@ -371,7 +372,7 @@ class HomeLayoutFocusTest {
         card("List 1").requestFocus()
         hold(card("List 1"))
         choose("Unpin from Home")
-        assertEquals(listOf("List2"), HomePins.ids(session))
+        assertEquals(listOf("List2"), app.container.homePins.ids(session))
         card("List 2").assertIsFocused()
         compose.onNodeWithText("Pinned").assertIsDisplayed()
 
@@ -390,11 +391,11 @@ class HomeLayoutFocusTest {
         card.requestFocus()
         hold(compose.onNode(isFocused() and hasText("List 1")))
         settleFocus()
-        val pinIndex = requireNotNull(ContextMenuHost.current).actions.indexOfFirst { it.name == "Pin to Home" }
+        val pinIndex = requireNotNull(app.container.contextMenu.current).actions.indexOfFirst { it.name == "Pin to Home" }
         repeat(pinIndex) { dispatchDpad(KeyEvent.KEYCODE_DPAD_DOWN) }
         compose.onNode(hasText("Pin to Home") and isFocusable()).assertIsFocused()
         choose("Pin to Home")
-        assertEquals(listOf("List1"), HomePins.ids(session))
+        assertEquals(listOf("List1"), app.container.homePins.ids(session))
         assertContentFocused("List 1")
         assertTrue(compose.runOnIdle { runtime.actualTarget()?.key?.value?.startsWith("shelf_pinned:List1:") == true })
         homeList.performScrollToNode(hasText("Pinned"))
@@ -403,7 +404,7 @@ class HomeLayoutFocusTest {
 
     @Test
     fun aHomeWithEveryRowHiddenOffersAWayToSettings() {
-        HomeLayouts.update(HomeLayout(hidden = HomeSection.entries.toSet()))
+        app.container.homeLayouts.update(HomeLayout(hidden = HomeSection.entries.toSet()))
         renderHome("Nothing to show on Home")
         val button = compose.onNode(hasText("Open Settings") and isFocusable())
         button.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
@@ -427,15 +428,15 @@ class HomeLayoutFocusTest {
         hold(row)
         compose.onNode(hasText("Move up") and isFocusable()).assertIsFocused()
         choose("Move down")
-        assertEquals(HomeSection.QUICK_ACCESS, HomeLayouts.current.value.order[3])
+        assertEquals(HomeSection.QUICK_ACCESS, app.container.homeLayouts.current.value.order[3])
         row.assertIsFocused().assertIsDisplayed()
 
         row.performKeyInput { pressKey(Key.DirectionCenter) }
-        assertEquals(setOf(HomeSection.QUICK_ACCESS), HomeLayouts.current.value.hidden)
+        assertEquals(setOf(HomeSection.QUICK_ACCESS), app.container.homeLayouts.current.value.hidden)
         row.assertIsFocused()
 
         compose.onNodeWithText("Reset to default").requestFocus()
         compose.onNodeWithText("Reset to default").performKeyInput { pressKey(Key.DirectionCenter) }
-        assertEquals(HomeLayout(), HomeLayouts.current.value)
+        assertEquals(HomeLayout(), app.container.homeLayouts.current.value)
     }
 }

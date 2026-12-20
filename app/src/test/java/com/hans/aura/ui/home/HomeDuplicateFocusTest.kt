@@ -55,7 +55,7 @@ class HomeDuplicateFocusTest {
     private fun restoreCopy(copy: Int) {
         compose.mainClock.autoAdvance = false
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.installSession(Session("http://example.test", "duplicate-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://example.test", "duplicate-user", "Test", "token", "device"))
         val album = JellyfinItem(id = "duplicate", name = "Duplicate album", type = "MusicAlbum")
         val libraryCache = app.container.session.libraryCache
         libraryCache.clear()
@@ -67,7 +67,7 @@ class HomeDuplicateFocusTest {
             override suspend fun atmosAlbumIds() = setOf(album.id)
         })
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val model = HomeViewModel(app)
         val away = mutableStateOf(false)
         val runtime = FocusRuntime()

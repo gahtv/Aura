@@ -138,8 +138,9 @@ private fun CollectionContent(
             com.hans.aura.data.MusicSources.current?.albumBio(collection.id)
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort editorial bio fetch: fall back to the item's overview field on failure.
+            android.util.Log.d("AURA_BIO", "collection bio fetch failed: ${e.message}", e)
             null
         }
     }
@@ -157,8 +158,9 @@ private fun CollectionContent(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val contentFocus = remember { FocusRequester() }
-    val atmosFiltered = shown is Album && com.hans.aura.data.AtmosFilter.on
-    val shownTracks = if (atmosFiltered) tracks?.let { it.filter { track -> com.hans.aura.data.AtmosFilter.keep(track) } } else tracks
+    val atmosFilter = app.container.atmosFilter
+    val atmosFiltered = shown is Album && atmosFilter.on
+    val shownTracks = if (atmosFiltered) tracks?.let { it.filter { track -> atmosFilter.keep(track) } } else tracks
     val entryOccurrences = remember(shownTracks) { shownTracks?.let(::entryOccurrences) }
     val keys = remember(shownTracks) { detailTrackKeys(shownTracks.orEmpty()) }
     // A smart playlist's tracks follow its rules, so its rows can't be removed or moved.
@@ -448,7 +450,7 @@ private fun CollectionContent(
                                 onClick = { player.playQueue(shownTracks, i, resume = true) },
                                 onRemove = removeFromPlaylist,
                                 onMenu = { restoreFocus ->
-                                    com.hans.aura.ui.common.ContextMenuHost.open(
+                                    app.container.contextMenu.open(
                                         com.hans.aura.ui.common.ContextMenus.forTrack(
                                             app, player, scope, track,
                                             onOpenArtist = onOpenArtist,

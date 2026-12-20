@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.BitmapFactoryDecoder
 import coil.memory.MemoryCache
+import com.hans.aura.data.AuthStore
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.di.AppContainer
 
@@ -13,6 +14,9 @@ class AuraApp : Application(), ImageLoaderFactory {
     /** The app's single dependency graph (stores, client, repository). */
     lateinit var container: AppContainer
         private set
+
+    /** Backend-agnostic session store, owned by [container]. */
+    val auth: AuthStore get() = container.auth
 
     /** Kept for existing callers; the client now lives in [container]. */
     val jellyfin: JellyfinClient get() = container.jellyfin

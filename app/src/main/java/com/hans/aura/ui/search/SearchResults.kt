@@ -33,7 +33,6 @@ import com.hans.aura.model.MediaItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.ArtworkCard
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenus
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.FocusId
@@ -114,7 +113,7 @@ internal fun SearchResultsColumn(
             onLongPress = { item ->
                 if (item is Album || item is Playlist) {
                     onMenuOrigin(graph.albumId(item.id))
-                    ContextMenuHost.open(
+                    app.container.contextMenu.open(
                         ContextMenus.forAlbum(
                             app, player, scope, item, onOpenArtist = onOpenArtist
                         )
@@ -139,7 +138,7 @@ internal fun SearchResultsColumn(
             onLongPress = { item ->
                 (item as? Track)?.let { track ->
                     onMenuOrigin(graph.trackId(track.id))
-                    ContextMenuHost.open(
+                    app.container.contextMenu.open(
                         ContextMenus.forTrack(
                             app, player, scope, track,
                             onOpenArtist = onOpenArtist, onOpenCollection = onOpenCollection

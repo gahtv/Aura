@@ -1,5 +1,6 @@
 package com.hans.aura.data.plex
 
+import android.util.Log
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.LyricsStore
 import com.hans.aura.data.Prefs
@@ -90,8 +91,9 @@ internal suspend fun PlexSource.instantMixImpl(seedId: String, limit: Int): List
             fetchMetadataRaw(seedId)
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Seed metadata lookup is best-effort before falling back to random section tracks.
+            Log.d("AURA_PLEX", "instantMix seed metadata failed seed=$seedId: ${e.message}")
             null
         }
         val firstGenre = seedMeta?.genre?.firstOrNull()?.tag?.takeIf { it.isNotBlank() }
@@ -110,8 +112,9 @@ internal suspend fun PlexSource.artistInstantMixImpl(artistId: String, limit: In
             artistTopTracks(artistId, limit)
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Fall through to random tracks if artist top tracks query fails.
+            Log.d("AURA_PLEX", "artistInstantMix top tracks failed artist=$artistId: ${e.message}")
             emptyList()
         }
         if (top.size >= limit) return@withContext top.take(limit)
@@ -145,8 +148,9 @@ internal suspend fun PlexSource.lyricsImpl(itemId: String): String? = withContex
         fetchMetadataRaw(itemId)
     } catch (c: CancellationException) {
         throw c
-    } catch (_: Exception) {
+    } catch (e: Exception) {
         // Sidecar lyrics metadata lookup is best-effort; caller falls back to LRCLIB when enabled.
+        Log.d("AURA_PLEX", "sidecar lyrics metadata failed item=$itemId: ${e.message}")
         null
     } ?: return@withContext null
     val stream = meta.sidecarLyricsStream() ?: return@withContext null
@@ -159,8 +163,9 @@ internal suspend fun PlexSource.lyricsImpl(itemId: String): String? = withContex
         if (resp.isSuccessful) resp.body()?.string()?.takeIf { it.isNotBlank() } else null
     } catch (c: CancellationException) {
         throw c
-    } catch (_: Exception) {
+    } catch (e: Exception) {
         // Sidecar lyric stream download is best-effort; caller falls back to LRCLIB when enabled.
+        Log.d("AURA_PLEX", "sidecar lyrics stream failed item=$itemId: ${e.message}")
         null
     }
     if (text != null) sidecarLyricsCache[itemId] = text
@@ -209,8 +214,9 @@ private suspend fun PlexSource.fetchStationTracks(seedId: String, limit: Int): L
     recordAndMap(container.metadata).filter { it.type == "Audio" }.take(limit)
 } catch (c: CancellationException) {
     throw c
-} catch (_: Exception) {
+} catch (e: Exception) {
     // /station is optional on older or non-Plex-Pass servers; caller falls back to similar/genre/random.
+    Log.d("AURA_PLEX", "station failed seed=$seedId: ${e.message}")
     null
 }
 
@@ -219,8 +225,9 @@ private suspend fun PlexSource.fetchSimilarTracks(seedId: String, limit: Int): L
     recordAndMap(container.metadata).filter { it.type == "Audio" }.take(limit)
 } catch (c: CancellationException) {
     throw c
-} catch (_: Exception) {
+} catch (e: Exception) {
     // /similar is optional when Sonic Analysis is unavailable; caller falls back to genre/random.
+    Log.d("AURA_PLEX", "similar failed seed=$seedId: ${e.message}")
     null
 }
 

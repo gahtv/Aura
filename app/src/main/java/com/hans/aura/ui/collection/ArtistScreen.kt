@@ -110,8 +110,9 @@ private fun ArtistContent(
             com.hans.aura.data.MusicSources.current?.artistBio(artist.id)
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort editorial bio fetch: fall back to the artist's overview field on failure.
+            android.util.Log.d("AURA_ARTIST", "artist bio fetch failed: ${e.message}", e)
             null
         }
     }
@@ -155,7 +156,7 @@ private fun ArtistContent(
         ArtistTab.SIMILAR -> artistKeys
         ArtistTab.POPULAR -> emptyList()
     }
-    val showAtmos = !com.hans.aura.data.AtmosFilter.on
+    val showAtmos = !state.atmosFilter.on
     val graph = DetailGraph(
         actions = if (showAtmos) listOf("radio", "atmos", DetailBack) else listOf("radio", DetailBack),
         bio = bio != null,
@@ -291,7 +292,7 @@ private fun ArtistContent(
                                     atmos = track.albumId?.let { it in atmosAlbumIds } == true,
                                     onClick = { player.playQueue(visibleTracks, i, resume = true) },
                                     onMenu = { restoreFocus ->
-                                        com.hans.aura.ui.common.ContextMenuHost.open(
+                                        app.container.contextMenu.open(
                                             com.hans.aura.ui.common.ContextMenus.forTrack(
                                                 app, player, scope, track,
                                                 onOpenArtist = null, onOpenCollection = onOpenCollection,

@@ -59,7 +59,7 @@ class PlaylistMutationSurvivesPopTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        app.jellyfin.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
+        app.container.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
         // viewModelScope needs a Main dispatcher. Default keeps the pop's
         // cancellation observable off the test thread instead of running the
         // removing coroutine inline (where the latch below would block us).
@@ -100,7 +100,7 @@ class PlaylistMutationSurvivesPopTest {
         app.container.mutations.reset()
         releaseRemoval.countDown()
         MusicSources.install(originalSource)
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }

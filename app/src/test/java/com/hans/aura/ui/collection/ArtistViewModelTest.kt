@@ -40,14 +40,14 @@ class ArtistViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = ApplicationProvider.getApplicationContext()
         app.container.session.libraryCache.clear()
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
     }
 
     @After
     fun tearDown() {
         store.clear()
         MusicSources.reset()
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }
@@ -75,7 +75,7 @@ class ArtistViewModelTest {
 
     @Test
     fun `failed albums with atmos-hidden tracks surface error`() = runBlocking {
-        AtmosFilter.setEnabled(true)
+        app.container.atmosFilter.setEnabled(true)
         try {
             installSource(
                 similar = emptyList(),
@@ -93,7 +93,7 @@ class ArtistViewModelTest {
             assertTrue(done.visibleTopTracks.isEmpty())
             assertFalse(done.hasContent)
         } finally {
-            AtmosFilter.setEnabled(false)
+            app.container.atmosFilter.setEnabled(false)
         }
     }
 

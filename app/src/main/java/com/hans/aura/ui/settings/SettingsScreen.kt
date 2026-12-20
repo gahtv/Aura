@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalTextStyle
 import com.hans.aura.AuraApp
 import com.hans.aura.R
-import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.LibraryFilter
 import com.hans.aura.data.LibraryRef
 import com.hans.aura.data.Prefs
@@ -114,9 +113,9 @@ fun SettingsScreen(
         onLibrariesChanged()
     }
 
-    val layout by HomeLayouts.current.collectAsState()
+    val layout by app.container.homeLayouts.current.collectAsState()
     val profiles = remember(session.serverUrl, session.userId) {
-        app.jellyfin.auth.profilesForServer(session.serverUrl)
+        app.container.auth.profilesForServer(session.serverUrl)
     }
     val libraryRows = when {
         libsLoading && libraries == null -> listOf(emptyList<List<String>>())
@@ -127,7 +126,7 @@ fun SettingsScreen(
     val rows = buildList {
         add(
             listOf(listOf("again", "server"), listOf("refresh")) +
-                if (app.container.source.id == "jellyfin") listOf(listOf("library_index")) else emptyList()
+                if (app.container.source.supportsLocalIndex) listOf(listOf("library_index")) else emptyList()
         )
         addAll(libraryRows)
         add(layout.order.map { listOf("home_layout:${it.key}") } + listOf(listOf("reset_home")))

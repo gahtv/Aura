@@ -3,7 +3,7 @@ package com.hans.aura.ui.player
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import com.hans.aura.data.ResumePoints
+import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.Session
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Track
@@ -11,6 +11,7 @@ import com.hans.aura.player.controller.AutoplayPolicy
 import com.hans.aura.player.controller.PlaybackController
 import com.hans.aura.player.controller.QueueRegistry
 import com.hans.aura.player.controller.ResumePolicy
+import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ internal class PlayerQueueCommands(
     private val scope: CoroutineScope,
     private val registry: QueueRegistry,
     private val resumePolicy: ResumePolicy,
+    private val resumePoints: ResumePointStore,
     private val autoplay: AutoplayPolicy,
     private val playback: PlaybackController,
     private val sessionProvider: () -> Session?,
@@ -36,7 +38,8 @@ internal class PlayerQueueCommands(
     private val playbackError: MutableStateFlow<PlaybackError?>,
     private val hasLoadedMedia: MutableStateFlow<Boolean>,
     private val smartShuffle: MutableStateFlow<Boolean>,
-    private val onStartPlayTrace: (Boolean) -> Unit
+    private val onStartPlayTrace: (Boolean) -> Unit,
+    private val navRequests: NavRequests
 ) {
 
     fun playQueue(
@@ -62,7 +65,7 @@ internal class PlayerQueueCommands(
         }
         if (activeTrack != null && registry.sameQueue(c, items)) {
             AuraLog.d(AuraTag.QUEUE, "playQueue: already playing ${activeTrack.id} -> now playing")
-            com.hans.aura.ui.common.NavRequests.requestNowPlaying()
+            navRequests.requestNowPlaying()
             return
         }
 
@@ -75,7 +78,7 @@ internal class PlayerQueueCommands(
 
         val resumeAllowed = resumePolicy.allowsResume(startIndex, items.size, playWhenReady, resume)
         if (activeTrack != null) {
-            ResumePoints.save(session, activeTrack.id, c.currentPosition)
+            resumePoints.save(session, activeTrack.id, c.currentPosition)
         }
         val resumeMs = if (resumeAllowed) resumePolicy.positionMs(session, tapped) else null
         if (tapped != null && resumeAllowed) {

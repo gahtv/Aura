@@ -12,7 +12,7 @@ import android.provider.Settings
  * app and in their Cast list. Falling back to Build.MODEL keeps two different
  * TVs distinguishable, and both beat a hardcoded "Android TV".
  */
-object DeviceNames {
+class DeviceNames {
     @Volatile private var name: String = "Android TV"
 
     fun init(context: Context) {

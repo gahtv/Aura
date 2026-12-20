@@ -83,7 +83,7 @@ class BackFocusRestoreTest {
     fun tearDown() {
         runtime?.let { compose.runOnIdle { it.close() } }
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         app.container.session.libraryCache.clear()
     }
 
@@ -115,6 +115,8 @@ class BackFocusRestoreTest {
         val albums = ALBUM_IDS.map { album(it) }
         MusicSources.install(object : MusicSource by base {
             override val id = "back-focus-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             // Nothing cached and no play history: every load is observable and
             // a restored screen must come from retained state, not a refetch.
             override val hasPlayHistory = false
@@ -167,7 +169,7 @@ class BackFocusRestoreTest {
     }
 
     private fun setUpTestEnv() {
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.init(app)
         app.container.session.libraryCache.clear()
@@ -212,7 +214,7 @@ class BackFocusRestoreTest {
     @Test
     fun openingUncachedArtistKeepsFocusInDetailWhileDiscographyLoads() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val artistAlbumsGate = CompletableDeferred<Unit>()
         installFakeSource(artistAlbumsGate)
         renderApp()
@@ -238,7 +240,7 @@ class BackFocusRestoreTest {
     fun backFromSearchAlbumRestoresDpadFocusAndShelfScroll() {
         setUpTestEnv()
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
         renderApp()
 
@@ -271,7 +273,7 @@ class BackFocusRestoreTest {
     @Test
     fun backFromLibraryFocusesSelectedRailItemWithoutLeavingLibrary() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
         renderApp()
 
@@ -298,7 +300,7 @@ class BackFocusRestoreTest {
     @Test
     fun backFromRailRestoresFocusToPlaylistsTab() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
         renderApp()
 
@@ -322,7 +324,7 @@ class BackFocusRestoreTest {
     @Test
     fun backFromGenreDetailRestoresTheInvokingTileAndThenItsRailItem() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
         renderApp()
         railTo("Genres", "Jazz")
@@ -344,7 +346,7 @@ class BackFocusRestoreTest {
     @Test
     fun backFromOpenedAlbumRestoresFocusToSameCardWithGridStillScrolled() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val counts = installFakeSource()
         renderApp()
 

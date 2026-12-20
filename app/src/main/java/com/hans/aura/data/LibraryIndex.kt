@@ -112,8 +112,9 @@ class LibraryIndex(
             dao.scope(key)?.ready == true
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort scope check: if the local DB read fails, treat index as not ready and let sync run.
+            AuraLog.w(AuraTag.INDEX, "library index scope read failed, treating as not ready", e)
             false
         }
         val sync = LibraryIndexSync(this, api(), session.userId, key)

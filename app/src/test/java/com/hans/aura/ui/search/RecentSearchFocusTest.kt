@@ -44,12 +44,12 @@ class RecentSearchFocusTest {
     @Test
     fun clearingHistoryChipWipesRecentsAndReturnsFocusToSearchField() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:9/", "user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:9/", "user", "Test", "token", "device"))
         Prefs.clearRecentSearches()
         Prefs.addRecentSearch("Daft Punk")
         Prefs.addRecentSearch("Aurora")
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         try {
             compose.setContent {
                 InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
@@ -76,7 +76,7 @@ class RecentSearchFocusTest {
         } finally {
             compose.runOnIdle { player.disconnect() }
             Prefs.clearRecentSearches()
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 
@@ -92,10 +92,10 @@ class RecentSearchFocusTest {
                 }
             }
             val app = ApplicationProvider.getApplicationContext<AuraApp>()
-            app.jellyfin.auth.installSession(Session(server.url("/").toString(), "user", "Test", "token", "device"))
+            app.container.auth.installSession(Session(server.url("/").toString(), "user", "Test", "token", "device"))
             Prefs.addRecentSearch("Aurora")
             shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-            val player = PlayerConnection(app) { app.jellyfin.auth.session }
+            val player = PlayerConnection(app) { app.container.auth.session }
             var textInputStarts = 0
             try {
                 compose.setContent {
@@ -125,7 +125,7 @@ class RecentSearchFocusTest {
             } finally {
                 compose.runOnIdle { player.disconnect() }
                 Prefs.removeRecentSearch("Aurora")
-                app.jellyfin.auth.clear()
+                app.container.auth.clear()
             }
         }
     }

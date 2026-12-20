@@ -34,6 +34,20 @@ interface MusicSource : SourceBrowsePages {
      */
     val ownsSessionData: Boolean get() = false
 
+    /**
+     * True only when this backend supports Aura's local Room library index and
+     * the smart playlists built on it. Defaults to false so backends that answer
+     * from their own API never read the Jellyfin-only index.
+     */
+    val supportsLocalIndex: Boolean get() = false
+
+    /**
+     * True only for [JellyfinSource], which delegates browse queries to
+     * [MediaRepository]'s Jellyfin HTTP path instead of handling `browse()`
+     * itself. Defaults to false so other backends keep handling their own browse.
+     */
+    val usesRepositoryBrowse: Boolean get() = false
+
     /** Current session snapshot (read live, never cached), or null when signed out / stateless. */
     fun sessionSnapshot(): SourceSessionSnapshot? = null
 

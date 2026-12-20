@@ -55,8 +55,8 @@ class LibraryRandomPagingTest {
 
     private fun renderOverlappingPages(kind: String, type: String, duplicateOnlyPage: Boolean) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.installSession(Session("http://localhost", "random-user", "Test", "token", "device"))
-        AtmosFilter.setEnabled(false)
+        app.container.auth.installSession(Session("http://localhost", "random-user", "Test", "token", "device"))
+        app.container.atmosFilter.setEnabled(false)
         app.container.session.libraryCache.clear()
         app.container.session.pagedLibrary.clear()
         val repeated = JellyfinItem(id = "repeated", name = "Repeated item", type = type)
@@ -66,6 +66,8 @@ class LibraryRandomPagingTest {
         val originalSource = checkNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by originalSource {
             override val id = "random-paging-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 if (query.sortBy != "Random") return ItemsResponse()
@@ -80,7 +82,7 @@ class LibraryRandomPagingTest {
             }
         })
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val original = LibraryViewModel(app, kind)
         try {
@@ -122,7 +124,7 @@ class LibraryRandomPagingTest {
             Dispatchers.resetMain()
             player.disconnect()
             MusicSources.install(originalSource)
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
             app.container.session.libraryCache.clear()
             app.container.session.pagedLibrary.clear()
         }

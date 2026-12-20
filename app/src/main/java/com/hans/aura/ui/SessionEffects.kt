@@ -19,7 +19,6 @@ import com.hans.aura.model.Genre
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.tvchannel.refreshHomeChannel
-import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.ui.nav.NavSpec
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
@@ -94,7 +93,7 @@ internal fun AppSessionEffects(
 
     // Explicit "show me what's playing" requests: drop(1) skips the replayed initial 0.
     LaunchedEffect(Unit) {
-        NavRequests.openNowPlaying.drop(1).collect { nav.openNowPlaying() }
+        app.container.navRequests.openNowPlaying.drop(1).collect { nav.openNowPlaying() }
     }
 
     // Refresh the known /UserViews list once per launch when something is hidden.

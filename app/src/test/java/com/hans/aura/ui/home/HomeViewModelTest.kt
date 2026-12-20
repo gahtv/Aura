@@ -109,7 +109,7 @@ class HomeViewModelTest {
 
     @Test
     fun `cached recent albums are reused by Atmos without an album query`() = runBlocking {
-        val uid = app.jellyfin.auth.session?.userId ?: ""
+        val uid = app.container.auth.session?.userId ?: ""
         app.container.session.libraryCache.put("home_new:$uid", listOf(album))
         val model = model()
         withTimeout(5000) { scanStarted.await() }

@@ -45,7 +45,7 @@ class SettingsFocusTest {
     @Test
     fun backAndCancelRestoreTheirOwnSettingsOpeners() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
         val runtime = FocusRuntime()
         try {
             compose.setContent {
@@ -78,14 +78,14 @@ class SettingsFocusTest {
             signInAgain.assertIsFocused()
         } finally {
             compose.runOnIdle { runtime.close() }
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 
     @Test
     fun directionalContractCrossesSectionsAndReturnsFromRailToSameRow() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
         val runtime = FocusRuntime()
         fun move(code: Int) = compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })
@@ -123,7 +123,7 @@ class SettingsFocusTest {
             signIn.assertIsFocused()
         } finally {
             compose.runOnIdle { runtime.close() }
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 }

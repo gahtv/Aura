@@ -1,8 +1,8 @@
 package com.hans.aura.data
 
 import android.util.Log
+import com.hans.aura.util.runCatchingCancellable
 import java.util.Collections
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -65,7 +65,7 @@ internal suspend fun queryItemsImpl(api: JellyfinApi, userId: String, q: Library
     val perLibraryLimit = (q.startIndex + q.limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
     val fields = fieldsForMerge(q.fields, q.sortBy)
     val responses = libs.map { lib ->
-        runCatching {
+        runCatchingCancellable {
             api.getItems(
                 userId = userId,
                 includeItemTypes = q.includeItemTypes,
@@ -88,7 +88,6 @@ internal suspend fun queryItemsImpl(api: JellyfinApi, userId: String, q: Library
                 nameStartsWithOrGreater = q.nameStartsWithOrGreater
             )
         }.onFailure {
-            if (it is CancellationException) throw it
             Log.w(LIBS_TAG, "library \"${lib.name}\" (${lib.id}) query failed: ${it.message}")
         }
     }
@@ -97,7 +96,7 @@ internal suspend fun queryItemsImpl(api: JellyfinApi, userId: String, q: Library
     // without this they would vanish from results once anything is hidden.
     val playlists = if (q.includeItemTypes?.contains("Playlist", ignoreCase = true) == true) {
         listOf(
-            runCatching {
+            runCatchingCancellable {
                 api.getItems(
                     userId = userId,
                     includeItemTypes = "Playlist",
@@ -114,7 +113,6 @@ internal suspend fun queryItemsImpl(api: JellyfinApi, userId: String, q: Library
                     nameStartsWithOrGreater = q.nameStartsWithOrGreater
                 )
             }.onFailure {
-                if (it is CancellationException) throw it
                 // Best-effort fanout: a playlist query failure must not discard matched music-library items.
                 Log.w(LIBS_TAG, "playlist query failed: ${it.message}")
             }
@@ -154,7 +152,7 @@ internal suspend fun queryItemsBoundedImpl(
         coroutineScope {
             val jobs = libs.map { lib ->
                 async {
-                    val result = runCatching {
+                    val result = runCatchingCancellable {
                         api.getItems(
                             userId = userId,
                             includeItemTypes = q.includeItemTypes,
@@ -177,14 +175,13 @@ internal suspend fun queryItemsBoundedImpl(
                             nameStartsWithOrGreater = q.nameStartsWithOrGreater
                         )
                     }.onFailure {
-                        if (it is CancellationException) throw it
                         Log.w(LIBS_TAG, "library \"${lib.name}\" (${lib.id}) query failed: ${it.message}")
                     }
                     completed.add(result)
                 }
             } + if (includePlaylists) {
                 listOf(async {
-                    val result = runCatching {
+                    val result = runCatchingCancellable {
                         api.getItems(
                             userId = userId,
                             includeItemTypes = "Playlist",
@@ -201,7 +198,6 @@ internal suspend fun queryItemsBoundedImpl(
                             nameStartsWithOrGreater = q.nameStartsWithOrGreater
                         )
                     }.onFailure {
-                        if (it is CancellationException) throw it
                         // Best-effort bounded fanout: drop failed playlist branch so library matches still return.
                         Log.w(LIBS_TAG, "playlist query failed: ${it.message}")
                     }
@@ -263,7 +259,7 @@ internal suspend fun queryAlbumArtistsImpl(
     val perLibraryLimit = (startIndex + limit).coerceAtMost(MAX_FETCH_PER_LIBRARY)
     val mergeFields = fieldsForMerge(fields, sortBy)
     val responses = libs.map { lib ->
-        runCatching {
+        runCatchingCancellable {
             api.getAlbumArtists(
                 userId = userId, sortBy = sortBy, sortOrder = sortOrder,
                 limit = perLibraryLimit, startIndex = 0,
@@ -271,7 +267,6 @@ internal suspend fun queryAlbumArtistsImpl(
                 parentId = lib.id, nameStartsWithOrGreater = nameStartsWithOrGreater
             )
         }.onFailure {
-            if (it is CancellationException) throw it
             Log.w(LIBS_TAG, "library \"${lib.name}\" artist query failed: ${it.message}")
         }
     }

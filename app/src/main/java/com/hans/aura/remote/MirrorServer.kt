@@ -72,6 +72,7 @@ object MirrorServer {
 
     @Volatile private var started = false
     @Volatile private var lyricsVisible = false
+    @Volatile private var deviceNames: DeviceNames = DeviceNames()
     @Volatile private var activityRef: WeakReference<android.app.Activity>? = null
     @Volatile private var token: String? = null
     private var appContext: Context? = null
@@ -90,15 +91,16 @@ object MirrorServer {
     /** Null until the app container has built the library behind it. */
     @Volatile var smartPlaylists: SmartPlaylistFeed? = null
 
-    fun init(context: Context) {
+    fun init(context: Context, deviceNames: DeviceNames = DeviceNames()) {
         appContext = context.applicationContext
-        DeviceNames.init(context.applicationContext)
+        deviceNames.init(context.applicationContext)
+        this.deviceNames = deviceNames
         synchronized(prefsLock) {
             token = context.applicationContext
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString("token", null)
         }
-        AuraLog.i(AuraTag.MIRROR, "device=${DeviceNames.get()} paired=${token != null}")
+        AuraLog.i(AuraTag.MIRROR, "device=${deviceNames.get()} paired=${token != null}")
     }
 
     /** Bind the activity that synthetic input is dispatched into. */
@@ -121,7 +123,7 @@ object MirrorServer {
         if (player === p) player = null
     }
 
-    fun deviceName(): String = DeviceNames.get()
+    fun deviceName(): String = deviceNames.get()
 
     fun isPaired(): Boolean = token != null
 

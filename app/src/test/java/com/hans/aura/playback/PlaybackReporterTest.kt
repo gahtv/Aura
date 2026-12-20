@@ -12,7 +12,7 @@ import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.Prefs
-import com.hans.aura.data.ResumePoints
+import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.Session
 import com.hans.aura.util.AuraTag
 import java.lang.reflect.Proxy
@@ -61,7 +61,7 @@ class PlaybackReporterTest {
         tick()
         awaitReports(1)
         assertEquals(7, applies)
-        assertEquals(position, ResumePoints.position(session, track.mediaId))
+        assertEquals(position, resumePoints.position(session, track.mediaId))
 
         repeat(60) { tick() }
         awaitReports(6)
@@ -72,7 +72,7 @@ class PlaybackReporterTest {
         repeat(10) { tick() }
         awaitReports(1)
         assertEquals(8, applies)
-        assertEquals(position, ResumePoints.position(session, track.mediaId))
+        assertEquals(position, resumePoints.position(session, track.mediaId))
     }
 
     @Test
@@ -91,7 +91,7 @@ class PlaybackReporterTest {
         position = 0L
         tick()
         awaitReports(3)
-        assertEquals(35_000L, ResumePoints.position(session, track.mediaId))
+        assertEquals(35_000L, resumePoints.position(session, track.mediaId))
         repeat(10) { tick() }
         assertEquals(2, applies)
         assertEquals(2, queueReads)
@@ -108,7 +108,7 @@ class PlaybackReporterTest {
         position = 34_000L
         reporter.stop()
         assertEquals(1, applies)
-        assertEquals(position, ResumePoints.position(session, track.mediaId))
+        assertEquals(position, resumePoints.position(session, track.mediaId))
     }
 
     @Test
@@ -163,6 +163,7 @@ class PlaybackReporterTest {
         private val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         private val looper = shadowOf(Looper.getMainLooper())
         val session: Session
+        val resumePoints = ResumePointStore()
         val reporter: PlaybackReporter
 
         init {
@@ -202,7 +203,7 @@ class PlaybackReporterTest {
                     else -> error("Unexpected player call: ${method.name}")
                 }
             } as Player
-            reporter = PlaybackReporter(client, player, scope)
+            reporter = PlaybackReporter(client, player, scope, resumePoints = resumePoints)
         }
 
         fun start() {

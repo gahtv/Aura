@@ -1,6 +1,7 @@
 package com.hans.aura.di
 
 import android.content.Context
+import com.hans.aura.data.AuthStore
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.JellyfinSource
 import com.hans.aura.data.Lrclib
@@ -32,11 +33,13 @@ object BackendFactory {
         serverUrl: String,
         username: String,
         password: String,
-        token: String = ""
+        token: String = "",
+        auth: AuthStore = jellyfin.auth,
+        deviceId: String = jellyfin.deviceId
     ): Session = when (backend) {
         ServerBackend.JELLYFIN -> jellyfin.signIn(serverUrl, username, password)
-        ServerBackend.NAVIDROME -> NavidromeClient(jellyfin.auth, jellyfin.deviceId).signIn(serverUrl, username, password)
-        ServerBackend.PLEX -> PlexClient(jellyfin.auth, jellyfin.deviceId).signIn(serverUrl, token)
+        ServerBackend.NAVIDROME -> NavidromeClient(auth, deviceId).signIn(serverUrl, username, password)
+        ServerBackend.PLEX -> PlexClient(auth, deviceId).signIn(serverUrl, token)
     }
 
     fun create(
@@ -44,19 +47,22 @@ object BackendFactory {
         context: Context,
         jellyfin: JellyfinClient,
         media: MediaRepository,
-        lrclib: Lrclib
+        lrclib: Lrclib,
+        auth: AuthStore = jellyfin.auth,
+        deviceId: String = jellyfin.deviceId
     ): MusicSource = when (backend) {
         ServerBackend.JELLYFIN -> JellyfinSource(jellyfin, media, lrclib = lrclib)
         ServerBackend.NAVIDROME -> NavidromeSource(
-            client = NavidromeClient(jellyfin.auth, jellyfin.deviceId),
+            client = NavidromeClient(auth, deviceId),
             media = media,
             lrclib = lrclib
         )
         ServerBackend.PLEX -> PlexSource(
-            client = PlexClient(jellyfin.auth, jellyfin.deviceId),
+            client = PlexClient(auth, deviceId),
             libraryCache = media.sessionScope.libraryCache,
             pagedLibrary = media.sessionScope.pagedLibrary,
-            lrclib = lrclib
+            lrclib = lrclib,
+            atmosFilter = media.sessionScope.atmosFilter
         )
     }
 

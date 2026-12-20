@@ -46,9 +46,9 @@ class HomeViewModelRecreationTest {
     @Test
     fun recreatingActivityKeepsTheHomeViewModelAndItsLoadedShelf() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val auth = app.jellyfin.auth
+        val auth = app.container.auth
         auth.installSession(Session("http://localhost", "home-user", "Test", "token", "device"))
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val loads = AtomicInteger()
         val originalSource = requireNotNull(MusicSources.current)
@@ -84,9 +84,9 @@ class HomeViewModelRecreationTest {
     @Test
     fun hidingAnotherLibraryAfterRecreationRefreshesTheRetainedAlbumTab() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val auth = app.jellyfin.auth
+        val auth = app.container.auth
         auth.installSession(Session("http://localhost", "album-user", "Test", "token", "device"))
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val libraries = listOf(
             LibraryRef("first", "First library", "music"),
@@ -99,6 +99,8 @@ class HomeViewModelRecreationTest {
         val originalSource = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by originalSource {
             override val id = "library-selection-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override val hasPlayHistory = false
             override suspend fun refreshLibraryList(): List<LibraryRef> = libraries
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()

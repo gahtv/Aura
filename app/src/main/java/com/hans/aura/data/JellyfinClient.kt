@@ -29,11 +29,12 @@ internal val jellyfinJson = Json {
 val APP_VERSION: String get() = BuildConfig.VERSION_NAME
 
 /** Retrofit-backed Jellyfin client; URL + auth headers swap when the session changes. */
-class JellyfinClient(context: Context) {
-
-    /** This install's Jellyfin device id — the player reports the SAME id. */
-    val deviceId = AuthStore.newDeviceId(context)
-    val auth = AuthStore(context)
+class JellyfinClient(
+    context: Context,
+    val auth: AuthStore = AuthStore(context),
+    /** This install's device id — the player reports the SAME id. */
+    val deviceId: String = AuthStore.newDeviceId(context)
+) {
 
     private val json = jellyfinJson
 
@@ -41,7 +42,7 @@ class JellyfinClient(context: Context) {
         val session = auth.session
         val req = chain.request().newBuilder().apply {
             // Jellyfin 12 requires the standard Authorization header (not X-Emby-Authorization).
-            header("Authorization", AuthStore.authHeader(session, deviceId, APP_NAME, APP_VERSION))
+            header("Authorization", auth.authHeader(session, deviceId, APP_NAME, APP_VERSION))
             if (session != null) {
                 header("X-MediaBrowser-Token", session.accessToken)
             }

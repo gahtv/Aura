@@ -199,8 +199,9 @@ fun rememberAtmosAlbumIds(userId: String): Set<String> {
             SourceQueries.atmosAlbumIds()
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort Atmos badge lookup: missing badges degrade gracefully without blocking the screen.
+            android.util.Log.d("AURA_ATMOS", "atmos album id lookup failed: ${e.message}", e)
             emptySet()
         }
     }

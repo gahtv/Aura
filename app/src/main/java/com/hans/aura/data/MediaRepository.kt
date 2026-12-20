@@ -70,7 +70,7 @@ class MediaRepository(
     internal fun api(): JellyfinApi = jellyfin.api
 
     /** The index mirrors the Jellyfin library only; another backend never reads it. */
-    internal fun index(): LibraryIndex? = index?.takeIf { MusicSources.current?.let { it.id == "jellyfin" } ?: true }
+    internal fun index(): LibraryIndex? = index?.takeIf { MusicSources.current?.supportsLocalIndex ?: true }
 
     suspend fun removeFromPlaylist(playlistId: String, itemId: String, occurrence: Int) = withContext(Dispatchers.IO) {
         // The read and the write are one critical section: an add or a move
@@ -400,6 +400,6 @@ class MediaRepository(
         libraryCache.clear()
         pagedLibrary.clear()
         atmosCatalog.clear()
-        AtmosFilter.resetCatalog()
+        sessionScope.atmosFilter.resetCatalog()
     }
 }

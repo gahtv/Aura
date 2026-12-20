@@ -63,15 +63,16 @@ class GenresViewModel(private val app: AuraApp) : ViewModel() {
 data class GenreAlbumsUiState(
     val albums: List<Album>? = null,
     val tracks: List<Track>? = null,
-    val error: UiText? = null
+    val error: UiText? = null,
+    internal val atmosFilter: AtmosFilter = AtmosFilter()
 ) {
     val loading: Boolean get() = albums == null && tracks == null
 
     val visibleAlbums: List<Album>
-        get() = albums.orEmpty().filter { AtmosFilter.keep(it) }
+        get() = albums.orEmpty().filter { atmosFilter.keep(it) }
 
     val visibleTracks: List<Track>
-        get() = tracks.orEmpty().filter { AtmosFilter.keep(it) }
+        get() = tracks.orEmpty().filter { atmosFilter.keep(it) }
 }
 
 /** One genre page: its albums grid, with the full track list as the fallback. */
@@ -80,7 +81,7 @@ class GenreAlbumsViewModel(
     private val genreName: String
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(GenreAlbumsUiState())
+    private val _state = MutableStateFlow(GenreAlbumsUiState(atmosFilter = app.container.atmosFilter))
     val state: StateFlow<GenreAlbumsUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null

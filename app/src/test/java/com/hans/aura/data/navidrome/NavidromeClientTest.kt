@@ -140,6 +140,8 @@ class NavidromeClientTest {
         assertTrue(source.supportsInstantMix)
         assertFalse(source.reportsPlayState)
         assertTrue(source.hasPlayHistory)
+        assertFalse(source.supportsLocalIndex)
+        assertFalse(source.usesRepositoryBrowse)
     }
 
     private fun jsonResponse(body: String) = MockResponse()

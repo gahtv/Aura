@@ -14,16 +14,18 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class HomeLayoutTest {
     private val alex = Session("http://jellyfin.local:8096", "alex", "Alex", "token-a", "device")
+    private val layouts = HomeLayouts()
+    private val pins = HomePins()
 
     @Before
     fun setUp() {
         Prefs.init(ApplicationProvider.getApplicationContext())
-        HomeLayouts.load()
+        layouts.load()
     }
 
     @Test
     fun `nothing stored gives the stock Home`() {
-        assertEquals(HomeLayout(), HomeLayouts.current.value)
+        assertEquals(HomeLayout(), layouts.current.value)
         assertEquals(
             listOf(PINNED, QUICK_ACCESS, RECENTLY_PLAYED, RECENT_ARTISTS, RECENT_ALBUMS, ATMOS, ARTISTS, PLAYLISTS),
             HomeLayout().rows
@@ -70,23 +72,23 @@ class HomeLayoutTest {
     @Test
     fun `edits survive a restart and reset leaves nothing stored`() {
         val edited = HomeLayout().moved(PLAYLISTS, 1).toggled(ATMOS)
-        HomeLayouts.update(edited)
-        assertEquals(edited, HomeLayouts.current.value)
-        HomeLayouts.load()
-        assertEquals(edited, HomeLayouts.current.value)
+        layouts.update(edited)
+        assertEquals(edited, layouts.current.value)
+        layouts.load()
+        assertEquals(edited, layouts.current.value)
 
-        HomeLayouts.reset()
+        layouts.reset()
         assertEquals(emptyList<String>(), Prefs.homeRowOrder)
         assertEquals(emptySet<String>(), Prefs.homeHiddenRows)
-        HomeLayouts.load()
-        assertEquals(HomeLayout(), HomeLayouts.current.value)
+        layouts.load()
+        assertEquals(HomeLayout(), layouts.current.value)
     }
 
     @Test
     fun `a corrupt stored order falls back to the default`() {
         Prefs.file()!!.edit().putString("home_row_order", "{not json").apply()
-        HomeLayouts.load()
-        assertEquals(HomeLayout(), HomeLayouts.current.value)
+        layouts.load()
+        assertEquals(HomeLayout(), layouts.current.value)
     }
 
     @Test
@@ -103,19 +105,19 @@ class HomeLayoutTest {
     fun `pins keep their order per server and user`() {
         val sam = alex.copy(userId = "sam")
         val otherServer = alex.copy(serverUrl = "http://jellyfin.local:8097")
-        listOf("c", "a", "b").forEach { HomePins.toggle(alex, it) }
-        HomePins.toggle(sam, "a")
+        listOf("c", "a", "b").forEach { pins.toggle(alex, it) }
+        pins.toggle(sam, "a")
 
-        assertEquals(listOf("c", "a", "b"), HomePins.ids(alex))
-        assertEquals(listOf("a"), HomePins.ids(sam))
-        assertEquals(emptyList<String>(), HomePins.ids(otherServer))
-        assertEquals(emptyList<String>(), HomePins.ids(null))
+        assertEquals(listOf("c", "a", "b"), pins.ids(alex))
+        assertEquals(listOf("a"), pins.ids(sam))
+        assertEquals(emptyList<String>(), pins.ids(otherServer))
+        assertEquals(emptyList<String>(), pins.ids(null))
 
-        val before = HomePins.revision.value
-        HomePins.toggle(alex, "a")
-        assertTrue(HomePins.revision.value != before)
+        val before = pins.revision.value
+        pins.toggle(alex, "a")
+        assertTrue(pins.revision.value != before)
         // A new token or a trailing slash is still the same profile.
-        assertEquals(listOf("c", "b"), HomePins.ids(alex.copy(serverUrl = alex.serverUrl + "/", accessToken = "new")))
-        assertEquals(listOf("a"), HomePins.ids(sam))
+        assertEquals(listOf("c", "b"), pins.ids(alex.copy(serverUrl = alex.serverUrl + "/", accessToken = "new")))
+        assertEquals(listOf("a"), pins.ids(sam))
     }
 }

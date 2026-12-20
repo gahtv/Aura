@@ -151,14 +151,30 @@ class NavidromeSource(
     override suspend fun item(itemId: String): JellyfinItem? = withContext(Dispatchers.IO) {
         itemsCache[itemId]?.let { return@withContext it }
         // Subsonic IDs are opaque across song/album/artist/playlist; probe each endpoint until one matches.
-        runCatchingCancellable { client.api.getSong(itemId).response }.getOrNull()
+        var firstFailure: Throwable? = null
+        runCatchingCancellable { client.api.getSong(itemId).response }
+            .onFailure { if (firstFailure == null) firstFailure = it }
+            .getOrNull()
             ?.takeIf { it.isOk && it.song != null }?.song?.let { return@withContext remember(it.toJellyfinItem(), NavidromeItemKind.SONG) }
-        runCatchingCancellable { client.api.getAlbum(itemId).response }.getOrNull()
+        runCatchingCancellable { client.api.getAlbum(itemId).response }
+            .onFailure { if (firstFailure == null) firstFailure = it }
+            .getOrNull()
             ?.takeIf { it.isOk && it.album != null }?.album?.let { return@withContext remember(it.toJellyfinItem(), NavidromeItemKind.ALBUM) }
-        runCatchingCancellable { client.api.getArtist(itemId).response }.getOrNull()
+        runCatchingCancellable { client.api.getArtist(itemId).response }
+            .onFailure { if (firstFailure == null) firstFailure = it }
+            .getOrNull()
             ?.takeIf { it.isOk && it.artist != null }?.artist?.let { return@withContext remember(it.toJellyfinItem(), NavidromeItemKind.ARTIST) }
-        runCatchingCancellable { client.api.getPlaylist(itemId).response }.getOrNull()
+        runCatchingCancellable { client.api.getPlaylist(itemId).response }
+            .onFailure { if (firstFailure == null) firstFailure = it }
+            .getOrNull()
             ?.takeIf { it.isOk && it.playlist != null }?.playlist?.let { return@withContext remember(it.toJellyfinItem(), NavidromeItemKind.PLAYLIST) }
+        firstFailure?.let {
+            Log.w(
+                "AURA_NAV",
+                "navidrome item lookup failed for id=$itemId across song/album/artist/playlist: ${it.message}",
+                it
+            )
+        }
         null
     }
 

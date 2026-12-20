@@ -57,7 +57,8 @@ fun ItemShelf(
     focusModifier: (@Composable (Int) -> Modifier)? = null
 ) {
     // "Only Atmos" (Settings) filters shelves without a second request.
-    val shown = items?.filter { com.hans.aura.data.AtmosFilter.keep(it) }
+    val atmosFilter = rememberAppContainer().atmosFilter
+    val shown = items?.filter { atmosFilter.keep(it) }
     val runtime = if (focusModifier == null && com.hans.aura.BuildConfig.DEBUG) LocalFocusRuntime.current else null
     val scope = if (runtime != null) LocalFocusScope.current else null
     val region = if (runtime != null && scope != null) {

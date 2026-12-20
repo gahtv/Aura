@@ -22,7 +22,13 @@ import androidx.compose.ui.input.key.type
 internal val LocalOverlayReturnGroups = staticCompositionLocalOf<List<FocusRequester>> { emptyList() }
 
 internal fun FocusRequester.tryRequestFocus(): Boolean =
-    try { requestFocus() } catch (_: IllegalStateException) { false }
+    try {
+        requestFocus()
+    } catch (e: IllegalStateException) {
+        // A detached or not-yet-composed requester cannot take focus.
+        android.util.Log.d("AURA_NAV", "tryRequestFocus failed: ${e.message}", e)
+        false
+    }
 
 @Composable
 internal fun OverlayFocusScope(

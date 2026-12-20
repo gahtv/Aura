@@ -138,7 +138,8 @@ class PlaybackService : MediaSessionService() {
                 app.jellyfin,
                 player,
                 onPlayReported = app.container.libraryIndex::recordPlay,
-                libraryCache = app.container.session.libraryCache
+                libraryCache = app.container.session.libraryCache,
+                resumePoints = app.container.resumePoints
             ) {
                 audioOutput.released
             }.also { it.start() }
@@ -202,7 +203,9 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildPlayer(app: AuraApp): ExoPlayer {
         val context = this
-        val httpFactory = AuthDataSourceFactory { MusicSources.current?.sessionSnapshot() }
+        val httpFactory = AuthDataSourceFactory(app.container.auth) {
+            MusicSources.current?.sessionSnapshot()
+        }
 
         val renderersFactory = NormalizingRenderersFactory(
             context,
@@ -267,6 +270,7 @@ class PlaybackService : MediaSessionService() {
  * a data source is created (never cached across sign-in or backend switches).
  */
 internal class AuthDataSourceFactory(
+    private val auth: AuthStore,
     private val snapshotProvider: () -> SourceSessionSnapshot? = { MusicSources.current?.sessionSnapshot() }
 ) : DataSource.Factory {
 
@@ -280,7 +284,7 @@ internal class AuthDataSourceFactory(
             source != null -> source.streamHeaders()
             else -> snapshotProvider()?.let { snapshot ->
                 mapOf(
-                    "Authorization" to AuthStore.authHeader(
+                    "Authorization" to auth.authHeader(
                         snapshot,
                         APP_NAME,
                         BuildConfig.VERSION_NAME

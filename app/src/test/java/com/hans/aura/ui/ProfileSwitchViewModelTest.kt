@@ -45,10 +45,10 @@ class ProfileSwitchViewModelTest {
     fun returningToProfileReloadsItsHomeInsteadOfShowingOldShelves() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val serverUrl = MockWebServer().use { it.url("/").toString() }
-        val auth = app.jellyfin.auth
+        val auth = app.container.auth
         auth.save(Session(serverUrl, "b", "Profile B", "test-token", "device"))
         auth.save(Session(serverUrl, "a", "Profile A", "test-token", "device"))
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val updated = AtomicBoolean(false)
         val originalSource = requireNotNull(MusicSources.current)

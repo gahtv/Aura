@@ -32,7 +32,6 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.AppRoot
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
@@ -64,17 +63,19 @@ class HomeVerticalFocusTest {
 
     @Before
     fun setUp() {
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         app.container.session.libraryCache.clear()
         // Hide Hero + Quick Access so Recent Albums (row 0) and Artists (row 1) are both on screen.
-        HomeLayouts.update(HomeLayout().toggled(HomeSection.HERO).toggled(HomeSection.QUICK_ACCESS))
-        app.jellyfin.auth.installSession(session)
+        app.container.homeLayouts.update(HomeLayout().toggled(HomeSection.HERO).toggled(HomeSection.QUICK_ACCESS))
+        app.container.auth.installSession(session)
         val base = requireNotNull(MusicSources.current)
         fun items(prefix: String, type: String, count: Int) =
             (1..count).map { JellyfinItem(id = "$prefix$it", name = "$prefix $it", type = type) }
         MusicSources.install(object : MusicSource by base {
             override val id = "home-vertical-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override val hasPlayHistory = false
             override suspend fun refreshLibraryList() = emptyList<LibraryRef>()
             override suspend fun atmosAlbumIds(): Set<String> = emptySet()
@@ -92,11 +93,11 @@ class HomeVerticalFocusTest {
     @After
     fun tearDown() {
         compose.runOnIdle { runtime.close() }
-        ContextMenuHost.close()
-        HomeLayouts.reset()
+        app.container.contextMenu.close()
+        app.container.homeLayouts.reset()
         MusicSources.reset()
         app.container.session.libraryCache.clear()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     private fun settleFocus() {
@@ -169,7 +170,7 @@ class HomeVerticalFocusTest {
     @Test
     fun downFromScrolledShelfToOffscreenNextShelfDoesNotJumpToIndexTen() {
         // Keep Hero visible so Artists shelf starts below the viewport when Recent Albums is focused.
-        HomeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
+        app.container.homeLayouts.update(HomeLayout().toggled(HomeSection.QUICK_ACCESS))
         compose.setContent {
             AuraTheme {
                 CompositionLocalProvider(LocalFocusRuntime provides runtime) { AppRoot() }
@@ -201,7 +202,7 @@ class HomeVerticalFocusTest {
     @Test
     fun downFromRightmostQuickAccessTileLandsDirectlyBelowInShelf() {
         // Keep Quick Access (4 wide columns) above Recent Albums (narrower shelf cards), hide Hero.
-        HomeLayouts.update(HomeLayout().toggled(HomeSection.HERO))
+        app.container.homeLayouts.update(HomeLayout().toggled(HomeSection.HERO))
         compose.setContent {
             AuraTheme {
                 CompositionLocalProvider(LocalFocusRuntime provides runtime) { AppRoot() }

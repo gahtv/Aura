@@ -78,7 +78,7 @@ internal suspend fun MediaRepository.libraryPageImpl(
         }
         likedOnly -> rawBrowseLiked(sortBy, order, offset, limit)
         letter != null -> rawLetterPage(kind, letter, offset, limit)
-        kind == "Artists" -> MusicSources.current?.takeIf { it.id != "jellyfin" }
+        kind == "Artists" -> MusicSources.current?.takeIf { !it.usesRepositoryBrowse }
             ?.artists(sortBy, order, limit, offset)
             ?: rawArtists(sortBy, order, limit, offset)
         kind == "Albums" -> rawBrowse(LibraryFilter.ItemsQuery(
@@ -238,13 +238,13 @@ suspend fun MediaRepository.browseLiked(
 
 /** Album ids carrying an E-AC-3 JOC track (one scan per session). */
 suspend fun MediaRepository.atmosAlbumIds(): Set<String> = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosAlbumIds() }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.atmosAlbumIds() }
     val uid = userId() ?: return@withContext emptySet()
     atmosCatalog.albumIds(api(), uid)
 }
 
 suspend fun MediaRepository.atmosCatalog(): AtmosCatalog.Catalog = withContext(Dispatchers.IO) {
-    MusicSources.current?.takeIf { it.id != "jellyfin" }?.let { return@withContext it.atmosCatalog() }
+    MusicSources.current?.takeIf { !it.usesRepositoryBrowse }?.let { return@withContext it.atmosCatalog() }
     val uid = userId() ?: return@withContext AtmosCatalog.Catalog()
     try {
         atmosCatalog.catalog(api(), uid)

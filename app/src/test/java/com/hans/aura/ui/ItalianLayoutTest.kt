@@ -55,7 +55,7 @@ class ItalianLayoutTest {
     @After
     fun tearDown() {
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
@@ -82,10 +82,12 @@ class ItalianLayoutTest {
 
     @Test
     fun albumActionsFit() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
             override val id = "italian-layout-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) = ItemsResponse()
             override suspend fun cached(prefix: String): List<JellyfinItem>? = null
             override fun cache(prefix: String, items: List<JellyfinItem>) {}
@@ -120,7 +122,7 @@ class ItalianLayoutTest {
 
     private fun player(): PlayerConnection {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        return PlayerConnection(app) { app.jellyfin.auth.session }
+        return PlayerConnection(app) { app.container.auth.session }
     }
 
     private fun <T> PlayerConnection.set(field: String, value: T) {

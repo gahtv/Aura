@@ -19,9 +19,9 @@ internal fun AuraApp.connectPlayer(track: Track?, playing: Boolean): PlayerConne
     Prefs.screensaverContent = ScreensaverContent.COVER
     Prefs.screensaverInApp = false
     Prefs.visualizerStyle = VisualizerStyle.OFF
-    jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+    container.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
     shadowOf(this).declareComponentUnbindable(ComponentName(this, PlaybackService::class.java))
-    val player = PlayerConnection(this) { jellyfin.auth.session }
+    val player = PlayerConnection(this) { container.auth.session }
     player.setTrack(track)
     player.setPlaying(playing)
     container.player.value = player

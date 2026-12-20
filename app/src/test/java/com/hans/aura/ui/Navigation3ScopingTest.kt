@@ -87,7 +87,7 @@ class Navigation3ScopingTest {
     fun tearDown() {
         compose.runOnIdle { focusRuntime.close() }
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         app.container.session.libraryCache.clear()
     }
 
@@ -331,7 +331,7 @@ class Navigation3ScopingTest {
         val counts = FakeCounts()
         val base = requireNotNull(MusicSources.current)
         val albumName: (String) -> String = { id ->
-            val uid = app.jellyfin.auth.session?.userId.orEmpty()
+            val uid = app.container.auth.session?.userId.orEmpty()
             if (uid == "b") "Album $id profile b" else "Album $id"
         }
         fun album(id: String) = JellyfinItem(
@@ -345,6 +345,8 @@ class Navigation3ScopingTest {
         )
         MusicSources.install(object : MusicSource by base {
             override val id = "nav3-scoping-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun refreshLibraryList() = emptyList<LibraryRef>()
             // No play history and nothing cached, so every load is observable
             // and a fresh ViewModel always refetches.
@@ -388,7 +390,7 @@ class Navigation3ScopingTest {
     }
 
     private fun setUpTestEnv() {
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.init(app)
         app.container.session.libraryCache.clear()
@@ -426,7 +428,7 @@ class Navigation3ScopingTest {
     @Test
     fun pushedCollectionViewModelsAreFreshPerEntry() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val counts = installFakeSource()
         renderApp()
         val shelvesBefore = counts.homeShelfLoads.get()
@@ -457,7 +459,7 @@ class Navigation3ScopingTest {
     @Test
     fun backOnRootTabFocusesRailAndRailSwitchesRetainTheHomeViewModel() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         val counts = installFakeSource()
         renderApp()
 
@@ -481,7 +483,7 @@ class Navigation3ScopingTest {
     @Test
     fun rapidTabSwitchAndSameTabJumpDoNotCrashWithDuplicateSaveableKey() {
         setUpTestEnv()
-        app.jellyfin.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
         renderApp()
 
@@ -513,7 +515,7 @@ class Navigation3ScopingTest {
     @Test
     fun profileSwitchClearsTabRootAndEntryViewModels() {
         setUpTestEnv()
-        val auth = app.jellyfin.auth
+        val auth = app.container.auth
         auth.save(Session("http://localhost", "b", "Profile B", "token", "device"))
         auth.save(Session("http://localhost", "a", "Profile A", "token", "device"))
         val counts = installFakeSource()

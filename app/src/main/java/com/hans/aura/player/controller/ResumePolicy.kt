@@ -1,6 +1,6 @@
 package com.hans.aura.player.controller
 
-import com.hans.aura.data.ResumePoints
+import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 
@@ -10,10 +10,12 @@ import com.hans.aura.model.Track
  *
  * Jellyfin 12.2.0 never writes UserData.PlaybackPositionTicks from playback
  * reports (verified against the live server), so a locally remembered position
- * ([ResumePoints]) wins and the server value is only a
+ * ([ResumePointStore]) wins and the server value is only a
  * fallback for clients that did manage to set it.
  */
-class ResumePolicy {
+class ResumePolicy(
+    private val resumePoints: ResumePointStore = ResumePointStore()
+) {
 
     /**
      * Whether a [playQueue] call should resume at all.
@@ -32,7 +34,7 @@ class ResumePolicy {
     /** Resume position for [item], or null when starting at zero is right. */
     fun positionMs(session: Session, item: Track?): Long? {
         if (item == null) return null
-        val local = ResumePoints.position(session, item.id)
+        val local = resumePoints.position(session, item.id)
         val pos = local ?: item.resumePositionMs ?: return null
         // Shorter than 15s in is "just started"; inside the last 10s is "finished".
         if (pos <= RESUME_MIN_MS) return null

@@ -99,7 +99,7 @@ class SessionScopeTest {
             listOf(LibraryRef("lib-music", "Music", "music"))
         ) { _, _, _ -> ItemsResponse() }
         assertEquals(1, LibraryFilter.cursorStore.size)
-        AtmosFilter.adopt(AtmosCatalog.Catalog(albumIds = setOf("a1"), trackIds = setOf("t1")))
+        scope.atmosFilter.adopt(AtmosCatalog.Catalog(albumIds = setOf("a1"), trackIds = setOf("t1")))
 
         scope.reset()
 
@@ -107,12 +107,12 @@ class SessionScopeTest {
         assertFalse(scope.libraryViewPrefs.atmosOverride("Albums"))
         assertEquals(generationBefore + 1, LibraryFilter.sessionGenerationSnapshot)
         assertEquals(0, LibraryFilter.cursorStore.size)
-        AtmosFilter.setEnabled(true)
+        scope.atmosFilter.setEnabled(true)
         try {
-            assertFalse(AtmosFilter.keep(Album(id = "a1", name = "A1")))
-            assertFalse(AtmosFilter.keep(Track(id = "t1", name = "T1", durationMs = 1L)))
+            assertFalse(scope.atmosFilter.keep(Album(id = "a1", name = "A1")))
+            assertFalse(scope.atmosFilter.keep(Track(id = "t1", name = "T1", durationMs = 1L)))
         } finally {
-            AtmosFilter.setEnabled(false)
+            scope.atmosFilter.setEnabled(false)
         }
     }
 

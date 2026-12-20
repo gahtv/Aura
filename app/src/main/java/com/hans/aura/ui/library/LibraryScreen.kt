@@ -29,7 +29,6 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.nav.Screen
@@ -62,7 +61,7 @@ internal fun LibraryScreen(
 ) {
     val session = SourceQueries.session() ?: return
     val state by viewModel.state.collectAsState()
-    val smartCapable = kind == "Playlists" && !likedOnly && app.container.source.id == "jellyfin"
+    val smartCapable = kind == "Playlists" && !likedOnly && app.container.source.supportsLocalIndex
     val smartPlaylists = rememberSmartPlaylists(app, enabled = smartCapable)
     val items = if (smartPlaylists.isEmpty() || (state.error != null && state.items.isEmpty())) state.items else {
         val favorites = if (state.sort == SortMode.RANDOM) emptyList()
@@ -107,7 +106,7 @@ internal fun LibraryScreen(
     val retry = state.error != null
     val categories = if (likedOnly) emptyList() else LibraryCategories
     val sorts = sortModesFor(kind)
-    val showAtmos = state.atmosCapable && !com.hans.aura.data.AtmosFilter.on
+    val showAtmos = state.atmosCapable && !app.container.atmosFilter.on
     val toolbar = buildList {
         if (showAtmos) add("atmos")
         sorts.forEach { add(sortKey(it)) }
@@ -130,7 +129,7 @@ internal fun LibraryScreen(
         )
     }
     var menuOrigin by remember { mutableStateOf<FocusId?>(null) }
-    val overlayOpen = ContextMenuHost.current != null || ContextMenuHost.pickerTracks != null
+    val overlayOpen = app.container.contextMenu.current != null || app.container.contextMenu.pickerTracks != null
     val focus = rememberBrowseFocus(
         "library", graph, loading, firstItem ?: BrowseRetry.takeIf { retry }, covered = overlayOpen || menuOrigin != null
     )
@@ -148,7 +147,7 @@ internal fun LibraryScreen(
     }
     fun trackMenu(track: Track, key: String) {
         menuOrigin = focus.id(key)
-        ContextMenuHost.open(
+        app.container.contextMenu.open(
             com.hans.aura.ui.common.ContextMenus.forTrack(
                 app, player, scope, track, onOpenArtist = onOpenArtist, onOpenCollection = onOpenCollection
             )
@@ -156,7 +155,7 @@ internal fun LibraryScreen(
     }
     fun albumMenu(item: CollectionItem) {
         menuOrigin = focus.id(browseItem(item.id))
-        ContextMenuHost.open(
+        app.container.contextMenu.open(
             if (SmartPlaylists.isSmart(item.id)) {
                 smartPlaylistMenu(app, player, scope, item, onEditSmartPlaylist) {
                     val at = items.indexOfFirst { it.id == item.id }

@@ -98,6 +98,8 @@ class PlexSourceTest {
         assertTrue(source.supportsInstantMix)
         assertFalse(source.reportsPlayState)
         assertTrue(source.hasPlayHistory)
+        assertFalse(source.supportsLocalIndex)
+        assertFalse(source.usesRepositoryBrowse)
     }
 
     @Test

@@ -5,9 +5,12 @@ import androidx.room.Room
 import com.hans.aura.BuildConfig
 import com.hans.aura.R
 import com.hans.aura.data.AtmosFilter
+import com.hans.aura.data.AuthStore
 import com.hans.aura.data.CacheDatabase
 import com.hans.aura.data.CacheDisk
+import com.hans.aura.data.DeviceNames
 import com.hans.aura.data.HomeLayouts
+import com.hans.aura.data.HomePins
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.LibraryIndex
 import com.hans.aura.data.MediaRepository
@@ -16,12 +19,15 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.PlaylistEditOutcome
 import com.hans.aura.data.PlaylistWrites
 import com.hans.aura.data.Prefs
+import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.SmartPlaylists
 import com.hans.aura.playback.AudioTap
 import com.hans.aura.playback.TrackWaveforms
 import com.hans.aura.remote.MirrorServer
 import com.hans.aura.remote.SmartPlaylistFeed
+import com.hans.aura.ui.common.ContextMenuHost
+import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.ui.player.PlayerConnection
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -163,6 +169,26 @@ class SessionMutations {
 class AppContainer(context: Context) {
 
     private val appContext: Context = context.applicationContext
+
+    /** This install's stable device id, shared by every backend client. */
+    val deviceId: String = AuthStore.newDeviceId(appContext)
+
+    /** This device's network-visible name (Google TV Cast name / model fallback). */
+    val deviceNames: DeviceNames = DeviceNames().apply { init(appContext) }
+
+    /** Backend-agnostic session store, shared by every backend client. */
+    val auth: AuthStore = AuthStore(appContext, deviceNames)
+
+    /** App-wide Home layout and pinned playlists, mirrored from Prefs as flows. */
+    val homeLayouts = HomeLayouts()
+    val homePins = HomePins()
+
+    /** App-wide "Only Atmos" filter, mirroring Prefs.atmosOnly as Compose state. */
+    val atmosFilter = AtmosFilter()
+
+    /** Locally remembered resume positions, keyed by server, user and item. */
+    val resumePoints = ResumePointStore()
+
     val cacheDatabase = Room.databaseBuilder(appContext, CacheDatabase::class.java, "aura-cache.db")
         .addMigrations(*CacheDatabase.MIGRATIONS).build()
     private val cacheDisk = CacheDisk(cacheDatabase.cacheDao())
@@ -178,6 +204,18 @@ class AppContainer(context: Context) {
      * read-modify-write, adds, moves). See [PlaylistWrites].
      */
     val playlistWrites = PlaylistWrites()
+
+    /**
+     * One-shot navigation requests raised by non-UI components (the player)
+     * that the app root consumes. See [com.hans.aura.ui.common.NavRequests].
+     */
+    val navRequests = NavRequests()
+
+    /**
+     * State of the long-press context menu and the playlist picker it can
+     * open; the shell renders it on top. See [com.hans.aura.ui.common.ContextMenuHost].
+     */
+    val contextMenu = ContextMenuHost()
 
     /** Opt-in local copy of the library, read by [media] when it is ready. */
     val libraryIndex: LibraryIndex
@@ -220,19 +258,20 @@ class AppContainer(context: Context) {
 
     init {
         Prefs.init(appContext)
-        session = SessionScope(appContext, cacheDisk)
-        AtmosFilter.load()
-        HomeLayouts.load()
-        MirrorServer.init(appContext)
+        homeLayouts.load()
+        atmosFilter.load()
+        session = SessionScope(appContext, cacheDisk, atmosFilter)
+        MirrorServer.init(appContext, deviceNames)
 
-        jellyfin = JellyfinClient(appContext)
+        jellyfin = JellyfinClient(appContext, auth, deviceId)
         libraryIndex = LibraryIndex(
             cacheDatabase.libraryIndexDao(),
             { jellyfin.api },
-            { jellyfin.auth.session },
+            { auth.session },
+            enabled = { Prefs.libraryIndex && source.supportsLocalIndex },
             sessionScope = session
         )
-        smartPlaylists = SmartPlaylists({ jellyfin.auth.session }) {
+        smartPlaylists = SmartPlaylists({ auth.session }) {
             SmartPlaylists.readyMade(
                 favorites = appContext.getString(R.string.smart_ready_favorites),
                 neverPlayed = appContext.getString(R.string.smart_ready_never_played),
@@ -240,23 +279,30 @@ class AppContainer(context: Context) {
                 recent = appContext.getString(R.string.smart_ready_recent)
             )
         }
-        MirrorServer.smartPlaylists = SmartPlaylistFeed(smartPlaylists, libraryIndex)
+        MirrorServer.smartPlaylists = SmartPlaylistFeed(
+            smartPlaylists,
+            libraryIndex,
+            enabled = { Prefs.libraryIndex && source.supportsLocalIndex }
+        )
         media = MediaRepository(
             jellyfin,
-            { jellyfin.auth.session },
+            { auth.session },
             playlistWrites,
             libraryIndex,
             sessionScope = session,
             smartPlaylists = smartPlaylists
         )
-        val initialBackend = jellyfin.auth.session?.backend?.let(ServerBackend::fromId)
-            ?: jellyfin.auth.lastBackend
-        source = BackendFactory.create(initialBackend, appContext, jellyfin, media, session.lrclib)
+        val initialBackend = auth.session?.backend?.let(ServerBackend::fromId)
+            ?: auth.lastBackend
+        source = BackendFactory.create(
+            initialBackend, appContext, jellyfin, media, session.lrclib,
+            auth = auth, deviceId = deviceId
+        )
         // Hand the same instance to the call sites that live outside this graph
         // (the queue builder and the playback service).
         MusicSources.install(source)
         waveforms = TrackWaveforms(File(appContext.cacheDir, "waveforms"), sourceProvider = { source }) {
-            jellyfin.auth.session?.let { "${it.backend}|${it.serverUrl}|${it.userId}" }
+            auth.session?.let { "${it.backend}|${it.serverUrl}|${it.userId}" }
         }
         android.util.Log.i("AURA_SRC", "source=${source.id} backend=${BuildConfig.MUSIC_SOURCE}")
         // Proof for a device session that the gate is where it should be: the
@@ -271,7 +317,10 @@ class AppContainer(context: Context) {
     @Synchronized
     fun activateBackend(backend: ServerBackend): MusicSource {
         if (source.id == backend.id) return source
-        val next = BackendFactory.create(backend, appContext, jellyfin, media, session.lrclib)
+        val next = BackendFactory.create(
+            backend, appContext, jellyfin, media, session.lrclib,
+            auth = auth, deviceId = deviceId
+        )
         source = next
         MusicSources.install(next)
         android.util.Log.i("AURA_SRC", "activated source=${next.id}")

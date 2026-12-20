@@ -61,12 +61,14 @@ class LibraryViewModelTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = ApplicationProvider.getApplicationContext()
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         libraryCache.clear()
         pagedLibrary.clear()
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val id = "test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun atmosAlbumIds(): Set<String> = atmosScan.await()
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 val response = CompletableDeferred<ItemsResponse>()
@@ -81,7 +83,7 @@ class LibraryViewModelTest {
     @After
     fun tearDown() {
         store.clear()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         MusicSources.reset()
         libraryCache.clear()
         pagedLibrary.clear()
@@ -443,7 +445,7 @@ class LibraryViewModelTest {
     }
 
     private fun MockWebServer.signIn(): String = "user".also { userId ->
-        app.jellyfin.auth.installSession(Session(url("/").toString(), userId, "Test", "token", "device"))
+        app.container.auth.installSession(Session(url("/").toString(), userId, "Test", "token", "device"))
     }
 
     private suspend fun loadPlaylists(item: JellyfinItem, total: Int = 1): LibraryViewModel {

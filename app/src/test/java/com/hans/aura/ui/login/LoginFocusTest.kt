@@ -160,9 +160,9 @@ class LoginFocusTest {
     private fun withLogin(body: () -> Unit) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         for ((id, label) in listOf("p1" to "First profile", "p2" to "Second profile")) {
-            app.jellyfin.auth.save(Session(server, id, label, "fixture-token", "fixture-device"))
+            app.container.auth.save(Session(server, id, label, "fixture-token", "fixture-device"))
         }
-        app.jellyfin.auth.clearSession()
+        app.container.auth.clearSession()
         runtime = FocusRuntime()
         try {
             compose.setContent {
@@ -177,7 +177,7 @@ class LoginFocusTest {
             body()
         } finally {
             compose.runOnIdle { runtime.close() }
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 }

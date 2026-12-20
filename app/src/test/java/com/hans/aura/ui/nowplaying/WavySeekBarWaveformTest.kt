@@ -132,7 +132,7 @@ class WavySeekBarWaveformTest {
     @Test
     fun transportBarDoesNotOverlapTimestampsOrJumpWhenWaveformArrives() {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         var waveform by mutableStateOf<TrackWaveform?>(null)
         var density = 1f
         compose.setContent {
@@ -178,9 +178,9 @@ class WavySeekBarWaveformTest {
     @Test
     fun nowPlayingInWaveformModeFitsInside1080pTvViewport() {
         Prefs.visualizerStyle = VisualizerStyle.WAVEFORM
-        app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val track = Fixtures.domainTrack("Waveform Track").copy(
             album = "Waveform Album",
             albumId = "album-1",

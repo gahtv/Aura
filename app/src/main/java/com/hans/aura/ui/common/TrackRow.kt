@@ -187,6 +187,8 @@ private fun TrackRowOverflowButton(onClick: () -> Unit, focusModifier: Modifier?
     var focused by remember { mutableStateOf(false) }
     val self = remember { FocusRequester() }
     val compatibility = focusModifier == null || LocalFocusRuntime.current == null
+    // Recorded for menu dismissal when the shell's focus runtime is absent.
+    val contextMenu = rememberAppContainer().contextMenu
     Box(
         (focusModifier ?: Modifier).then(if (compatibility) Modifier.focusRequester(self) else Modifier)
             .clip(AuraShapes.badge)
@@ -199,7 +201,7 @@ private fun TrackRowOverflowButton(onClick: () -> Unit, focusModifier: Modifier?
             // House rule: the focus flag BEFORE the click target.
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClickLabel = stringResource(R.string.action_more_actions)) {
-                if (compatibility) ContextMenuHost.lastInvoker = self
+                if (compatibility) contextMenu.lastInvoker = self
                 onClick()
             }
             .padding(horizontal = AuraSpacing.sm, vertical = AuraSpacing.xxs)

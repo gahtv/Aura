@@ -183,6 +183,8 @@ class PlexSourceActionsTest {
         )
         assertTrue(created is PlexSource)
         assertEquals(ServerBackend.PLEX.id, created.id)
+        assertFalse(created.supportsLocalIndex)
+        assertFalse(created.usesRepositoryBrowse)
     }
 
     @Test

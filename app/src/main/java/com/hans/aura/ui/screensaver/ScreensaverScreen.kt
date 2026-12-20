@@ -88,7 +88,7 @@ internal const val PAUSE_GRACE_MS = 60_000L
 internal fun ScreensaverScreen(app: AuraApp, modifier: Modifier = Modifier) {
     // SessionActions empties this before it changes the credentials read below.
     val player by app.container.player.collectAsState()
-    val serverUrl = player?.let { app.jellyfin.auth.session?.serverUrl }
+    val serverUrl = player?.let { app.container.auth.session?.serverUrl }
     val drift = rememberDriftClock()
     Box(modifier.fillMaxSize().background(Color.Black)) {
         val connection = player

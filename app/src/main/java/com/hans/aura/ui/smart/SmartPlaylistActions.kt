@@ -12,7 +12,6 @@ import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
 import com.hans.aura.ui.common.ContextAction
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuSpec
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.util.AuraLog
@@ -49,7 +48,7 @@ internal fun smartPlaylistMenu(
     onEdit: (String) -> Unit,
     beforeDelete: () -> Unit
 ): ContextMenuSpec {
-    val invoker = ContextMenuHost.lastInvoker
+    val invoker = app.container.contextMenu.lastInvoker
     fun withTracks(use: (List<Track>) -> Unit) {
         scope.launch {
             try {
@@ -88,8 +87,9 @@ internal fun smartPlaylistMenu(
             },
             ContextAction("Delete", R.string.smart_delete, R.drawable.ic_delete) {
                 // The first menu has already handed its invoker back.
-                ContextMenuHost.lastInvoker = invoker
-                ContextMenuHost.open(confirmDelete)
+                val menu = app.container.contextMenu
+                menu.lastInvoker = invoker
+                menu.open(confirmDelete)
             }
         )
     )

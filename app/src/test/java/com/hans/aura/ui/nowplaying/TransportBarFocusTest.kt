@@ -108,7 +108,7 @@ class TransportBarFocusTest {
 
     private fun showNowPlaying(withTrack: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         val player = newPlayer(app)
         if (withTrack) {
             ReflectionHelpers.getField<MutableStateFlow<com.hans.aura.model.Track?>>(player, "_currentItem").value =
@@ -223,7 +223,7 @@ class TransportBarFocusTest {
 
     private fun newPlayer(app: AuraApp): PlayerConnection {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        return PlayerConnection(app) { app.jellyfin.auth.session }
+        return PlayerConnection(app) { app.container.auth.session }
     }
 
     private fun press(focusedLabel: String, key: Key) {

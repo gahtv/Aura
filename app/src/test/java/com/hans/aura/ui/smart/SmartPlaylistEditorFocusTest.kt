@@ -59,7 +59,7 @@ class SmartPlaylistEditorFocusTest {
 
     @Before
     fun setUp() {
-        app.jellyfin.auth.installSession(Session("http://localhost:1", "editor", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost:1", "editor", "Test", "token", "device"))
         Prefs.libraryIndex = true
     }
 
@@ -68,7 +68,7 @@ class SmartPlaylistEditorFocusTest {
         compose.runOnIdle { runtime.close() }
         Prefs.libraryIndex = false
         app.container.libraryIndex.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     private fun open(id: String = "") {

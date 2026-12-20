@@ -1,6 +1,7 @@
 package com.hans.aura.data.plex
 
 import com.hans.aura.data.AtmosCatalog
+import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.ItemsResponse
 import com.hans.aura.data.JellyfinItem
 import com.hans.aura.data.LibraryCache
@@ -40,7 +41,8 @@ class PlexSource(
     internal val libraryCache: LibraryCache = LibraryCache(),
     internal val pagedLibrary: PagedLibrary = PagedLibrary(),
     internal val lrclib: Lrclib = Lrclib(),
-    internal val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    internal val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    internal val atmosFilter: AtmosFilter = AtmosFilter()
 ) : MusicSource {
 
     override val id: String = ServerBackend.PLEX.id

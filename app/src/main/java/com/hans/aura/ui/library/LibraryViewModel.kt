@@ -7,14 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hans.aura.AuraApp
 import com.hans.aura.R
-import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.LibraryCache
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.di.LibraryViewPrefs
 import com.hans.aura.model.MediaItem
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.toUiText
-import kotlinx.coroutines.CancellationException
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -240,7 +239,7 @@ class LibraryViewModel(
         libraryRevisionSeen = SourceQueries.libraryRevision()
         loadJob?.cancel()
         val current = _state.value
-        val effective = current.atmosCapable && (current.atmosView || AtmosFilter.on)
+        val effective = current.atmosCapable && (current.atmosView || app.container.atmosFilter.on)
         val key = cacheKeyFor(current, effective)
         _state.update {
             it.copy(
@@ -285,7 +284,7 @@ class LibraryViewModel(
             replaceLoadedRange -> maxOf(PAGE_SIZE, snapshot.items.size)
             else -> PAGE_SIZE
         }
-        runCatching {
+        runCatchingCancellable {
             SourceQueries.libraryPage(
                 key = key,
                 kind = kind,
@@ -303,7 +302,6 @@ class LibraryViewModel(
             if (!isCurrentLoad(generation)) return@onSuccess
             _state.update { it.copy(items = result.items, total = result.total, loading = false, error = null) }
         }.onFailure { e ->
-            if (e is CancellationException) throw e
             if (!isCurrentLoad(generation)) return@onFailure
             Log.w(TAG, "page kind=$kind key=$key failed: ${e.message}")
             _state.update {
@@ -318,13 +316,12 @@ class LibraryViewModel(
         // Not the load's: reading the list again must not discard a scan that is still running.
         val generation = ++scanGeneration
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) { SourceQueries.atmosAlbumIds() }
             }.onSuccess { ids ->
                 if (generation != scanGeneration) return@onSuccess
                 _state.update { it.copy(atmosAlbumIds = ids) }
             }.onFailure {
-                if (it is CancellationException) throw it
                 if (generation != scanGeneration) return@onFailure
                 Log.w(TAG, "atmos scan failed: ${it.message}")
             }

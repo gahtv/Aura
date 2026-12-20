@@ -89,10 +89,10 @@ class ContextMenuFocusReturnTest {
 
     @After
     fun tearDown() {
-        ContextMenuHost.close()
+        app.container.contextMenu.close()
         app.container.mutations.reset()
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
@@ -115,7 +115,7 @@ class ContextMenuFocusReturnTest {
                         serverUrl = "",
                         size = 120.dp,
                         onLongPress = {
-                            ContextMenuHost.open(
+                            app.container.contextMenu.open(
                                 ContextMenuSpec(album.name, actions = listOf(
                                     ContextAction("Album action", R.string.menu_view_album) { menuClicks++ }
                                 ))
@@ -231,7 +231,7 @@ class ContextMenuFocusReturnTest {
             secondA.performKeyInput { pressKey(key) }
         }
         compose.onNodeWithText("Move up").assertIsFocused()
-        compose.runOnIdle { assertNull(ContextMenuHost.lastInvoker) }
+        compose.runOnIdle { assertNull(app.container.contextMenu.lastInvoker) }
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Move up").assertDoesNotExist()
         compose.onAllNodesWithText("Song A")[1].assertIsFocused()
@@ -258,10 +258,10 @@ class ContextMenuFocusReturnTest {
 
     @Test
     fun playlistScreenRestoresTheExactRepeatedEntry() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         installPlaylist(listOf("A", "B", "A"))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         var pushed by mutableStateOf(false)
         val runtime = FocusRuntime()
         compose.setContent {
@@ -321,10 +321,10 @@ class ContextMenuFocusReturnTest {
 
     @Test
     fun playlistScreenRemovesTheClickedRepeatedEntry() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val removals = installPlaylist(listOf("A", "B", "A", "C", "A"))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         compose.setContent {
             AuraTheme {
                 Box {
@@ -360,11 +360,11 @@ class ContextMenuFocusReturnTest {
 
     @Test
     fun playlistRefreshKeepsMovedOpenerAndRemovalFocusesItsNeighbor() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val ids = CopyOnWriteArrayList(listOf("A", "B", "C", "D"))
         installPlaylist(ids) { id, _ -> ids.remove(id) }
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val runtime = FocusRuntime()
         try {
             compose.setContent {
@@ -418,6 +418,8 @@ class ContextMenuFocusReturnTest {
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
             override val id = "repeated-entry-focus-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) = ItemsResponse()
             override suspend fun cached(prefix: String): List<JellyfinItem>? = null
             override fun cache(prefix: String, items: List<JellyfinItem>) {}
@@ -439,12 +441,14 @@ class ContextMenuFocusReturnTest {
 
     @Test
     fun pickerRetryKeepsFocusDuringLoadingAndAfterRecovery() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         val base = requireNotNull(MusicSources.current)
         val retryResult = CompletableDeferred<ItemsResponse>()
         var requests = 0
         MusicSources.install(object : MusicSource by base {
             override val id = "picker-retry-focus-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
 
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 if (requests++ == 0) error("Offline")
@@ -454,7 +458,7 @@ class ContextMenuFocusReturnTest {
         compose.setContent {
             AuraTheme { ContextMenuHosts(app) }
         }
-        compose.runOnIdle { ContextMenuHost.openPicker(listOf(Fixtures.domainTrack("Song"))) }
+        compose.runOnIdle { app.container.contextMenu.openPicker(listOf(Fixtures.domainTrack("Song"))) }
         val newPlaylist = compose.onNodeWithText("New playlist…")
         newPlaylist.assertIsFocused()
         newPlaylist.performKeyInput { pressKey(Key.DirectionDown) }
@@ -470,7 +474,7 @@ class ContextMenuFocusReturnTest {
 
     @Test
     fun pickerFormAndRetryHandleVerticalKeysAndBackToInvoker() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse =
@@ -481,7 +485,7 @@ class ContextMenuFocusReturnTest {
                 val invoker = remember { FocusRequester() }
                 Box {
                     Button(
-                        onClick = { ContextMenuHost.openPicker(listOf(Fixtures.domainTrack("Song")), invoker) },
+                        onClick = { app.container.contextMenu.openPicker(listOf(Fixtures.domainTrack("Song")), invoker) },
                         modifier = Modifier.focusRequester(invoker)
                     ) { Text("Overflow") }
                     ContextMenuHosts(app)
@@ -543,9 +547,9 @@ class ContextMenuFocusReturnTest {
     /** Playlist order A, B, A rendered under the real AppRoot overlay host. */
     private fun setUpPlaylistAba() {
         // The picker renders only while signed in.
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val a = Fixtures.domainTrack("Song A")
         val tracks = listOf(a, Fixtures.domainTrack("Song B"), a)
         compose.setContent {
@@ -566,7 +570,7 @@ class ContextMenuFocusReturnTest {
                                 onToggleFavorite = {},
                                 focusId = trackRowFocusId(track.id, occurrence),
                                 onLongPress = {
-                                    ContextMenuHost.open(
+                                    app.container.contextMenu.open(
                                         ContextMenus.forTrack(app, player, scope, track, null, null)
                                     )
                                 }

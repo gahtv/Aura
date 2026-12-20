@@ -30,12 +30,13 @@ import com.hans.aura.model.Track
  * Filtering NEVER touches the queue, Now Playing or playlist contents: dropping
  * tracks out of a queue mid-play is data loss from the user's point of view.
  */
-object AtmosFilter {
+class AtmosFilter {
 
     /** Preference mirror; written through [setEnabled] so Compose sees it. */
     var on: Boolean by mutableStateOf(false)
         private set
 
+    @Volatile
     private var catalog: AtmosCatalog.Catalog = AtmosCatalog.Catalog()
 
     /** Called once from AppContainer, after Prefs.init. */

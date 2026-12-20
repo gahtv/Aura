@@ -1,5 +1,6 @@
 package com.hans.aura.data
 
+import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,13 +17,17 @@ import kotlinx.serialization.encodeToString
  * With libraries hidden the scan runs per VISIBLE library (ParentId), so a
  * hidden library's tracks never contribute — and never get fetched at all.
  */
-class AtmosCatalog {
+class AtmosCatalog(private val atmosFilter: AtmosFilter? = null) {
 
     /** Album ids AND track ids that carry at least one Atmos audio stream. */
     data class Catalog(
         val albumIds: Set<String> = emptySet(),
         val trackIds: Set<String> = emptySet()
     )
+
+    private fun adopt(catalog: Catalog) {
+        atmosFilter?.adopt(catalog)
+    }
 
     private val cache = ConcurrentHashMap<String, Catalog>()
     private val scanMutex = Mutex()
@@ -39,12 +44,12 @@ class AtmosCatalog {
     suspend fun catalog(api: JellyfinApi, userId: String): Catalog {
         val key = userId + LibraryFilter.cacheSuffix()
         cache[key]?.let {
-            AtmosFilter.adopt(it)
+            adopt(it)
             return it
         }
         return scanMutex.withLock {
             cache[key]?.let {
-                AtmosFilter.adopt(it)
+                adopt(it)
                 return@withLock it
             }
             val version = generation
@@ -58,8 +63,9 @@ class AtmosCatalog {
                 try {
                     Catalog(jellyfinJson.decodeFromString<Set<String>>(row.albumIds),
                         jellyfinJson.decodeFromString<Set<String>>(row.trackIds))
-                } catch (_: IllegalArgumentException) {
+                } catch (e: IllegalArgumentException) {
                     // Corrupt persisted catalog JSON: drop it and rescan the server.
+                    Log.d("AURA_ATMOS", "corrupt persisted Atmos catalog dropped for key=$key: ${e.message}")
                     deleteAtmos(key)
                     null
                 }
@@ -68,7 +74,7 @@ class AtmosCatalog {
                 val adopted = synchronized(this) {
                     if (version == generation) {
                         cache[key] = persisted
-                        AtmosFilter.adopt(persisted)
+                        adopt(persisted)
                         true
                     } else false
                 }
@@ -121,7 +127,7 @@ class AtmosCatalog {
             synchronized(this) {
                 if (version == generation) {
                     cache[key] = result
-                    AtmosFilter.adopt(result)
+                    adopt(result)
                     storage?.write {
                         putAtmos(CachedAtmosCatalog(key, System.currentTimeMillis(),
                             jellyfinJson.encodeToString(result.albumIds), jellyfinJson.encodeToString(result.trackIds)))

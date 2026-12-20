@@ -71,12 +71,12 @@ class QueueLoudnessTest {
         }
         server.start()
         account = Session(server.url("/").toString().trimEnd('/'), "user", "test", "token", "device")
-        app.jellyfin.auth.save(account)
+        app.container.auth.save(account)
     }
 
     @After
     fun tearDown() {
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         server.shutdown()
     }
 

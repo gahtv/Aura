@@ -52,7 +52,7 @@ class HardwareKeyboardTest {
 
     @Before
     fun setUp() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
@@ -72,7 +72,7 @@ class HardwareKeyboardTest {
     @After
     fun tearDown() {
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test

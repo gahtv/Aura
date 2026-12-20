@@ -78,14 +78,14 @@ class LibraryEmptyLetterFocusTest {
         compose.runOnIdle { runtime.close() }
         if (::player.isInitialized) player.disconnect()
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         app.container.session.pagedLibrary.clear()
     }
 
     @Test
     fun emptyLetterKeepsFocusOnStripAndAnotherLetterCanReachGrid() {
         val session = Session("http://localhost:1", "az-test", "Test", "token", "device")
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         val album = JellyfinItem(id = "album", name = "Atlas", type = "MusicAlbum")
         val titleKey = "lib_albums:${session.userId}:SortName:false"
         app.container.session.pagedLibrary.put(titleKey, listOf(album), total = 1)
@@ -112,7 +112,7 @@ class LibraryEmptyLetterFocusTest {
     @Test
     fun reversingArtistsStartsAtFirstArtistInNewOrder() {
         val session = Session("http://localhost:1", "artist-sort-test", "Test", "token", "device")
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         val artists = (1..30).map {
             JellyfinItem(id = "artist-$it", name = "Artist %02d".format(it), type = "MusicArtist")
         }
@@ -224,9 +224,9 @@ class LibraryEmptyLetterFocusTest {
     }
 
     private fun startPlayer(serverUrl: String = "http://localhost:1"): Session {
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         val session = Session(serverUrl, "focus-test", "Test", "token", "device")
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         player = PlayerConnection(app) { session }
         return session
@@ -346,7 +346,7 @@ class LibraryEmptyLetterFocusTest {
     @Test
     fun trackRowArrowsKeepTheirActionColumnAndOnlyLeftAtContentEdgeOpensRail() {
         val session = Session("http://localhost:1", "track-focus", "Test", "token", "device")
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         val tracks = (1..2).map { JellyfinItem(id = "track-$it", name = "Track $it", type = "Audio") }
         app.container.session.pagedLibrary.put("lib_tracks:${session.userId}:SortName:false", tracks, total = 2)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))

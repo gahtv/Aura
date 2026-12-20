@@ -47,9 +47,9 @@ class HomeLayoutViewModelTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         app.container.session.libraryCache.clear()
-        HomeLayouts.reset()
+        app.container.homeLayouts.reset()
         originalSource = MusicSources.current!!
         MusicSources.install(object : MusicSource by originalSource {
             override val hasPlayHistory = true
@@ -105,10 +105,10 @@ class HomeLayoutViewModelTest {
     @After
     fun tearDown() {
         closeModels()
-        HomeLayouts.reset()
+        app.container.homeLayouts.reset()
         MusicSources.install(originalSource)
         app.container.session.libraryCache.clear()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     private fun settled(): HomeUiState {
@@ -117,7 +117,7 @@ class HomeLayoutViewModelTest {
     }
 
     private fun hideAllBut(vararg shown: HomeSection) =
-        HomeLayouts.update(HomeLayout(hidden = HomeSection.entries.toSet() - shown.toSet()))
+        app.container.homeLayouts.update(HomeLayout(hidden = HomeSection.entries.toSet() - shown.toSet()))
 
     @Test
     fun `the default layout loads every shelf and asks for no pins`() {
@@ -158,14 +158,14 @@ class HomeLayoutViewModelTest {
         settled()
         requests.clear()
 
-        HomeLayouts.update(HomeLayouts.current.value.toggled(HomeSection.RECENT_ARTISTS))
+        app.container.homeLayouts.update(app.container.homeLayouts.current.value.toggled(HomeSection.RECENT_ARTISTS))
         assertEquals(listOf("recentArtists"), settled().recentArtists!!.map { it.id })
         assertEquals(listOf("home_recent_artists"), requests.toList())
 
         requests.clear()
-        HomeLayouts.update(HomeLayouts.current.value.moved(HomeSection.ARTISTS, 1))
+        app.container.homeLayouts.update(app.container.homeLayouts.current.value.moved(HomeSection.ARTISTS, 1))
         assertEquals(listOf(HomeSection.ARTISTS, HomeSection.RECENT_ARTISTS), settled().layout.rows)
-        HomeLayouts.update(HomeLayouts.current.value.toggled(HomeSection.ARTISTS))
+        app.container.homeLayouts.update(app.container.homeLayouts.current.value.toggled(HomeSection.ARTISTS))
         assertNull(settled().artists)
         assertEquals(emptyList<String>(), requests.toList())
     }
@@ -175,17 +175,17 @@ class HomeLayoutViewModelTest {
         model = newModel()
         settled()
         requests.clear()
-        HomePins.toggle(session, "p2")
-        HomePins.toggle(session, "p1")
+        app.container.homePins.toggle(session, "p2")
+        app.container.homePins.toggle(session, "p1")
         assertEquals(listOf("p2", "p1"), settled().pinned!!.map { it.id })
-        HomePins.toggle(session, "p2")
+        app.container.homePins.toggle(session, "p2")
         assertEquals(listOf("p1"), settled().pinned!!.map { it.id })
         assertEquals(emptyList<String>(), requests.toList())
     }
 
     @Test
     fun `pins are looked up by id, keep pin order and skip deleted playlists`() {
-        listOf("p3", "gone", "p1").forEach { HomePins.toggle(session, it) }
+        listOf("p3", "gone", "p1").forEach { app.container.homePins.toggle(session, it) }
         hideAllBut(HomeSection.PINNED)
         model = newModel()
         val state = settled()
@@ -193,7 +193,7 @@ class HomeLayoutViewModelTest {
         assertNull(state.error)
         assertEquals(listOf("home_pinned:p3,gone,p1"), requests.toList())
         // The pin itself is kept: the playlist may only be missing for now.
-        assertEquals(listOf("p3", "gone", "p1"), HomePins.ids(session))
+        assertEquals(listOf("p3", "gone", "p1"), app.container.homePins.ids(session))
 
         // A second model answers from the cache, deleted pin included.
         model = newModel()
@@ -203,10 +203,10 @@ class HomeLayoutViewModelTest {
 
     @Test
     fun `another profile's pins do not reach this Home`() {
-        HomePins.toggle(session.copy(userId = "someone-else"), "p1")
+        app.container.homePins.toggle(session.copy(userId = "someone-else"), "p1")
         model = newModel()
         assertTrue(settled().pinned.isNullOrEmpty())
-        HomePins.toggle(session.copy(userId = "someone-else"), "p2")
+        app.container.homePins.toggle(session.copy(userId = "someone-else"), "p2")
         assertTrue(settled().pins.isEmpty())
     }
 }

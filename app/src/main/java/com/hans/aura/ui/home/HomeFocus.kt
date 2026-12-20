@@ -30,7 +30,10 @@ internal data class HomeFocusSlot(
     val itemId: String? = null
 )
 
-internal fun homeFocusSlots(rows: List<HomeRow>): List<HomeFocusSlot> = rows.flatMapIndexed { index, row ->
+internal fun homeFocusSlots(
+    rows: List<HomeRow>,
+    keep: (MediaItem) -> Boolean = { true }
+): List<HomeFocusSlot> = rows.flatMapIndexed { index, row ->
     val items = row.items
     if (items == null) {
         if (row.control) listOf(HomeFocusSlot(row.key, index, 0, 0, 0, row.key, false))
@@ -38,7 +41,7 @@ internal fun homeFocusSlots(rows: List<HomeRow>): List<HomeFocusSlot> = rows.fla
     } else {
         val occurrences = mutableMapOf<String, Int>()
         val quick = row.key == "quickAccess"
-        items.filter(::keepForHome).let { if (quick) it.take(8) else it }.mapIndexed { i, item: MediaItem ->
+        items.filter(keep).let { if (quick) it.take(8) else it }.mapIndexed { i, item: MediaItem ->
             val occurrence = occurrences.getOrDefault(item.id, 0)
             occurrences[item.id] = occurrence + 1
             HomeFocusSlot(row.key, index, i, if (quick) i / 4 else 0, if (quick) i % 4 else i,

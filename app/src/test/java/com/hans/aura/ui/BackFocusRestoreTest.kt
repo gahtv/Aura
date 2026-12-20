@@ -271,7 +271,7 @@ class BackFocusRestoreTest {
     }
 
     @Test
-    fun backFromLibraryFocusesSelectedRailItemWithoutLeavingLibrary() {
+    fun backFromLibraryFocusesSelectedRailItemAndRightReturnsToTheCard() {
         setUpTestEnv()
         app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()
@@ -288,13 +288,44 @@ class BackFocusRestoreTest {
         compose.onNodeWithContentDescription("Library").assertIsFocused()
         compose.onNodeWithText("Title").assertIsDisplayed()
 
-        goBack()
+        compose.onNodeWithContentDescription("Library").performKeyInput { pressKey(Key.DirectionRight) }
 
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodesWithText("Album a01").filter(isFocused()).fetchSemanticsNodes().isNotEmpty()
         }
         album.assertIsFocused()
         compose.onNodeWithText("Title").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromTheRailOfAnotherScreenGoesHomeAndThenExits() {
+        setUpTestEnv()
+        app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
+        installFakeSource()
+        renderApp()
+
+        railTo("Library", "Title")
+        waitForText("Album a01")
+        val album = compose.onNodeWithText("Album a01")
+        album.requestFocus()
+        album.assertIsFocused()
+
+        goBack()
+        compose.onNodeWithContentDescription("Library").assertIsFocused()
+
+        goBack()
+
+        // Home, with focus back on its content rather than left on the rail.
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Title").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Home").assertIsNotFocused()
+        assertTrue(!compose.activity.isFinishing)
+
+        goBack()
+
+        compose.runOnIdle { assertTrue(compose.activity.isFinishing) }
     }
 
     @Test
@@ -315,7 +346,7 @@ class BackFocusRestoreTest {
 
         compose.onNodeWithContentDescription("Library").assertIsFocused()
 
-        goBack()
+        compose.onNodeWithContentDescription("Library").performKeyInput { pressKey(Key.DirectionRight) }
 
         playlists.assertIsFocused()
         compose.onNodeWithText("Nothing here").assertIsDisplayed()
@@ -339,7 +370,7 @@ class BackFocusRestoreTest {
         jazz.assertIsFocused()
         goBack()
         compose.onNodeWithContentDescription("Genres").assertIsFocused()
-        goBack()
+        compose.onNodeWithContentDescription("Genres").performKeyInput { pressKey(Key.DirectionRight) }
         jazz.assertIsFocused()
     }
 

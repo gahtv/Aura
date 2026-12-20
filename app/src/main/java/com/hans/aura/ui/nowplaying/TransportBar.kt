@@ -264,7 +264,7 @@ private fun TransportBarContent(
                 Spacer(Modifier.width(AuraSpacing.lg))
                 TransportIconButton(
                     icon = if (volumeMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
-                    label = "Volume",
+                    label = stringResource(R.string.volume_title),
                     active = volumeMuted,
                     modifier = focusModifier("volume")
                 ) {

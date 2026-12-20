@@ -13,6 +13,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hans.aura.AuraApp
+import com.hans.aura.handleCapturedVolumeKey
 import com.hans.aura.ui.theme.AuraTheme
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
@@ -73,10 +74,24 @@ class MusicDreamService : DreamService() {
 
     private val keys = DreamKeys()
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = when (keys.route(event)) {
-        DreamKeys.Route.PLAYBACK -> handleTransportKey(event, (application as AuraApp).container.player.value)
-        DreamKeys.Route.DREAM -> super.dispatchKeyEvent(event)
-        DreamKeys.Route.SWALLOW -> true
+    // Per-instance set of volume keys whose PRESS the HA bridge captured, so only
+    // those releases are consumed again (same shape as MainActivity's capture).
+    private val capturedVolumeKeys = mutableSetOf<Int>()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Opt-in HA volume key capture (Settings > Advanced): captured keys are
+        // consumed here and never reach the platform, so they cannot wake the
+        // dream. Uncaptured volume keys keep the old route: platform (wakes).
+        val app = application as AuraApp
+        val ha = app.container.haVolumeController
+        if (isVolumeKey(event.keyCode) && handleCapturedVolumeKey(event, ha, capturedVolumeKeys)) {
+            return true
+        }
+        return when (keys.route(event)) {
+            DreamKeys.Route.PLAYBACK -> handleTransportKey(event, app.container.player.value)
+            DreamKeys.Route.DREAM -> super.dispatchKeyEvent(event)
+            DreamKeys.Route.SWALLOW -> true
+        }
     }
 }
 
@@ -86,7 +101,8 @@ class MusicDreamService : DreamService() {
  * `dream_handles_confirm_keys` is set (Android 16). A release is passed on only after
  * its press: one pressed before the dream opened, for example on "Start now", must not
  * end it at once. Playback keys never wake it: transport keys act on the app's player,
- * volume keys go to the platform.
+ * and volume keys go to the platform unless the Home Assistant bridge captured the
+ * press (see [MusicDreamService.dispatchKeyEvent]).
  */
 internal class DreamKeys {
     enum class Route { PLAYBACK, DREAM, SWALLOW }

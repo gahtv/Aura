@@ -274,16 +274,6 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
                             }
                         }
                     }
-                    // Home Assistant volume HUD pill: non-focusable readout that pops on
-                    // volume interactions and fades 2.5 s later. Drawn BEFORE the error
-                    // banner / context menus / pairing prompt so real overlays always sit
-                    // on top, and it carries no focusable content so it never steals D-pad focus.
-                    VolumeHudOverlay(
-                        app.container.haVolumeController,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
-                    )
                     playbackError?.let { error ->
                         PlaybackErrorBanner(
                             error = error,
@@ -301,6 +291,15 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
                 }
 
                 IdleScreensaverHost(app, player, screensaver) { nav.topEntry }
+                // Above the screensaver host: captured hardware volume keys (HA bridge)
+                // pop the pill over the in-app screensaver too, instead of vanishing
+                // behind it. Still under the pairing prompt.
+                VolumeHudOverlay(
+                    app.container.haVolumeController,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
+                )
                 MirrorPairingHost()
             }
         }

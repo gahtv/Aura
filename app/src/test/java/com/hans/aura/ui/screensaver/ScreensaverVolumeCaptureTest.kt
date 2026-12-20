@@ -63,16 +63,23 @@ class ScreensaverVolumeCaptureTest {
                             }
 
                             override fun onMessage(webSocket: WebSocket, text: String) {
-                                if (text.contains("\"type\":\"auth\"")) {
-                                    webSocket.send("""{"type":"auth_ok"}""")
+                                when {
+                                    text.contains("\"type\":\"auth\"") ->
+                                        webSocket.send("""{"type":"auth_ok"}""")
+                                    text.contains("\"type\":\"subscribe_events\"") ->
+                                        webSocket.send("""{"id":1,"type":"result","success":true}""")
                                 }
                             }
                         }
                     )
                     path.startsWith("/api/states/") && request.method == "GET" ->
-                        MockResponse().setBody(entityJson)
+                        MockResponse()
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(entityJson)
                     path.startsWith("/api/services/media_player/") && request.method == "POST" ->
-                        MockResponse().setBody("[]")
+                        MockResponse()
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("[]")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -124,6 +131,117 @@ class ScreensaverVolumeCaptureTest {
                 assertTrue("Screensaver must stay visible when capture is disabled", screensaver.showing)
             }
         } finally {
+            Prefs.haVolumeEnabled = prevEnabled
+            Prefs.haServerUrl = prevUrl
+            Prefs.haAccessToken = prevToken
+            Prefs.haEntityId = prevEntityId
+            Prefs.haEntityName = prevEntityName
+            Prefs.haVolumeStepPercent = prevStep
+            Prefs.haCaptureVolumeKeys = prevCapture
+            app.container.haVolumeController.refreshConfig()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun dreamServiceCapturesVolumeKeysThroughHomeAssistantWithoutWaking() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+
+        val prevEnabled = Prefs.haVolumeEnabled
+        val prevUrl = Prefs.haServerUrl
+        val prevToken = Prefs.haAccessToken
+        val prevEntityId = Prefs.haEntityId
+        val prevEntityName = Prefs.haEntityName
+        val prevStep = Prefs.haVolumeStepPercent
+        val prevCapture = Prefs.haCaptureVolumeKeys
+
+        // VOLUME_SET (4) + VOLUME_STEP (1024) = 1028 (no VOLUME_MUTE bit 8).
+        val entityJson =
+            """{"entity_id":"media_player.avr","state":"on","attributes":{""" +
+                """"friendly_name":"AVR","supported_features":1028,""" +
+                """"volume_level":0.30,"is_volume_muted":false}}"""
+
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                when {
+                                    text.contains("\"type\":\"auth\"") ->
+                                        webSocket.send("""{"type":"auth_ok"}""")
+                                    text.contains("\"type\":\"subscribe_events\"") ->
+                                        webSocket.send("""{"id":1,"type":"result","success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse()
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(entityJson)
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" ->
+                        MockResponse()
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("[]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        server.start()
+
+        val dream = Robolectric.buildService(MusicDreamService::class.java).create()
+        try {
+            Prefs.haVolumeEnabled = true
+            Prefs.haServerUrl = server.url("/").toString().trimEnd('/')
+            Prefs.haAccessToken = "token"
+            Prefs.haEntityId = "media_player.avr"
+            Prefs.haEntityName = "AVR"
+            Prefs.haVolumeStepPercent = 5
+            Prefs.haCaptureVolumeKeys = true
+
+            val ha = app.container.haVolumeController
+            ha.refreshConfig()
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (System.currentTimeMillis() < deadline && !ha.canHandleVolumeStep()) {
+                Thread.sleep(10)
+            }
+            assertTrue("HA controller should hydrate volume step support", ha.canHandleVolumeStep())
+            assertFalse("Entity does not support mute", ha.canHandleMute())
+
+            val service = dream.get()
+
+            // Captured volume key: consumed by the dream (press & release return
+            // true — never passed to the platform, so the dream does not wake),
+            // and the step lands on the HA entity.
+            assertTrue(service.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)))
+            assertTrue(service.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)))
+            assertEquals(0.35f, ha.state.value.level!!, 0.001f)
+
+            // Unsupported mute key: not captured — handed to the platform (wakes,
+            // exactly like the pre-capture behaviour).
+            assertFalse(service.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)))
+            assertFalse(service.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_MUTE)))
+
+            // With key capture disabled: volume keys pass to the platform again.
+            Prefs.haCaptureVolumeKeys = false
+            ha.refreshConfig()
+            assertFalse(service.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)))
+            assertFalse(service.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)))
+        } finally {
+            dream.destroy()
             Prefs.haVolumeEnabled = prevEnabled
             Prefs.haServerUrl = prevUrl
             Prefs.haAccessToken = prevToken

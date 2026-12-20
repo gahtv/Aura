@@ -38,6 +38,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -105,10 +106,10 @@ private fun VolumeHudPill(state: HaVolumeState) {
     val level = state.level
     val iconRes = if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up
     val rightLabel = when {
-        muted -> "Muted"
+        muted -> stringResource(R.string.volume_muted)
         level != null -> "${(level * 100).roundToInt()}%"
-        state.lastStepDirection < 0 -> "Vol \u2212"
-        else -> "Vol +"
+        state.lastStepDirection < 0 -> stringResource(R.string.volume_step_down)
+        else -> stringResource(R.string.volume_step_up)
     }
     Row(
         Modifier
@@ -126,7 +127,7 @@ private fun VolumeHudPill(state: HaVolumeState) {
         Spacer(Modifier.width(AuraSpacing.sm))
         Column {
             Text(
-                state.entityName.ifBlank { "Volume" },
+                state.entityName.ifBlank { stringResource(R.string.volume_title) },
                 fontSize = AuraTypography.label,
                 color = TextPrimary,
                 maxLines = 1
@@ -185,15 +186,20 @@ internal fun VolumeControlDialog(
     androidx.activity.compose.BackHandler { onDismiss() }
     val colors = MaterialTheme.colorScheme
     val focus = rememberOverlayFocus("volume")
-    focus.Entry("mute")
+    // Capability gate: only render and consume the controls this entity supports,
+    // so the focus graph has no dead targets and OK always does what the focused
+    // control promises.
+    val canStep = state.supportsSet || state.supportsStep
+    val canMute = state.supportsMute
+    focus.Entry(if (canStep) "minus" else if (canMute) "mute" else null)
     val volumeDirections = setOf(Dpad.Left, Dpad.Right, Dpad.Up, Dpad.Down)
 
     val muted = state.muted == true
     val level = state.level
     val headline = when {
-        muted -> "Muted"
+        muted -> stringResource(R.string.volume_muted)
         level != null -> "${(level * 100).roundToInt()}%"
-        else -> "Volume"
+        else -> stringResource(R.string.volume_title)
     }
 
     Box(
@@ -214,17 +220,17 @@ internal fun VolumeControlDialog(
                 .overlayInputTrap()
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.DirectionLeft, Key.DirectionDown -> {
+                    when {
+                        canStep && (event.key == Key.DirectionLeft || event.key == Key.DirectionDown) -> {
                             controller.volumeDown()
                             true
                         }
-                        Key.DirectionRight, Key.DirectionUp -> {
+                        canStep && (event.key == Key.DirectionRight || event.key == Key.DirectionUp) -> {
                             controller.volumeUp()
                             true
                         }
                         // Remote OK/ENTER mutes; held key must not spam it.
-                        Key.DirectionCenter, Key.Enter -> {
+                        canMute && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
                             if (event.nativeKeyEvent.repeatCount == 0) controller.toggleMute()
                             true
                         }
@@ -235,7 +241,7 @@ internal fun VolumeControlDialog(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                state.entityName.ifBlank { "Volume" },
+                state.entityName.ifBlank { stringResource(R.string.volume_title) },
                 fontSize = AuraTypography.title,
                 color = TextSecondary
             )
@@ -273,31 +279,48 @@ internal fun VolumeControlDialog(
                 horizontalArrangement = Arrangement.spacedBy(AuraSpacing.md),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                androidx.tv.material3.Button(
-                    onClick = controller::volumeDown,
-                    modifier = focus.target("minus", delegate = volumeDirections)
-                ) {
-                    Text("\u2212")
+                if (canStep) {
+                    androidx.tv.material3.Button(
+                        onClick = controller::volumeDown,
+                        modifier = focus.target("minus", delegate = volumeDirections)
+                    ) {
+                        Text("\u2212")
+                    }
                 }
-                androidx.tv.material3.Button(
-                    onClick = controller::toggleMute,
-                    modifier = focus.target("mute", delegate = volumeDirections)
-                ) {
-                    Text(if (muted) "Unmute" else "Mute")
+                if (canMute) {
+                    androidx.tv.material3.Button(
+                        onClick = controller::toggleMute,
+                        modifier = focus.target("mute", delegate = volumeDirections)
+                    ) {
+                        Text(
+                            if (muted) stringResource(R.string.action_unmute)
+                            else stringResource(R.string.action_mute)
+                        )
+                    }
                 }
-                androidx.tv.material3.Button(
-                    onClick = controller::volumeUp,
-                    modifier = focus.target("plus", delegate = volumeDirections)
-                ) {
-                    Text("+")
+                if (canStep) {
+                    androidx.tv.material3.Button(
+                        onClick = controller::volumeUp,
+                        modifier = focus.target("plus", delegate = volumeDirections)
+                    ) {
+                        Text("+")
+                    }
                 }
             }
             Spacer(Modifier.height(AuraSpacing.md))
-            Text(
-                "Arrows change volume \u00b7 OK mutes \u00b7 Back closes",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
+            val hint = when {
+                canStep && canMute -> stringResource(R.string.volume_dialog_hint)
+                canStep -> stringResource(R.string.volume_dialog_hint_no_mute)
+                canMute -> stringResource(R.string.volume_dialog_hint_mute_only)
+                else -> null
+            }
+            hint?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
         }
     }
 }

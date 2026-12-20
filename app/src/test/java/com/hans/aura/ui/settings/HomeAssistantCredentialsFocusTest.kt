@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -23,6 +24,7 @@ import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.theme.AuraTheme
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -104,7 +106,71 @@ class HomeAssistantCredentialsFocusTest {
     }
 
     @Test
-    fun submittingFromTokenFieldWithCenterLeavesDialogOpenWithFeedback() {
+    fun dpadCenterOnTextFieldsIsNotInterceptedAndNeverSubmits() {
+        val prevUrl = Prefs.haServerUrl
+        val prevToken = Prefs.haAccessToken
+        Prefs.haServerUrl = ""
+        Prefs.haAccessToken = ""
+
+        val runtime = FocusRuntime()
+        // The queued 401 must never be served: Center on a text field is left
+        // alone (a real remote opens the IME keyboard), so nothing submits.
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(401).setBody("401: Unauthorized"))
+        server.start()
+        val controller = HomeAssistantVolumeController(client = HomeAssistantClient())
+        var dismissed = false
+
+        try {
+            compose.setContent {
+                AuraTheme {
+                    CompositionLocalProvider(LocalFocusRuntime provides runtime) {
+                        HaCredentialsDialog(
+                            haVolume = controller,
+                            onDismiss = { dismissed = true }
+                        )
+                    }
+                }
+            }
+            compose.runOnIdle { runtime.windowActive(true) }
+
+            val fields = compose.onAllNodes(hasSetTextAction())
+            val urlField = fields[0]
+            val tokenField = fields[1]
+
+            urlField.assertIsFocused()
+            urlField.performTextInput(server.url("/").toString().trimEnd('/'))
+
+            // Center on the url field: not intercepted — no focus jump, no submit.
+            urlField.performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitForIdle()
+            urlField.assertIsFocused()
+            assertEquals(0, server.requestCount)
+            assertFalse(dismissed)
+
+            // DOWN stays intercepted (caret movement would eat it otherwise).
+            dpad(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
+            tokenField.assertIsFocused()
+            tokenField.performTextInput("bad-token")
+
+            // Center on the token field: not intercepted — no submission, no
+            // feedback, dialog stays open for the IME to open.
+            tokenField.performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitForIdle()
+            tokenField.assertIsFocused()
+            assertEquals(0, server.requestCount)
+            assertFalse(dismissed)
+        } finally {
+            compose.runOnIdle { runtime.close() }
+            controller.close()
+            server.shutdown()
+            Prefs.haServerUrl = prevUrl
+            Prefs.haAccessToken = prevToken
+        }
+    }
+
+    @Test
+    fun imeNextOnUrlMovesFocusToTokenAndDoneOnTokenSavesAndTests() {
         val prevUrl = Prefs.haServerUrl
         val prevToken = Prefs.haAccessToken
         Prefs.haServerUrl = ""
@@ -137,19 +203,20 @@ class HomeAssistantCredentialsFocusTest {
             urlField.assertIsFocused()
             urlField.performTextInput(server.url("/").toString().trimEnd('/'))
 
-            dpad(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
+            // ImeAction.Next on the url field hands focus to the token field.
+            urlField.performImeAction()
+            compose.waitForIdle()
             tokenField.assertIsFocused()
-            tokenField.performTextInput("bad-token")
 
-            // Press and release Center directly from the token field: release must
-            // not land on Cancel and dismiss the dialog.
-            tokenField.performKeyInput { pressKey(Key.DirectionCenter) }
+            tokenField.performTextInput("bad-token")
+            // ImeAction.Done on the token field runs Save & test.
+            tokenField.performImeAction()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Could not reach Home Assistant", substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
 
-            assertFalse("Dialog must stay open when submitting from token field", dismissed)
+            assertFalse("Dialog must stay open when submitting via IME action", dismissed)
             tokenField.assertIsFocused()
         } finally {
             compose.runOnIdle { runtime.close() }

@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -191,7 +190,13 @@ internal fun VolumeControlDialog(
     // control promises.
     val canStep = state.supportsSet || state.supportsStep
     val canMute = state.supportsMute
-    focus.Entry(if (canStep) "minus" else if (canMute) "mute" else null)
+    focus.Entry(
+        when {
+            canMute -> "mute"
+            canStep -> "minus"
+            else -> "close"
+        }
+    )
     val volumeDirections = setOf(Dpad.Left, Dpad.Right, Dpad.Up, Dpad.Down)
 
     val muted = state.muted == true
@@ -304,6 +309,14 @@ internal fun VolumeControlDialog(
                         modifier = focus.target("plus", delegate = volumeDirections)
                     ) {
                         Text("+")
+                    }
+                }
+                if (!canStep && !canMute) {
+                    androidx.tv.material3.Button(
+                        onClick = onDismiss,
+                        modifier = focus.target("close", delegate = volumeDirections)
+                    ) {
+                        Text(stringResource(R.string.action_close))
                     }
                 }
             }

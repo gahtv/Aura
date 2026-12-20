@@ -17,8 +17,9 @@ import okhttp3.WebSocketListener
 
 /**
  * Live Home Assistant WebSocket subscription for one entity, reconnecting
- * with exponential backoff until closed. Kept separate from
- * [HomeAssistantClient] so the REST client and stream lifecycle stay small.
+ * with exponential backoff until closed or auth is rejected (`auth_invalid`).
+ * Kept separate from [HomeAssistantClient] so the REST client and stream
+ * lifecycle stay small.
  */
 internal class HomeAssistantStateStream(
     private val httpClient: OkHttpClient,

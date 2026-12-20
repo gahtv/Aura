@@ -270,10 +270,18 @@ private fun HaCycleRow(
     }
 }
 
+/** Focus IDs rendered by [HaQuickTestBar] for the current entity capabilities. */
+internal fun haQuickTestFocusIds(state: HaVolumeState): List<String> = buildList {
+    val canStep = state.supportsSet || state.supportsStep
+    if (canStep) add("ha_test_down")
+    if (state.supportsMute) add("ha_test_mute")
+    if (canStep) add("ha_test_up")
+}
+
 /**
  * Live level/mute readout with Vol − / Mute / Vol + test buttons, gated on the
- * entity's capabilities — an unsupported control is not drawn, so the focus
- * graph only contains real actions.
+ * entity's capabilities — an unsupported control is not drawn, and
+ * [haQuickTestFocusIds] keeps [SettingsScreen]'s focus graph in lockstep.
  */
 @Composable
 private fun HaQuickTestBar(state: HaVolumeState, haVolume: HomeAssistantVolumeController) {

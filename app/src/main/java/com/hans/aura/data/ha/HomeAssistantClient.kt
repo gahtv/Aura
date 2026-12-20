@@ -29,7 +29,7 @@ import okhttp3.Response
  * OkHttp calls and return [Result] so callers never have to catch network or
  * payload errors. [openStateStream] delegates to [HomeAssistantStateStream],
  * keeping a live `state_changed` subscription with reconnect backoff until
- * the returned [Closeable] is closed.
+ * the returned [Closeable] is closed or Home Assistant rejects auth (`auth_invalid`).
  */
 class HomeAssistantClient(
     private val httpClient: OkHttpClient = defaultHttpClient()

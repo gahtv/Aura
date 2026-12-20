@@ -19,6 +19,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.data.Session
+import com.hans.aura.data.ha.HaVolumeState
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
@@ -27,6 +28,7 @@ import com.hans.aura.ui.shell.NavigationRailLayout
 import com.hans.aura.ui.shell.RailDestination
 import com.hans.aura.ui.theme.AuraTheme
 import org.junit.Rule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -125,5 +127,32 @@ class SettingsFocusTest {
             compose.runOnIdle { runtime.close() }
             app.jellyfin.auth.clear()
         }
+    }
+
+    @Test
+    fun haQuickTestFocusIdsMatchEntityCapabilities() {
+        assertEquals(
+            emptyList<String>(),
+            haQuickTestFocusIds(HaVolumeState(enabled = true, configured = true))
+        )
+        assertEquals(
+            listOf("ha_test_mute"),
+            haQuickTestFocusIds(HaVolumeState(enabled = true, configured = true, supportsMute = true))
+        )
+        assertEquals(
+            listOf("ha_test_down", "ha_test_up"),
+            haQuickTestFocusIds(HaVolumeState(enabled = true, configured = true, supportsStep = true))
+        )
+        assertEquals(
+            listOf("ha_test_down", "ha_test_mute", "ha_test_up"),
+            haQuickTestFocusIds(
+                HaVolumeState(
+                    enabled = true,
+                    configured = true,
+                    supportsSet = true,
+                    supportsMute = true
+                )
+            )
+        )
     }
 }

@@ -157,7 +157,8 @@ fun SettingsScreen(
             add(listOf("ha_step"))
             add(listOf("ha_bridge_jellyfin"))
             if (haState.enabled && haState.configured) {
-                add(listOf("ha_test_down", "ha_test_mute", "ha_test_up"))
+                val quickTestIds = haQuickTestFocusIds(haState)
+                if (quickTestIds.isNotEmpty()) add(quickTestIds)
             }
             add(listOf("ha_advanced"))
             if (haAdvancedOpen) {

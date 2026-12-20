@@ -107,6 +107,13 @@ class HomeAssistantVolumeController(
                 stream = null
                 streamEventSeq = 0L
                 needsResync = false
+                _state.value = HaVolumeState(
+                    configured = configured,
+                    enabled = cfg.enabled,
+                    entityId = cfg.entityId,
+                    entityName = cfg.entityName,
+                    bridgeJellyfinVolume = cfg.bridgeJellyfinVolume
+                )
                 generation
             }
         }
@@ -123,22 +130,8 @@ class HomeAssistantVolumeController(
                 "entity=${cfg.entityId} step=${cfg.volumeStepPercent}"
         )
         if (!active) {
-            _state.value = HaVolumeState(
-                configured = configured,
-                enabled = cfg.enabled,
-                entityId = cfg.entityId,
-                entityName = cfg.entityName,
-                bridgeJellyfinVolume = cfg.bridgeJellyfinVolume
-            )
             return
         }
-        _state.value = HaVolumeState(
-            configured = true,
-            enabled = true,
-            entityId = cfg.entityId,
-            entityName = cfg.entityName,
-            bridgeJellyfinVolume = cfg.bridgeJellyfinVolume
-        )
 
         refreshSnapshot(cfg, gen)
 
@@ -290,10 +283,10 @@ class HomeAssistantVolumeController(
             pendingVolumeJob = null
             stream?.close()
             stream = null
+            _state.value = HaVolumeState()
         }
         mutationChannel.close()
         scope.cancel()
-        _state.value = HaVolumeState()
     }
 
     private fun step(direction: Int) {

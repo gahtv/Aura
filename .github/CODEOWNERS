@@ -1,0 +1,9 @@
+# Files that define what passes CI/review, plus high-risk security & session boundaries.
+/.github/                                                    @gahtv
+/scripts/check.sh                                            @gahtv
+/REVIEW.md                                                   @gahtv
+/app/lint-baseline.xml                                       @gahtv
+/app/proguard-rules.pro                                      @gahtv
+/app/src/main/java/com/hans/aura/remote/MirrorServer.kt      @gahtv
+/app/src/main/java/com/hans/aura/data/AuthStore.kt           @gahtv
+/app/src/main/java/com/hans/aura/ui/shell/SessionActions.kt  @gahtv

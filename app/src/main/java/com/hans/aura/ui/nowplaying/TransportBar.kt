@@ -75,7 +75,12 @@ internal fun LiveTransportBar(
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
     waveform: TrackWaveform? = null,
-    waveformMode: Boolean = false
+    waveformMode: Boolean = false,
+    // Home Assistant volume button (Settings > Advanced opt-in). Optional so
+    // existing call sites stay intact.
+    showVolumeButton: Boolean = false,
+    volumeMuted: Boolean = false,
+    onOpenVolume: (() -> Unit)? = null
 ) {
     TransportBarContent(
         player = player,
@@ -87,6 +92,9 @@ internal fun LiveTransportBar(
         dimMode = dimMode,
         onToggleDimMode = onToggleDimMode,
         waveformMode = waveformMode,
+        showVolumeButton = showVolumeButton,
+        volumeMuted = volumeMuted,
+        onOpenVolume = onOpenVolume,
         seekSection = {
             val position = rememberPlaybackPosition(player)
             val duration by player.durationMs.collectAsState()
@@ -151,6 +159,9 @@ private fun TransportBarContent(
     dimMode: Boolean = false,
     onToggleDimMode: (() -> Unit)? = null,
     waveformMode: Boolean = false,
+    showVolumeButton: Boolean = false,
+    volumeMuted: Boolean = false,
+    onOpenVolume: (() -> Unit)? = null,
     seekSection: @Composable () -> Unit
 ) {
     val shuffleEnabled by player.shuffleEnabled.collectAsState()
@@ -245,6 +256,19 @@ private fun TransportBarContent(
                     modifier = focusModifier("dim")
                 ) {
                     toggleDim()
+                }
+            }
+            // Home Assistant volume: opens the interactive volume overlay.
+            // Muted state switches the glyph so the button itself reads loud.
+            if (showVolumeButton && onOpenVolume != null) {
+                Spacer(Modifier.width(AuraSpacing.lg))
+                TransportIconButton(
+                    icon = if (volumeMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                    label = stringResource(R.string.volume_title),
+                    active = volumeMuted,
+                    modifier = focusModifier("volume")
+                ) {
+                    onOpenVolume()
                 }
             }
         }

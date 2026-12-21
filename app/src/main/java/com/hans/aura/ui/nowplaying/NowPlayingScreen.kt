@@ -49,6 +49,7 @@ import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.ScopeKind
+import com.hans.aura.ui.common.VolumeControlDialog
 import com.hans.aura.ui.common.navigationKeyCode
 import com.hans.aura.ui.common.url
 import com.hans.aura.ui.player.PlayerConnection
@@ -138,6 +139,16 @@ private fun NowPlayingContent(
     val artistItem = artistEntry?.let { Artist(id = it.id, name = it.name) }
 
     var dimMode by remember { mutableStateOf(Prefs.nowPlayingDimMode) }
+
+    // Home Assistant volume bridge: an opt-in transport button plus the
+    // interactive volume overlay it opens. Both render only when the bridge
+    // is active AND the Now Playing control is switched on in Settings.
+    val haVolume = app.container.haVolumeController
+    val haState by haVolume.state.collectAsState()
+    var volumeOpen by remember { mutableStateOf(false) }
+    // Hoisted so the transport bar and the dialog's focus restore see the same
+    // answer for whether the volume button is actually on screen.
+    val showVolumeButton = haVolume.isNowPlayingControlActive()
     val dimFraction by animateFloatAsState(
         targetValue = if (dimMode) 1f else 0f,
         animationSpec = AuraMotion.scheme.slowEffectsSpec(),
@@ -161,7 +172,7 @@ private fun NowPlayingContent(
     val graph = NowPlayingFocus(
         focus, currentItem != null, providerSource != null && currentItem != null,
         albumItem != null, artistItem != null, showLyrics, upcoming.isNotEmpty(),
-        lyricEntry, timingEntry
+        lyricEntry, timingEntry, hasVolume = showVolumeButton
     )
     val entryKey = if (showLyrics) "lyrics" else "play"
     var needsEntry by remember { mutableStateOf(true) }
@@ -192,9 +203,9 @@ private fun NowPlayingContent(
         if (showLyrics) closeLyrics() else onBack()
     }
 
-    LaunchedEffect(findLyricsOpen, pickerOpen, windowActive, active) {
+    LaunchedEffect(findLyricsOpen, pickerOpen, volumeOpen, windowActive, active) {
         val origin = modalReturn ?: return@LaunchedEffect
-        if (!findLyricsOpen && !pickerOpen && windowActive && active) {
+        if (!findLyricsOpen && !pickerOpen && !volumeOpen && windowActive && active) {
             focus.restore(origin.takeIf(graph::eligible) ?: entryKey, entryKey)
             modalReturn = null
         }
@@ -234,9 +245,9 @@ private fun NowPlayingContent(
     BackHandler(enabled = active && peekSize > 0) { closePeek() }
     LaunchedEffect(showLyrics) { if (showLyrics && peekSize > 0) closePeek() }
 
-    LaunchedEffect(ambientEnabled, isPlaying, showLyrics, peekSize, findLyricsOpen, pickerOpen, active, hudInteractionTick) {
+    LaunchedEffect(ambientEnabled, isPlaying, showLyrics, peekSize, findLyricsOpen, pickerOpen, volumeOpen, active, hudInteractionTick) {
         ambientHidden = false
-        if (active && ambientEnabled && isPlaying && !showLyrics && peekSize == 0 && !findLyricsOpen && !pickerOpen) {
+        if (active && ambientEnabled && isPlaying && !showLyrics && peekSize == 0 && !findLyricsOpen && !pickerOpen && !volumeOpen) {
             delay(6_000L)
             ambientHidden = true
             android.util.Log.d("AURA_NP", "ambient=on")
@@ -387,7 +398,10 @@ private fun NowPlayingContent(
                             focusModifier = focusModifier,
                             onToggleDimMode = { dimMode = !dimMode },
                             onOpenAlbum = { resumeKey = "album"; onOpenAlbum(it) },
-                            onOpenArtist = { resumeKey = "artist"; onOpenArtist(it) }
+                            onOpenArtist = { resumeKey = "artist"; onOpenArtist(it) },
+                            showVolumeButton = showVolumeButton,
+                            volumeMuted = haState.muted == true,
+                            onOpenVolume = { modalReturn = "volume"; volumeOpen = true }
                         )
                     }
                 }
@@ -426,6 +440,17 @@ private fun NowPlayingContent(
                 showLyrics = true
             }
         )
+        // Home Assistant volume overlay: last child of the screen-root Box so
+        // it draws over the transport row (and the peek) and holds focus.
+        // Dismissing restores focus to the Volume button that opened it (the
+        // opener), falling back to play/pause only when the button is absent.
+        if (volumeOpen) {
+            VolumeControlDialog(
+                controller = haVolume,
+                origin = focus.id(if (showVolumeButton) "volume" else "play"),
+                onDismiss = { volumeOpen = false }
+            )
+        }
     }
 }
 

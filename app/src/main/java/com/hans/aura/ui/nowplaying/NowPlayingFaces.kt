@@ -128,7 +128,10 @@ internal fun NowPlayingTrackFace(
     focusModifier: @Composable (String) -> Modifier,
     onToggleDimMode: () -> Unit,
     onOpenAlbum: (Album) -> Unit,
-    onOpenArtist: (Artist) -> Unit
+    onOpenArtist: (Artist) -> Unit,
+    showVolumeButton: Boolean = false,
+    volumeMuted: Boolean = false,
+    onOpenVolume: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(
@@ -286,7 +289,10 @@ internal fun NowPlayingTrackFace(
                         Prefs.nowPlayingDimMode = !dimMode
                     },
                     waveform = waveform,
-                    waveformMode = waveformMode
+                    waveformMode = waveformMode,
+                    showVolumeButton = showVolumeButton,
+                    volumeMuted = volumeMuted,
+                    onOpenVolume = onOpenVolume
                 )
             }
         }

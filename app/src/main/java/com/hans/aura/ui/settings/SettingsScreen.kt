@@ -78,6 +78,17 @@ fun SettingsScreen(
         }
     }
 
+    // Home Assistant volume dialogs render at the SCREEN ROOT (see the Box
+    // below — a dialog nested in the LazyColumn is measured against that
+    // subtree and renders as an invisible sliver).
+    val haState by app.container.haVolumeController.state.collectAsState()
+    var haDialog by remember { mutableStateOf<HaDialogTarget?>(null) }
+    var haConfigTick by remember { mutableIntStateOf(0) }
+    var haAdvancedOpen by remember { mutableStateOf(false) }
+    val closeHaDialog: () -> Unit = {
+        haDialog = null
+        haConfigTick++
+    }
     var libraries by remember { mutableStateOf<List<LibraryRef>?>(null) }
     var libsLoading by remember { mutableStateOf(true) }
     var libsError by remember { mutableStateOf<UiText?>(null) }
@@ -137,6 +148,22 @@ fun SettingsScreen(
             add(listOf("ambient"))
             add(VolumeNormalization.entries.map { "normalization:${it.name}" })
             if (player != null) add(listOf("sleep"))
+        })
+        add(buildList {
+            add(listOf("ha_enabled"))
+            add(listOf("ha_server"))
+            add(listOf("ha_device"))
+            add(listOf("ha_step"))
+            add(listOf("ha_bridge_jellyfin"))
+            if (haState.enabled && haState.configured) {
+                val quickTestIds = haQuickTestFocusIds(haState)
+                if (quickTestIds.isNotEmpty()) add(quickTestIds)
+            }
+            add(listOf("ha_advanced"))
+            if (haAdvancedOpen) {
+                add(listOf("ha_capture_keys"))
+                add(listOf("ha_show_np_volume"))
+            }
         })
         add(listOf(VisualizerStyle.entries.map { "visualizer:${it.name}" }))
         add(listOf(ScreensaverContent.entries.map { "screensaver:${it.name}" }, listOf("screensaver_in_app")))
@@ -244,6 +271,16 @@ fun SettingsScreen(
                 }
 
                 item { SettingsPlaybackSection(player) }
+                item {
+                    HomeAssistantVolumeSection(
+                        haVolume = app.container.haVolumeController,
+                        configTick = haConfigTick,
+                        advancedOpen = haAdvancedOpen,
+                        onToggleAdvanced = { haAdvancedOpen = !haAdvancedOpen },
+                        onOpenDialog = { target -> haDialog = target }
+                    )
+                    Spacer(Modifier.height(32.dp))
+                }
                 item { VisualizerSettings() }
                 item { ScreensaverSettings() }
                 item { SettingsLyricsSection() }
@@ -268,6 +305,34 @@ fun SettingsScreen(
                 onChangeServer = onChangeServer,
                 onSignOut = onSignOut
             )
+
+            // Screen-root Home Assistant volume dialogs, above the whole list.
+            val haDialogOrigin = focusScope?.let { scope ->
+                haDialog?.let { target ->
+                    settingsId(
+                        scope,
+                        when (target) {
+                            HaDialogTarget.Credentials -> "ha_server"
+                            HaDialogTarget.Devices -> "ha_device"
+                        }
+                    )
+                }
+            }
+            when (haDialog) {
+                HaDialogTarget.Credentials ->
+                    HaCredentialsDialog(
+                        haVolume = app.container.haVolumeController,
+                        origin = haDialogOrigin,
+                        onDismiss = closeHaDialog
+                    )
+                HaDialogTarget.Devices ->
+                    HaEntityPickerDialog(
+                        haVolume = app.container.haVolumeController,
+                        origin = haDialogOrigin,
+                        onDismiss = closeHaDialog
+                    )
+                null -> Unit
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.hans.aura.ui.theme.AuraColors
@@ -79,7 +80,11 @@ internal fun AuraTextField(
             interactionSource = interactionSource,
             textObfuscationMode = TextObfuscationMode.Hidden,
             textObfuscationCharacter = '\u2022',
-            keyboardOptions = keyboardOptions,
+            // Passing any options replaces SecureTextField's own defaults: without
+            // the password type the keyboard shows the typed secret as suggestions.
+            keyboardOptions = keyboardOptions.merge(
+                KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
+            ),
             onKeyboardAction = onKeyboardAction
         )
     } else {

@@ -12,6 +12,8 @@ import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import com.hans.aura.util.runCatchingCancellable
 
 /**
@@ -158,13 +160,13 @@ private fun handleHaAction(app: AuraApp, action: String) {
             if (value != null && value.isFinite()) {
                 ha.setVolume((value / 100f).coerceIn(0f, 1f))
             } else {
-                android.util.Log.w("AURA_HA_VOL", "debug ha bad set value: $action")
+                AuraLog.w(AuraTag.HA, "debug ha bad set value: $action")
             }
         }
-        else -> android.util.Log.w("AURA_HA_VOL", "debug ha unknown action: $action")
+        else -> AuraLog.w(AuraTag.HA, "debug ha unknown action: $action")
     }
-    android.util.Log.i(
-        "AURA_HA_VOL",
+    AuraLog.i(
+        AuraTag.HA,
         "debug ha action=$op active=${ha.isActive()} level=${ha.state.value.level} " +
             "muted=${ha.state.value.muted}"
     )

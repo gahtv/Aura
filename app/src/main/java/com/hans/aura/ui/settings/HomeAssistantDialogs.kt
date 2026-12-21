@@ -54,8 +54,12 @@ import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.Surface
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Server URL + access token dialog. Save & Test runs the real HA probe
@@ -113,20 +117,26 @@ internal fun HaCredentialsDialog(
                     if (previousBase.isNotBlank() && !previousBase.equals(newBase, ignoreCase = true)) {
                         Prefs.haEntityId = ""
                         Prefs.haEntityName = ""
-                        android.util.Log.i(
-                            "AURA_HA_VOL", "server changed: cleared volume target"
-                        )
+                        AuraLog.i(AuraTag.HA, "server changed: cleared volume target")
                     }
                     Prefs.haServerUrl = url
                     Prefs.haAccessToken = tok
                     haVolume.refreshConfig()
-                    android.util.Log.i("AURA_HA_VOL", "credentials saved, test ok url=$url")
+                    // Never log the raw URL: it may carry userinfo or a private
+                    // hostname — scheme + host only.
+                    AuraLog.i(
+                        AuraTag.HA,
+                        "credentials saved, test ok url=${redactUrlForLog(newBase)}"
+                    )
                     feedback = savedMessage to false
                     delay(900)
                     onDismiss()
                 }
                 .onFailure { e ->
-                    android.util.Log.w("AURA_HA_VOL", "test connection failed: ${e.message}")
+                    // Exception messages can echo response bodies or the full
+                    // request URL: log the class plus a bounded, sanitized
+                    // reason only.
+                    AuraLog.w(AuraTag.HA, "test connection failed: ${sanitizeLogDetail(e)}")
                     val detail = sanitizeFeedback(e.message)
                     feedback = (detail?.let { failedTemplate.format(it) } ?: failedFallback) to true
                     busy = false
@@ -262,3 +272,26 @@ internal fun sanitizeFeedback(raw: String?): String? = raw
     ?.trim()
     ?.take(160)
     ?.ifBlank { null }
+
+/**
+ * Bounded detail for a logcat warning: the exception CLASS plus a sanitized
+ * reason (markup stripped, whitespace collapsed, no raw body dumps). Never
+ * include [Throwable.message] raw — the client snippets can carry response
+ * bodies or the full request URL.
+ */
+internal fun sanitizeLogDetail(error: Throwable): String =
+    "${error.javaClass.simpleName}: ${sanitizeFeedback(error.message) ?: "no detail"}"
+
+/**
+ * Scheme + host (+ non-default port) only, for logs. A pasted server URL can
+ * carry userinfo (`http://user:pass@host`) or a private path/query that must
+ * never reach logcat; `"<invalid-url>"` when it is not a parseable URL.
+ */
+internal fun redactUrlForLog(raw: String): String {
+    val url = raw.trim().toHttpUrlOrNull() ?: return "<invalid-url>"
+    val authority = when (url.port) {
+        HttpUrl.defaultPort(url.scheme) -> url.host
+        else -> "${url.host}:${url.port}"
+    }
+    return "${url.scheme}://$authority"
+}

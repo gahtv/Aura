@@ -87,11 +87,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) capturedVolumeKeys.clear()
         if (BuildConfig.DEBUG) FocusTrace.window(hasFocus)
         focusRuntime.windowActive(hasFocus)
     }
 
     override fun onDestroy() {
+        capturedVolumeKeys.clear()
         focusRuntime.close()
         super.onDestroy()
     }
@@ -120,28 +122,48 @@ internal fun handleCapturedVolumeKey(
     ha: HomeAssistantVolumeController?,
     capturedVolumeKeys: MutableSet<Int>
 ): Boolean {
-    when (event.keyCode) {
-        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                if (ha?.canHandleVolumeStep() == true) {
+    val isStepKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+        event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+    val isMuteKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+    if (!isStepKey && !isMuteKey) return false
+
+    when (event.action) {
+        KeyEvent.ACTION_DOWN -> {
+            val alreadyCaptured = event.keyCode in capturedVolumeKeys
+            if (event.repeatCount > 0) {
+                // A held key belongs to whoever saw the initial press; never
+                // hand repeats to the platform mid-hold.
+                if (!alreadyCaptured) return false
+                if (isStepKey && ha?.canHandleVolumeStep() == true) {
                     if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
-                    capturedVolumeKeys.add(event.keyCode)
-                    return true
                 }
-            } else if (event.action == KeyEvent.ACTION_UP) {
-                if (capturedVolumeKeys.remove(event.keyCode)) return true
+                return true
             }
+            if (ha == null) {
+                capturedVolumeKeys.remove(event.keyCode)
+                return false
+            }
+            val canHandle = if (isStepKey) {
+                ha.canHandleVolumeStep()
+            } else {
+                ha.canHandleMute()
+            }
+            if (!canHandle) {
+                // Fresh press is uncaptured: drop any stale ownership from a
+                // missed release so this hold cannot split across owners.
+                capturedVolumeKeys.remove(event.keyCode)
+                return false
+            }
+            if (isStepKey) {
+                if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
+            } else {
+                ha.toggleMute()
+            }
+            capturedVolumeKeys.add(event.keyCode)
+            return true
         }
-        KeyEvent.KEYCODE_VOLUME_MUTE -> {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                if (ha?.canHandleMute() == true) {
-                    if (event.repeatCount == 0) ha.toggleMute()
-                    capturedVolumeKeys.add(event.keyCode)
-                    return true
-                }
-            } else if (event.action == KeyEvent.ACTION_UP) {
-                if (capturedVolumeKeys.remove(event.keyCode)) return true
-            }
+        KeyEvent.ACTION_UP -> {
+            if (capturedVolumeKeys.remove(event.keyCode)) return true
         }
     }
     return false

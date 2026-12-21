@@ -224,19 +224,30 @@ internal fun VolumeControlDialog(
                 // below anyway, but BACK must never fall through either.
                 .overlayInputTrap()
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
+                        // Remote OK/ENTER mutes; held key must not spam it. The
+                        // matching KeyUp is consumed too: a KeyUp that falls
+                        // through reaches the focused tv-material Button and
+                        // fires its onClick a SECOND time (net no-op plus two
+                        // volume_mute POSTs). Space and NumPadEnter need no
+                        // treatment — NumPadEnter is not a confirm key for the
+                        // tv Button, and Space is handled down+up inside the
+                        // button itself.
+                        canMute && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
+                            if (event.type == KeyEventType.KeyDown &&
+                                event.nativeKeyEvent.repeatCount == 0
+                            ) {
+                                controller.toggleMute()
+                            }
+                            event.type == KeyEventType.KeyDown || event.type == KeyEventType.KeyUp
+                        }
+                        event.type != KeyEventType.KeyDown -> false
                         canStep && (event.key == Key.DirectionLeft || event.key == Key.DirectionDown) -> {
                             controller.volumeDown()
                             true
                         }
                         canStep && (event.key == Key.DirectionRight || event.key == Key.DirectionUp) -> {
                             controller.volumeUp()
-                            true
-                        }
-                        // Remote OK/ENTER mutes; held key must not spam it.
-                        canMute && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
-                            if (event.nativeKeyEvent.repeatCount == 0) controller.toggleMute()
                             true
                         }
                         else -> false

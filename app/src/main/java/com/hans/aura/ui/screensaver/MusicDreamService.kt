@@ -62,17 +62,20 @@ class MusicDreamService : DreamService() {
     }
 
     override fun onDreamingStopped() {
+        capturedVolumeKeys.clear()
         owner?.moveTo(Lifecycle.State.CREATED)
         AuraLog.i(AuraTag.DREAM, "dream=off")
         super.onDreamingStopped()
     }
 
     override fun onDetachedFromWindow() {
+        capturedVolumeKeys.clear()
         destroyOwner()
         super.onDetachedFromWindow()
     }
 
     override fun onDestroy() {
+        capturedVolumeKeys.clear()
         destroyOwner()
         super.onDestroy()
     }

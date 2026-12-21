@@ -48,7 +48,10 @@ enum class AuraTag(val tag: String) {
     REPORT("AuraReport"),
 
     /** Unity-gain re-assertions. */
-    VOL("AuraVol");
+    VOL("AuraVol"),
+
+    /** Home Assistant volume bridge (REST, WebSocket, controller, settings). */
+    HA("AURA_HA_VOL");
 
     override fun toString(): String = tag
 }

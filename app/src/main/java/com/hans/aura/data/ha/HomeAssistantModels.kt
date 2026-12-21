@@ -43,12 +43,6 @@ data class HaVolumeState(
     val bridgeJellyfinVolume: Boolean = true
 )
 
-/** `GET /api/` response. */
-@Serializable
-internal data class HaApiStatusDto(
-    val message: String? = null
-)
-
 /** One HA state object, used by `/api/states`, `/api/states/{entity}` and WS `new_state`. */
 @Serializable
 internal data class HaStateDto(
@@ -98,11 +92,18 @@ internal data class HaWsSubscribeRequest(
 )
 
 @Serializable
+internal data class HaWsErrorDto(
+    val code: String? = null,
+    val message: String? = null
+)
+
+@Serializable
 internal data class HaWsMessageDto(
     val type: String = "",
     val id: Int? = null,
     val success: Boolean? = null,
     val message: String? = null,
+    val error: HaWsErrorDto? = null,
     val event: HaWsEventDto? = null
 )
 

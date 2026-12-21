@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
 import com.hans.aura.MainActivity
 import com.hans.aura.data.Prefs
+import com.hans.aura.handleCapturedVolumeKey
 import com.hans.aura.playback.PlaybackService
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -251,6 +252,86 @@ class ScreensaverVolumeCaptureTest {
             Prefs.haCaptureVolumeKeys = prevCapture
             app.container.haVolumeController.refreshConfig()
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun uncapturedFreshPressClearsStaleOwnershipAndCapturedRepeatsStayConsumed() {
+        val captured = mutableSetOf(KeyEvent.KEYCODE_VOLUME_UP)
+
+        // A fresh uncaptured press must clear stale ownership and stay with the platform.
+        assertFalse(
+            handleCapturedVolumeKey(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP),
+                null,
+                captured
+            )
+        )
+        assertTrue(captured.isEmpty())
+
+        // While a key is owned, repeats and the release are consumed even if
+        // the controller can no longer handle it mid-hold.
+        captured.add(KeyEvent.KEYCODE_VOLUME_UP)
+        val repeat = KeyEvent(
+            0L,
+            0L,
+            KeyEvent.ACTION_DOWN,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            1
+        )
+        assertTrue(handleCapturedVolumeKey(repeat, null, captured))
+        assertTrue(captured.contains(KeyEvent.KEYCODE_VOLUME_UP))
+        assertTrue(
+            handleCapturedVolumeKey(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP),
+                null,
+                captured
+            )
+        )
+        assertFalse(captured.contains(KeyEvent.KEYCODE_VOLUME_UP))
+
+        // A repeat arriving without ownership stays with the platform.
+        assertFalse(handleCapturedVolumeKey(repeat, null, captured))
+    }
+
+    @Test
+    fun windowFocusLossClearsCapturedVolumeKeys() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val captured = ReflectionHelpers.getField<MutableSet<Int>>(
+                activity,
+                "capturedVolumeKeys"
+            )
+            captured.add(KeyEvent.KEYCODE_VOLUME_UP)
+            activity.onWindowFocusChanged(false)
+            assertTrue("losing window focus must drop captured keys", captured.isEmpty())
+        }
+    }
+
+    @Test
+    fun dreamStoppedAndDetachedClearCapturedVolumeKeys() {
+        val dream = Robolectric.buildService(MusicDreamService::class.java).create()
+        try {
+            val service = dream.get()
+            val captured = ReflectionHelpers.getField<MutableSet<Int>>(
+                service,
+                "capturedVolumeKeys"
+            )
+            captured.add(KeyEvent.KEYCODE_VOLUME_UP)
+            MusicDreamService::class.java
+                .getDeclaredMethod("onDreamingStopped")
+                .apply { isAccessible = true }
+                .invoke(service)
+            assertTrue("dream stop must drop captured keys", captured.isEmpty())
+
+            captured.add(KeyEvent.KEYCODE_VOLUME_UP)
+            MusicDreamService::class.java
+                .getDeclaredMethod("onDetachedFromWindow")
+                .apply { isAccessible = true }
+                .invoke(service)
+            assertTrue("dream detach must drop captured keys", captured.isEmpty())
+        } finally {
+            dream.destroy()
         }
     }
 }

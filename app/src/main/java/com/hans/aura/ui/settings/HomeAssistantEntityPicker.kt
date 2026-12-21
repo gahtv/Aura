@@ -54,6 +54,8 @@ import com.hans.aura.ui.theme.Border
 import com.hans.aura.ui.theme.Surface
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 
 /**
  * Entity picker over `haVolume.discoverDevices(...)`: every volume-capable
@@ -90,13 +92,14 @@ internal fun HaEntityPickerDialog(
                 // listVolumeMediaPlayers already orders by power/availability,
                 // then name — do not re-sort alphabetically on top of that.
                 devices = found
-                android.util.Log.i(
-                    "AURA_HA_VOL", "discovered ${found.size} volume media player(s)"
+                AuraLog.i(
+                    AuraTag.HA, "discovered ${found.size} volume media player(s)"
                 )
             }
             .onFailure {
                 failed = true
-                android.util.Log.w("AURA_HA_VOL", "discovery failed: ${it.message}")
+                // Snippet is class + sanitized reason, never a raw body dump.
+                AuraLog.w(AuraTag.HA, "discovery failed: ${sanitizeLogDetail(it)}")
             }
         loading = false
     }
@@ -188,8 +191,8 @@ internal fun HaEntityPickerDialog(
                             Prefs.haEntityId = device.entityId
                             Prefs.haEntityName = device.friendlyName
                             haVolume.refreshConfig()
-                            android.util.Log.i(
-                                "AURA_HA_VOL",
+                            AuraLog.i(
+                                AuraTag.HA,
                                 "selected ${device.entityId} \"${device.friendlyName}\""
                             )
                             onDismiss()

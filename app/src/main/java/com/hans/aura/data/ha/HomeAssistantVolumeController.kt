@@ -1,8 +1,8 @@
 package com.hans.aura.data.ha
 
-import android.util.Log
 import com.hans.aura.data.Prefs
-import java.io.Closeable
+import com.hans.aura.util.AuraLog
+import com.hans.aura.util.AuraTag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,11 +57,17 @@ class HomeAssistantVolumeController(
     @Volatile
     private var config: HaVolumeConfig = configProvider()
 
-    private var stream: Closeable? = null
+    private var stream: HaStateStreamHandle? = null
     private var pendingVolumeJob: Job? = null
     private var generation = 0L
-    private var streamEventSeq = 0L
+    private var streamEventRevision = 0L
+    private var levelRevision = 0L
+    private var muteRevision = 0L
+    private var confirmedLevel: Float? = null
+    private var confirmedMuted: Boolean? = null
     private var needsResync = false
+    private var pendingStepDelta = 0
+    private var stepDrainInFlight = false
 
     init {
         scope.launch {
@@ -88,7 +94,7 @@ class HomeAssistantVolumeController(
                 config.serverUrl == cfg.serverUrl &&
                 config.accessToken == cfg.accessToken &&
                 config.entityId == cfg.entityId &&
-                stream != null
+                stream?.isAlive == true
             if (localOnly) {
                 config = cfg
                 _state.update {
@@ -105,7 +111,13 @@ class HomeAssistantVolumeController(
                 pendingVolumeJob = null
                 stream?.close()
                 stream = null
-                streamEventSeq = 0L
+                streamEventRevision = 0L
+                levelRevision = 0L
+                muteRevision = 0L
+                confirmedLevel = null
+                confirmedMuted = null
+                pendingStepDelta = 0
+                stepDrainInFlight = false
                 needsResync = false
                 _state.value = HaVolumeState(
                     configured = configured,
@@ -149,6 +161,7 @@ class HomeAssistantVolumeController(
                         _state.update {
                             it.copy(
                                 connected = connected,
+                                available = if (connected) it.available else false,
                                 lastError = if (connected) null else it.lastError
                             )
                         }
@@ -165,11 +178,38 @@ class HomeAssistantVolumeController(
             onUpdate = { info ->
                 synchronized(lock) {
                     if (generation == gen) {
-                        streamEventSeq++
+                        streamEventRevision++
+                        levelRevision++
+                        muteRevision++
                         needsResync = false
                         applyInfo(info)
                     }
                 }
+            },
+            onEntityRemoved = {
+                var removed = false
+                synchronized(lock) {
+                    if (generation == gen) {
+                        streamEventRevision++
+                        levelRevision++
+                        muteRevision++
+                        confirmedLevel = null
+                        confirmedMuted = null
+                        needsResync = false
+                        _state.update {
+                            it.copy(
+                                available = false,
+                                level = null,
+                                muted = null,
+                                supportsSet = false,
+                                supportsStep = false,
+                                supportsMute = false
+                            )
+                        }
+                        removed = true
+                    }
+                }
+                if (removed) log("entity removed=${cfg.entityId}")
             },
             onError = { message ->
                 recordErrorForGeneration(gen, "Stream error: $message")
@@ -194,11 +234,17 @@ class HomeAssistantVolumeController(
 
     fun isKeyCaptureActive(): Boolean = isActive() && config.captureVolumeKeys
 
-    fun canHandleVolumeStep(): Boolean =
-        isKeyCaptureActive() && (_state.value.supportsSet || _state.value.supportsStep)
+    fun canHandleVolumeStep(): Boolean {
+        val snapshot = _state.value
+        return isKeyCaptureActive() && snapshot.connected && snapshot.available &&
+            (snapshot.supportsSet || snapshot.supportsStep)
+    }
 
-    fun canHandleMute(): Boolean =
-        isKeyCaptureActive() && _state.value.supportsMute
+    fun canHandleMute(): Boolean {
+        val snapshot = _state.value
+        return isKeyCaptureActive() && snapshot.connected && snapshot.available &&
+            snapshot.supportsMute
+    }
 
     fun isJellyfinBridgeActive(): Boolean = isActive() && config.bridgeJellyfinVolume
 
@@ -219,11 +265,12 @@ class HomeAssistantVolumeController(
                 ignoredEntity = activeCfg.entityId
             } else {
                 val clamped = level.coerceIn(0f, 1f)
-                streamEventSeq++
+                levelRevision++
+                val revision = levelRevision
                 _state.update {
                     it.copy(level = clamped, lastInteractionMs = clockMs())
                 }
-                scheduleVolumeSet(activeCfg, generation, clamped)
+                scheduleVolumeSet(activeCfg, generation, clamped, revision)
             }
         }
         ignoredEntity?.let { log("setVolume ignored: entity $it lacks VOLUME_SET") }
@@ -240,11 +287,12 @@ class HomeAssistantVolumeController(
                 ignoredEntity = activeCfg.entityId
             } else {
                 val target = !(snapshot.muted ?: false)
-                streamEventSeq++
+                muteRevision++
+                val revision = muteRevision
                 _state.update {
                     it.copy(muted = target, lastInteractionMs = clockMs())
                 }
-                enqueueMute(activeCfg, generation, target)
+                enqueueMute(activeCfg, generation, target, revision)
             }
         }
         ignoredEntity?.let { log("setMute ignored: entity $it lacks VOLUME_MUTE") }
@@ -259,11 +307,12 @@ class HomeAssistantVolumeController(
             if (!snapshot.supportsMute) {
                 ignoredEntity = activeCfg.entityId
             } else {
-                streamEventSeq++
+                muteRevision++
+                val revision = muteRevision
                 _state.update {
                     it.copy(muted = muted, lastInteractionMs = clockMs())
                 }
-                enqueueMute(activeCfg, generation, muted)
+                enqueueMute(activeCfg, generation, muted, revision)
             }
         }
         ignoredEntity?.let { log("setMute ignored: entity $it lacks VOLUME_MUTE") }
@@ -283,6 +332,8 @@ class HomeAssistantVolumeController(
             pendingVolumeJob = null
             stream?.close()
             stream = null
+            pendingStepDelta = 0
+            stepDrainInFlight = false
             _state.value = HaVolumeState()
         }
         mutationChannel.close()
@@ -295,7 +346,8 @@ class HomeAssistantVolumeController(
         var logMessage: String? = null
         var stepOnlyRefresh = false
         var refreshFromSet = false
-        var seqAtStart = 0L
+        var stepLevelRevision = 0L
+        var stepMuteRevision = 0L
         synchronized(lock) {
             val activeCfg = config
             if (!activeCfg.enabled || !isConfigured(activeCfg)) return
@@ -305,7 +357,8 @@ class HomeAssistantVolumeController(
             val now = clockMs()
             if (snapshot.supportsSet && snapshot.level != null && !freshNeeded) {
                 val next = (snapshot.level + direction * stepFraction).coerceIn(0f, 1f)
-                streamEventSeq++
+                levelRevision++
+                val revision = levelRevision
                 _state.update {
                     it.copy(
                         level = next,
@@ -313,7 +366,7 @@ class HomeAssistantVolumeController(
                         lastInteractionMs = now
                     )
                 }
-                scheduleVolumeSet(activeCfg, generation, next)
+                scheduleVolumeSet(activeCfg, generation, next, revision)
                 logMessage =
                     "step dir=$direction optimistic=${"%.2f".format(next)} " +
                         "entity=${activeCfg.entityId}"
@@ -321,7 +374,7 @@ class HomeAssistantVolumeController(
                 _state.update {
                     it.copy(lastStepDirection = direction, lastInteractionMs = now)
                 }
-                enqueueVolumeStep(activeCfg, generation, up = direction > 0)
+                enqueueVolumeStep(activeCfg, generation, direction)
                 if (freshNeeded) {
                     cfg = activeCfg
                     gen = generation
@@ -331,7 +384,8 @@ class HomeAssistantVolumeController(
                     "step dir=$direction via volume_${if (direction > 0) "up" else "down"} " +
                         "entity=${activeCfg.entityId}"
             } else if (snapshot.supportsSet) {
-                seqAtStart = streamEventSeq
+                stepLevelRevision = levelRevision
+                stepMuteRevision = muteRevision
                 _state.update {
                     it.copy(lastStepDirection = direction, lastInteractionMs = now)
                 }
@@ -351,7 +405,8 @@ class HomeAssistantVolumeController(
             refreshSnapshot(cfg ?: return, gen)
         } else if (refreshFromSet) {
             val activeCfg = cfg ?: return
-            val seq = seqAtStart
+            val levelSeq = stepLevelRevision
+            val muteSeq = stepMuteRevision
             val stepFraction = activeCfg.volumeStepPercent.coerceIn(1, 100) / 100f
             scope.launch {
                 if (!isCurrent(gen)) return@launch
@@ -360,18 +415,21 @@ class HomeAssistantVolumeController(
                         var computedNext: Float? = null
                         synchronized(lock) {
                             if (generation != gen) return@onSuccess
-                            needsResync = false
-                            val hasNewerEvent = streamEventSeq != seq
-                            if (!hasNewerEvent) applyInfo(fresh)
-                            val base = if (hasNewerEvent) _state.value.level else fresh.volumeLevel
+                            val hasNewerLevelEvent = levelRevision != levelSeq
+                            if (!hasNewerLevelEvent) {
+                                applyInfo(fresh, applyMute = muteRevision == muteSeq)
+                                needsResync = false
+                            }
+                            val base = if (hasNewerLevelEvent) _state.value.level else fresh.volumeLevel
                             if (base != null) {
                                 val computed = (base + direction * stepFraction).coerceIn(0f, 1f)
                                 computedNext = computed
-                                streamEventSeq++
+                                levelRevision++
+                                val revision = levelRevision
                                 _state.update {
                                     it.copy(level = computed, lastStepDirection = direction)
                                 }
-                                scheduleVolumeSet(activeCfg, gen, computed)
+                                scheduleVolumeSet(activeCfg, gen, computed, revision)
                             }
                         }
                         if (computedNext == null) {
@@ -391,30 +449,109 @@ class HomeAssistantVolumeController(
         }
     }
 
-    private fun enqueueMute(cfg: HaVolumeConfig, gen: Long, muted: Boolean) {
+    private fun enqueueMute(
+        cfg: HaVolumeConfig,
+        gen: Long,
+        muted: Boolean,
+        optimisticRevision: Long
+    ) {
         enqueueMutation {
             if (!isCurrent(gen)) return@enqueueMutation
             log("volume_mute entity=${cfg.entityId} muted=$muted")
+            var failed = false
             client.setMute(cfg.serverUrl, cfg.accessToken, cfg.entityId, muted)
+                .onSuccess {
+                    synchronized(lock) {
+                        if (generation == gen && muteRevision == optimisticRevision) {
+                            confirmedMuted = muted
+                        }
+                    }
+                }
                 .onFailure { error ->
+                    failed = true
                     recordErrorForGeneration(
                         gen,
                         "volume_mute failed: ${error.message ?: error.javaClass.simpleName}"
                     )
                 }
+            if (failed) {
+                var shouldRefresh = false
+                synchronized(lock) {
+                    if (generation == gen && muteRevision == optimisticRevision) {
+                        _state.update { it.copy(muted = confirmedMuted) }
+                        needsResync = true
+                        shouldRefresh = true
+                    }
+                }
+                if (shouldRefresh) refreshSnapshot(cfg, gen)
+            }
         }
     }
 
-    private fun enqueueVolumeStep(cfg: HaVolumeConfig, gen: Long, up: Boolean) {
+    /**
+     * Queue/coalesce step-only volume requests: at most one drain task is
+     * queued/running, each task sends one `volume_up`/`volume_down` and then
+     * schedules the next only if steps are still pending, bounded by
+     * [MAX_PENDING_STEP_CALLS]. Holding Vol+ can no longer grow an unbounded
+     * backlog in [mutationChannel].
+     */
+    private fun enqueueVolumeStep(cfg: HaVolumeConfig, gen: Long, direction: Int) {
+        synchronized(lock) {
+            if (generation != gen) return
+            pendingStepDelta = (pendingStepDelta + direction)
+                .coerceIn(-MAX_PENDING_STEP_CALLS, MAX_PENDING_STEP_CALLS)
+            if (!stepDrainInFlight) {
+                stepDrainInFlight = true
+                enqueueStepDrain(cfg, gen)
+            }
+        }
+    }
+
+    private fun enqueueStepDrain(cfg: HaVolumeConfig, gen: Long) {
         enqueueMutation {
-            if (!isCurrent(gen)) return@enqueueMutation
+            var up = true
+            var proceed = false
+            synchronized(lock) {
+                if (generation != gen) return@enqueueMutation
+                if (pendingStepDelta == 0) {
+                    stepDrainInFlight = false
+                    return@enqueueMutation
+                }
+                val stepDirection = if (pendingStepDelta > 0) 1 else -1
+                pendingStepDelta -= stepDirection
+                up = stepDirection > 0
+                proceed = true
+            }
+            if (!proceed) return@enqueueMutation
+            var failed = false
             client.volumeStep(cfg.serverUrl, cfg.accessToken, cfg.entityId, up)
                 .onFailure { error ->
+                    failed = true
                     recordErrorForGeneration(
                         gen,
                         "volume step failed: ${error.message ?: error.javaClass.simpleName}"
                     )
                 }
+            if (failed) {
+                var shouldRefresh = false
+                synchronized(lock) {
+                    if (generation == gen) {
+                        needsResync = true
+                        shouldRefresh = true
+                    }
+                }
+                if (shouldRefresh) refreshSnapshot(cfg, gen)
+            }
+            var scheduleNext = false
+            synchronized(lock) {
+                if (generation != gen) return@enqueueMutation
+                if (pendingStepDelta != 0) {
+                    scheduleNext = true
+                } else {
+                    stepDrainInFlight = false
+                }
+            }
+            if (scheduleNext) enqueueStepDrain(cfg, gen)
         }
     }
 
@@ -426,9 +563,14 @@ class HomeAssistantVolumeController(
     }
 
     private fun refreshSnapshot(cfg: HaVolumeConfig, gen: Long) {
-        val seqAtStart = synchronized(lock) {
+        val streamSeqAtStart: Long
+        val levelSeqAtStart: Long
+        val muteSeqAtStart: Long
+        synchronized(lock) {
             if (generation != gen) return
-            streamEventSeq
+            streamSeqAtStart = streamEventRevision
+            levelSeqAtStart = levelRevision
+            muteSeqAtStart = muteRevision
         }
         scope.launch {
             if (!isCurrent(gen)) return@launch
@@ -436,8 +578,14 @@ class HomeAssistantVolumeController(
                 .onSuccess { info ->
                     synchronized(lock) {
                         if (generation != gen) return@onSuccess
-                        needsResync = false
-                        if (streamEventSeq == seqAtStart) applyInfo(info)
+                        if (streamEventRevision == streamSeqAtStart) {
+                            applyInfo(
+                                info,
+                                applyLevel = levelRevision == levelSeqAtStart,
+                                applyMute = muteRevision == muteSeqAtStart
+                            )
+                            needsResync = false
+                        }
                     }
                 }
                 .onFailure { error ->
@@ -449,7 +597,12 @@ class HomeAssistantVolumeController(
         }
     }
 
-    private fun scheduleVolumeSet(cfg: HaVolumeConfig, gen: Long, level: Float) {
+    private fun scheduleVolumeSet(
+        cfg: HaVolumeConfig,
+        gen: Long,
+        level: Float,
+        optimisticRevision: Long
+    ) {
         synchronized(lock) {
             if (generation != gen) return
             pendingVolumeJob?.cancel()
@@ -458,27 +611,53 @@ class HomeAssistantVolumeController(
                 enqueueMutation {
                     if (!isCurrent(gen)) return@enqueueMutation
                     log("volume_set entity=${cfg.entityId} level=${"%.2f".format(level)}")
+                    var failed = false
                     client.setVolume(cfg.serverUrl, cfg.accessToken, cfg.entityId, level)
+                        .onSuccess {
+                            synchronized(lock) {
+                                if (generation == gen && levelRevision == optimisticRevision) {
+                                    confirmedLevel = level
+                                }
+                            }
+                        }
                         .onFailure { error ->
+                            failed = true
                             recordErrorForGeneration(
                                 gen,
                                 "volume_set failed: ${error.message ?: error.javaClass.simpleName}"
                             )
                         }
+                    if (failed) {
+                        var shouldRefresh = false
+                        synchronized(lock) {
+                            if (generation == gen && levelRevision == optimisticRevision) {
+                                _state.update { it.copy(level = confirmedLevel) }
+                                needsResync = true
+                                shouldRefresh = true
+                            }
+                        }
+                        if (shouldRefresh) refreshSnapshot(cfg, gen)
+                    }
                 }
             }
         }
     }
 
-    private fun applyInfo(info: HaMediaPlayerInfo) {
+    private fun applyInfo(
+        info: HaMediaPlayerInfo,
+        applyLevel: Boolean = true,
+        applyMute: Boolean = true
+    ) {
+        if (applyLevel) confirmedLevel = info.volumeLevel
+        if (applyMute) confirmedMuted = info.isVolumeMuted
         _state.update { current ->
             current.copy(
                 connected = current.connected,
                 available = info.isAvailable,
                 entityId = info.entityId,
                 entityName = info.friendlyName.ifBlank { current.entityName },
-                level = info.volumeLevel,
-                muted = info.isVolumeMuted,
+                level = if (applyLevel) info.volumeLevel else current.level,
+                muted = if (applyMute) info.isVolumeMuted else current.muted,
                 supportsSet = info.supportsSet,
                 supportsStep = info.supportsStep,
                 supportsMute = info.supportsMute,
@@ -499,6 +678,7 @@ class HomeAssistantVolumeController(
 
     companion object {
         const val VOLUME_DEBOUNCE_MS = 80L
+        internal const val MAX_PENDING_STEP_CALLS = 16
 
         private fun isConfigured(cfg: HaVolumeConfig): Boolean =
             cfg.serverUrl.isNotBlank() && cfg.accessToken.isNotBlank() && cfg.entityId.isNotBlank()
@@ -517,7 +697,7 @@ class HomeAssistantVolumeController(
 
         private fun log(message: String) {
             // Best-effort log: JVM unit tests may run without android.util.Log mocked.
-            runCatching { Log.i("AURA_HA_VOL", message) }
+            runCatching { AuraLog.i(AuraTag.HA, message) }
         }
     }
 }

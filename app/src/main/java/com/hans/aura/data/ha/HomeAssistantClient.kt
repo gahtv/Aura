@@ -223,21 +223,28 @@ class HomeAssistantClient(
         entityId: String,
         onConnected: (Boolean) -> Unit,
         onUpdate: (HaMediaPlayerInfo) -> Unit,
-        onError: (String) -> Unit
-    ): Closeable {
+        onError: (String) -> Unit,
+        onEntityRemoved: () -> Unit = {}
+    ): HaStateStreamHandle {
         val wsBase = toWebSocketUrl(baseUrl)
         if (wsBase.isEmpty()) {
             onError("Invalid Home Assistant URL")
-            return Closeable { }
+            return object : HaStateStreamHandle {
+                override val isAlive: Boolean = false
+                override fun close() = Unit
+            }
         }
         return HomeAssistantStateStream(
-            httpClient = httpClient,
+            // Reuse the no-redirect client: a 3xx on /api/websocket must never
+            // be followed before the auth token is sent.
+            httpClient = restClient,
             wsBase = wsBase,
             token = token,
             entityId = entityId,
             onConnected = onConnected,
             onUpdate = onUpdate,
-            onError = onError
+            onError = onError,
+            onEntityRemoved = onEntityRemoved
         )
     }
 

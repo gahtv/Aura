@@ -1,6 +1,10 @@
 package com.hans.aura.data.ha
 
+import java.io.IOException
+import java.lang.reflect.Proxy
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -8,11 +12,16 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -572,6 +581,378 @@ class HomeAssistantClientTest {
             assertEquals(true, info.isVolumeMuted)
             assertTrue(info.supportsSet && info.supportsMute && info.supportsStep)
             assertNull("no transport error expected", errors.get())
+        } finally {
+            handle.close()
+        }
+    }
+
+    @Test
+    fun `openStateStream does not follow redirects or leak the token`() {
+        val target = MockWebServer()
+        val targetAuthFrames = AtomicInteger(0)
+        target.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("\"type\":\"auth\"")) targetAuthFrames.incrementAndGet()
+                }
+            })
+        )
+        target.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(302)
+                    .setHeader("Location", target.url("/api/websocket").toString())
+            )
+            val errorLatch = CountDownLatch(1)
+            val errors = AtomicReference<String>()
+            val handle = client.openStateStream(
+                baseUrl = baseUrl(),
+                token = "secret-token",
+                entityId = "media_player.tv",
+                onConnected = {},
+                onUpdate = {},
+                onError = {
+                    errors.set(it)
+                    errorLatch.countDown()
+                }
+            )
+            try {
+                assertTrue("redirect must fail the handshake", errorLatch.await(5, TimeUnit.SECONDS))
+                Thread.sleep(150)
+                assertEquals("redirect target must not be contacted", 0, target.requestCount)
+                assertEquals("no auth frame may be sent to a redirect", 0, targetAuthFrames.get())
+                assertEquals("/api/websocket", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+            } finally {
+                handle.close()
+            }
+        } finally {
+            target.shutdown()
+        }
+    }
+
+    @Test
+    fun `openStateStream fast-failing attempts keep retrying`() {
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(503)
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(503)
+        }
+        // A direct executor makes OkHttp invoke onFailure synchronously inside
+        // newWebSocket(), reproducing the fast-fail reconnect race.
+        val directExecutor = object : AbstractExecutorService() {
+            override fun execute(command: Runnable) {
+                command.run()
+            }
+
+            override fun shutdown() = Unit
+
+            override fun shutdownNow(): List<Runnable> = emptyList()
+
+            override fun isShutdown(): Boolean = false
+
+            override fun isTerminated(): Boolean = false
+
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+        }
+        val directClient = OkHttpClient.Builder()
+            .dispatcher(Dispatcher(directExecutor as ExecutorService))
+            .build()
+        val errors = AtomicInteger(0)
+        val stream = HomeAssistantStateStream(
+            httpClient = directClient,
+            wsBase = HomeAssistantClient.toWebSocketUrl(baseUrl()),
+            token = "token",
+            entityId = "media_player.tv",
+            onConnected = {},
+            onUpdate = {},
+            onError = { errors.incrementAndGet() },
+            initialBackoffMs = 20L,
+            maxBackoffMs = 40L
+        )
+        try {
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (server.requestCount < 4 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue(
+                "retries must continue after a fast failure, requests=${server.requestCount}",
+                server.requestCount >= 4
+            )
+            assertTrue("failures should surface", errors.get() >= 4)
+        } finally {
+            stream.close()
+        }
+    }
+
+    @Test
+    fun `openStateStream ignores callbacks from a stale socket`() {
+        val serverSocket = AtomicReference<WebSocket?>()
+        val connectedLatch = CountDownLatch(1)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path != "/api/websocket") return MockResponse().setResponseCode(404)
+                return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        serverSocket.set(webSocket)
+                        webSocket.send("""{"type":"auth_required"}""")
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(1000, null)
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val msg = json.parseToJsonElement(text).jsonObject
+                        when (msg["type"]?.jsonPrimitive?.content) {
+                            "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                            "subscribe_events" ->
+                                webSocket.send("""{"type":"result","id":1,"success":true}""")
+                        }
+                    }
+                })
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val errors = AtomicInteger(0)
+        val connectedDrops = AtomicInteger(0)
+        val updates = java.util.Collections.synchronizedList(mutableListOf<Float?>())
+        val updateLatch = CountDownLatch(1)
+        val stream = HomeAssistantStateStream(
+            httpClient = OkHttpClient(),
+            wsBase = HomeAssistantClient.toWebSocketUrl(baseUrl()),
+            token = "good-token",
+            entityId = "media_player.tv",
+            onConnected = { connected ->
+                if (connected) connectedLatch.countDown() else connectedDrops.incrementAndGet()
+            },
+            onUpdate = {
+                updates.add(it.volumeLevel)
+                updateLatch.countDown()
+            },
+            onError = { errors.incrementAndGet() }
+        )
+        try {
+            assertTrue("stream never connected", connectedLatch.await(5, TimeUnit.SECONDS))
+
+            val listenerField = HomeAssistantStateStream::class.java
+                .getDeclaredField("activeListener")
+            listenerField.isAccessible = true
+            val listener = listenerField.get(stream) as WebSocketListener
+            val staleSocket = Proxy.newProxyInstance(
+                WebSocket::class.java.classLoader,
+                arrayOf(WebSocket::class.java)
+            ) { _, method, _ ->
+                when (method.returnType) {
+                    java.lang.Boolean.TYPE -> false
+                    java.lang.Long.TYPE -> 0L
+                    java.lang.Integer.TYPE -> 0
+                    else -> null
+                }
+            } as WebSocket
+            val response = Response.Builder()
+                .request(Request.Builder().url(baseUrl()).build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(101)
+                .message("Switching Protocols")
+                .build()
+            listener.onOpen(staleSocket, response)
+            listener.onMessage(
+                staleSocket,
+                """
+                {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+                  "entity_id":"media_player.tv","new_state":{"entity_id":"media_player.tv",
+                  "state":"on","attributes":{"friendly_name":"Stale","supported_features":4,
+                  "volume_level":0.1,"is_volume_muted":false}}}}}
+                """.trimIndent()
+            )
+            listener.onClosing(staleSocket, 1000, "stale")
+            listener.onClosed(staleSocket, 1000, "stale")
+            listener.onFailure(staleSocket, IOException("stale"), null)
+
+            serverSocket.get()!!.send(
+                """
+                {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+                  "entity_id":"media_player.tv","new_state":{"entity_id":"media_player.tv",
+                  "state":"on","attributes":{"friendly_name":"Fresh","supported_features":4,
+                  "volume_level":0.9,"is_volume_muted":false}}}}}
+                """.trimIndent()
+            )
+            assertTrue("fresh update never arrived", updateLatch.await(5, TimeUnit.SECONDS))
+            Thread.sleep(100)
+            assertEquals(listOf(0.9f), updates.toList())
+            assertEquals("stale callbacks must not surface errors", 0, errors.get())
+            assertEquals("stale callbacks must not disconnect", 0, connectedDrops.get())
+        } finally {
+            stream.close()
+        }
+    }
+
+    @Test
+    fun `openStateStream closes and reconnects when subscribe result fails`() {
+        val closedLatch = CountDownLatch(1)
+        val errorLatch = CountDownLatch(1)
+        val errors = AtomicReference<String>()
+        val connected = AtomicInteger(0)
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"type":"auth_required"}""")
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    closedLatch.countDown()
+                    webSocket.close(1000, null)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val msg = json.parseToJsonElement(text).jsonObject
+                    when (msg["type"]?.jsonPrimitive?.content) {
+                        "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                        "subscribe_events" ->
+                            webSocket.send("""{"type":"result","id":1,"success":false}""")
+                    }
+                }
+            })
+        )
+        server.enqueue(MockResponse().setResponseCode(503))
+        val handle = client.openStateStream(
+            baseUrl = baseUrl(),
+            token = "good-token",
+            entityId = "media_player.tv",
+            onConnected = { if (it) connected.incrementAndGet() },
+            onUpdate = {},
+            onError = {
+                errors.set(it)
+                errorLatch.countDown()
+            }
+        )
+        try {
+            assertTrue("subscribe failure must surface", errorLatch.await(5, TimeUnit.SECONDS))
+            assertTrue("subscribe failure must close the socket", closedLatch.await(5, TimeUnit.SECONDS))
+            assertEquals(0, connected.get())
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (server.requestCount < 2 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue(
+                "subscribe failure should schedule a reconnect, requests=${server.requestCount}",
+                server.requestCount >= 2
+            )
+            assertEquals(0, connected.get())
+        } finally {
+            handle.close()
+        }
+    }
+
+    @Test
+    fun `openStateStream reports entity removal only for its entity`() {
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"type":"auth_required"}""")
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val msg = json.parseToJsonElement(text).jsonObject
+                    when (msg["type"]?.jsonPrimitive?.content) {
+                        "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                        "subscribe_events" -> {
+                            webSocket.send("""{"type":"result","id":1,"success":true}""")
+                            webSocket.send(
+                                """
+                                {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+                                  "entity_id":"media_player.other","new_state":null}}}
+                                """.trimIndent()
+                            )
+                            webSocket.send(
+                                """
+                                {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+                                  "entity_id":"media_player.tv","new_state":null}}}
+                                """.trimIndent()
+                            )
+                        }
+                    }
+                }
+            })
+        )
+        val removedLatch = CountDownLatch(1)
+        val removedCount = AtomicInteger(0)
+        val updates = AtomicInteger(0)
+        val handle = client.openStateStream(
+            baseUrl = baseUrl(),
+            token = "good-token",
+            entityId = "media_player.tv",
+            onConnected = {},
+            onUpdate = { updates.incrementAndGet() },
+            onError = {},
+            onEntityRemoved = {
+                removedCount.incrementAndGet()
+                removedLatch.countDown()
+            }
+        )
+        try {
+            assertTrue("entity removal was not reported", removedLatch.await(5, TimeUnit.SECONDS))
+            Thread.sleep(100)
+            assertEquals(1, removedCount.get())
+            assertEquals(0, updates.get())
+        } finally {
+            handle.close()
+        }
+    }
+
+    @Test
+    fun `openStateStream treats unauthorized subscribe error as permanent failure`() {
+        val errorLatch = CountDownLatch(1)
+        val errors = AtomicReference<String?>(null)
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"type":"auth_required"}""")
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val msg = json.parseToJsonElement(text).jsonObject
+                    when (msg["type"]?.jsonPrimitive?.content) {
+                        "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                        "subscribe_events" -> webSocket.send(
+                            """{"id":1,"type":"result","success":false,"error":{"code":"unauthorized","message":"Unauthorized"}}"""
+                        )
+                    }
+                }
+            })
+        )
+        val handle = client.openStateStream(
+            baseUrl = baseUrl(),
+            token = "limited-token",
+            entityId = "media_player.tv",
+            onConnected = {},
+            onUpdate = {},
+            onError = {
+                errors.set(it)
+                errorLatch.countDown()
+            }
+        )
+        try {
+            assertTrue("unauthorized subscribe error must surface", errorLatch.await(5, TimeUnit.SECONDS))
+            Thread.sleep(250)
+            assertEquals("Unauthorized", errors.get())
+            assertFalse("permanent subscribe error must mark handle dead", handle.isAlive)
+            assertEquals("permanent subscribe error must not reconnect", 1, server.requestCount)
         } finally {
             handle.close()
         }

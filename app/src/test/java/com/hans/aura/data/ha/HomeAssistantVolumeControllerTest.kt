@@ -65,7 +65,8 @@ class HomeAssistantVolumeControllerTest {
 
     private fun configureServer(
         initialState: String = stateJson(),
-        onService: ((RecordedRequest) -> Unit)? = null
+        onService: ((RecordedRequest) -> Unit)? = null,
+        serviceResponse: ((RecordedRequest) -> MockResponse)? = null
     ) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -94,7 +95,7 @@ class HomeAssistantVolumeControllerTest {
                         MockResponse().setBody("[$initialState]")
                     path.startsWith("/api/services/media_player/") && request.method == "POST" -> {
                         onService?.invoke(request)
-                        MockResponse().setBody("[]")
+                        serviceResponse?.invoke(request) ?: MockResponse().setBody("[]")
                     }
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -321,6 +322,9 @@ class HomeAssistantVolumeControllerTest {
         currentState.set(stateJson(features = 4, level = 0.8f))
         serverSocket.get()!!.close(1000, "drop")
         awaitState(timeoutMs = 8_000L) { !it.connected }
+        assertFalse("disconnect must clear availability", c.state.value.available)
+        assertFalse(c.canHandleVolumeStep())
+        assertFalse(c.canHandleMute())
         assertEquals(0.2f, c.state.value.level!!, 0.0001f)
 
         // Reconnect triggers a REST snapshot refresh before the next absolute step.
@@ -676,5 +680,527 @@ class HomeAssistantVolumeControllerTest {
         val updated = awaitState { it.level == 0.6f }
         assertEquals(0.6f, updated.level!!, 0.0001f)
         assertEquals(1, wsRequests.get())
+    }
+
+    @Test
+    fun `unavailable and removed entity states disable capabilities until the entity returns`() {
+        val socket = AtomicReference<WebSocket?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                socket.set(webSocket)
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" ->
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(stateJson(features = 1036, level = 0.3f))
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(captureKeys = true))
+        val hydrated = awaitState { it.connected && it.available && it.level != null }
+        assertTrue(hydrated.supportsSet && hydrated.supportsStep && hydrated.supportsMute)
+        assertTrue(c.canHandleVolumeStep())
+        assertTrue(c.canHandleMute())
+
+        val ws = socket.get()!!
+        ws.send(
+            """
+            {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+              "entity_id":"media_player.tv","new_state":{"entity_id":"media_player.tv",
+              "state":"unavailable","attributes":{"friendly_name":"Living Room TV",
+              "supported_features":1036,"volume_level":0.3,"is_volume_muted":false}}}}}
+            """.trimIndent()
+        )
+        awaitState { it.connected && !it.available }
+        assertFalse(c.canHandleVolumeStep())
+        assertFalse(c.canHandleMute())
+
+        ws.send(
+            """
+            {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+              "entity_id":"media_player.tv","new_state":{"entity_id":"media_player.tv",
+              "state":"on","attributes":{"friendly_name":"Living Room TV",
+              "supported_features":1036,"volume_level":0.3,"is_volume_muted":false}}}}}
+            """.trimIndent()
+        )
+        awaitState { it.available }
+        assertTrue(c.canHandleVolumeStep())
+        assertTrue(c.canHandleMute())
+
+        ws.send(
+            """
+            {"type":"event","id":1,"event":{"event_type":"state_changed","data":{
+              "entity_id":"media_player.tv","new_state":null}}}
+            """.trimIndent()
+        )
+        val removed = awaitState {
+            !it.available && !it.supportsSet && !it.supportsStep && !it.supportsMute
+        }
+        assertFalse(c.canHandleVolumeStep())
+        assertFalse(c.canHandleMute())
+        assertNull(removed.level)
+        assertNull(removed.muted)
+    }
+
+    @Test
+    fun `mute while set-only resync snapshot is in flight does not clobber HA level`() {
+        val delayGets = java.util.concurrent.atomic.AtomicBoolean(false)
+        val delayedGets = AtomicInteger(0)
+        val firstDelayedGet = CountDownLatch(1)
+        val releaseGets = CountDownLatch(1)
+        val serverSocket = AtomicReference<WebSocket?>()
+        val mutePosted = CountDownLatch(1)
+        val serviceCalls = java.util.Collections.synchronizedList(
+            mutableListOf<Pair<String, String>>()
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                serverSocket.set(webSocket)
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" ->
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" -> {
+                        if (!delayGets.get()) {
+                            MockResponse().setBody(stateJson(features = 12, level = 0.2f))
+                        } else {
+                            delayedGets.incrementAndGet()
+                            firstDelayedGet.countDown()
+                            releaseGets.await(5, TimeUnit.SECONDS)
+                            MockResponse().setBody(stateJson(features = 12, level = 0.8f))
+                        }
+                    }
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" -> {
+                        val body = request.body.readUtf8()
+                        serviceCalls.add(path to body)
+                        if (path.endsWith("/volume_mute")) mutePosted.countDown()
+                        MockResponse().setBody("[]")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5, captureKeys = true))
+        try {
+            val hydrated = awaitState {
+                it.connected && it.available && it.level == 0.2f
+            }
+            assertTrue(hydrated.supportsSet)
+            assertFalse("entity is set-only (no VOLUME_STEP)", hydrated.supportsStep)
+            assertTrue(hydrated.supportsMute)
+
+            serverSocket.get()!!.close(1000, "drop")
+            awaitState(timeoutMs = 8_000L) { !it.connected }
+            assertFalse(c.state.value.available)
+            // Let any pre-disconnect snapshot finish before delaying reconnect GETs.
+            Thread.sleep(100)
+            delayGets.set(true)
+
+            // Reconnect triggers a resync snapshot that we keep in flight.
+            assertTrue(
+                "reconnect snapshot did not start",
+                firstDelayedGet.await(5, TimeUnit.SECONDS)
+            )
+            c.volumeUp()
+            // Wait until the step's own getEntityState is also in flight.
+            val stepGetDeadline = System.currentTimeMillis() + 3_000L
+            while (delayedGets.get() < 2 && System.currentTimeMillis() < stepGetDeadline) {
+                Thread.sleep(10)
+            }
+            assertTrue("step refresh GET should be in flight", delayedGets.get() >= 2)
+
+            c.setMute(true)
+            assertTrue("mute POST did not arrive", mutePosted.await(5, TimeUnit.SECONDS))
+            releaseGets.countDown()
+
+            val deadline = System.currentTimeMillis() + 5_000L
+            var volumeSetBody: String? = null
+            while (volumeSetBody == null && System.currentTimeMillis() < deadline) {
+                synchronized(serviceCalls) {
+                    volumeSetBody = serviceCalls.firstOrNull {
+                        it.first.endsWith("/volume_set")
+                    }?.second
+                }
+                if (volumeSetBody == null) Thread.sleep(10)
+            }
+            assertNotNull("volume_set must use the real HA level", volumeSetBody)
+            val level = json.parseToJsonElement(volumeSetBody!!).jsonObject["volume_level"]!!
+                .jsonPrimitive.content.toFloat()
+            assertEquals(0.85f, level, 0.0001f)
+            assertEquals(true, c.state.value.muted)
+        } finally {
+            releaseGets.countDown()
+        }
+    }
+
+    @Test
+    fun `volume_set POST 500 failure rolls back optimistic level and resyncs`() {
+        configureServer(
+            serviceResponse = { MockResponse().setResponseCode(500).setBody("boom") }
+        )
+        val c = startController(activeConfig(step = 5))
+        awaitState { it.connected && it.available && it.level == 0.3f }
+
+        c.setVolume(0.8f)
+        assertEquals(0.8f, c.state.value.level!!, 0.0001f)
+        val req = takeRequestMatching(predicate = isService("volume_set"))
+        val body = json.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals(0.8f, body["volume_level"]!!.jsonPrimitive.content.toFloat(), 0.0001f)
+
+        val rolledBack = awaitState { it.level == 0.3f }
+        assertEquals(0.3f, rolledBack.level!!, 0.0001f)
+    }
+
+    @Test
+    fun `toggleMute POST 500 failure rolls back optimistic mute and resyncs`() {
+        configureServer(
+            initialState = stateJson(features = 1036, muted = false),
+            serviceResponse = { MockResponse().setResponseCode(500).setBody("boom") }
+        )
+        val c = startController(activeConfig())
+        awaitState { it.connected && it.available && it.muted == false }
+
+        c.toggleMute()
+        assertEquals(true, c.state.value.muted)
+        val req = takeRequestMatching(predicate = isService("volume_mute"))
+        assertEquals(
+            "true",
+            json.parseToJsonElement(req.body.readUtf8()).jsonObject["is_volume_muted"]!!
+                .jsonPrimitive.content
+        )
+
+        val rolledBack = awaitState { it.muted == false }
+        assertEquals(false, rolledBack.muted)
+    }
+
+    @Test
+    fun `setMute POST 500 failure restores prior muted value`() {
+        configureServer(
+            initialState = stateJson(features = 1036, muted = false),
+            serviceResponse = { MockResponse().setResponseCode(500).setBody("boom") }
+        )
+        val c = startController(activeConfig())
+        awaitState { it.connected && it.available && it.muted == false }
+
+        c.setMute(true)
+        assertEquals(true, c.state.value.muted)
+        val req = takeRequestMatching(predicate = isService("volume_mute"))
+        assertEquals(
+            "true",
+            json.parseToJsonElement(req.body.readUtf8()).jsonObject["is_volume_muted"]!!
+                .jsonPrimitive.content
+        )
+
+        val rolledBack = awaitState { it.muted == false }
+        assertEquals(false, rolledBack.muted)
+    }
+
+    @Test
+    fun `refreshConfig reconnects a stream terminated by auth_invalid`() {
+        val wsRequests = AtomicInteger(0)
+        val allowAuthInvalid = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> {
+                        val attempt = wsRequests.incrementAndGet()
+                        MockResponse().withWebSocketUpgrade(
+                            object : WebSocketListener() {
+                                override fun onOpen(webSocket: WebSocket, response: Response) {
+                                    webSocket.send("""{"type":"auth_required"}""")
+                                }
+
+                                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                    webSocket.close(1000, null)
+                                }
+
+                                override fun onMessage(webSocket: WebSocket, text: String) {
+                                    val msg = json.parseToJsonElement(text).jsonObject
+                                    when (msg["type"]?.jsonPrimitive?.content) {
+                                        "auth" -> {
+                                            if (attempt == 1) {
+                                                allowAuthInvalid.await(5, TimeUnit.SECONDS)
+                                                webSocket.send(
+                                                    """{"type":"auth_invalid","message":"bad token"}"""
+                                                )
+                                            } else {
+                                                webSocket.send("""{"type":"auth_ok"}""")
+                                            }
+                                        }
+                                        "subscribe_events" ->
+                                            webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(stateJson())
+                    path.startsWith("/api/services/media_player/") && request.method == "POST" ->
+                        MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig())
+        try {
+            awaitState { it.available }
+            assertEquals(1, wsRequests.get())
+            allowAuthInvalid.countDown()
+            awaitState { it.lastError?.contains("bad token") == true }
+            assertFalse(c.state.value.connected)
+
+            // Re-saving identical credentials must reconnect the dead stream.
+            c.refreshConfig()
+            awaitState { it.connected && it.available }
+            assertEquals(2, wsRequests.get())
+        } finally {
+            allowAuthInvalid.countDown()
+        }
+    }
+
+    @Test
+    fun `holding step-only volume coalesces and bounds pending step requests`() {
+        val firstPostStarted = CountDownLatch(1)
+        val releaseFirstPost = CountDownLatch(1)
+        val servicePosts = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" ->
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        MockResponse().setBody(stateJson(features = 1024, level = null))
+                    path == "/api/services/media_player/volume_up" &&
+                        request.method == "POST" -> {
+                        val count = servicePosts.incrementAndGet()
+                        if (count == 1) {
+                            firstPostStarted.countDown()
+                            releaseFirstPost.await(5, TimeUnit.SECONDS)
+                        }
+                        MockResponse().setBody("[]")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5))
+        try {
+            awaitState { it.connected && it.available && it.supportsStep && !it.supportsSet }
+            repeat(200) { c.volumeUp() }
+            assertTrue("first step POST should start", firstPostStarted.await(5, TimeUnit.SECONDS))
+            Thread.sleep(120)
+            assertEquals("only one step request may be in flight", 1, servicePosts.get())
+
+            releaseFirstPost.countDown()
+            val deadline = System.currentTimeMillis() + 4_000L
+            var lastCount = servicePosts.get()
+            var stableSince = System.currentTimeMillis()
+            while (System.currentTimeMillis() < deadline) {
+                val count = servicePosts.get()
+                if (count != lastCount) {
+                    lastCount = count
+                    stableSince = System.currentTimeMillis()
+                } else if (System.currentTimeMillis() - stableSince >= 150) {
+                    break
+                }
+                Thread.sleep(10)
+            }
+            assertTrue(
+                "pending steps should still drain, posts=${servicePosts.get()}",
+                servicePosts.get() >= 2
+            )
+            assertTrue(
+                "pending steps must stay bounded, posts=${servicePosts.get()}",
+                servicePosts.get() <= 1 + HomeAssistantVolumeController.MAX_PENDING_STEP_CALLS
+            )
+        } finally {
+            releaseFirstPost.countDown()
+        }
+    }
+
+    @Test
+    fun `burst setVolume failure rolls back to last confirmed level`() {
+        val setPosts = AtomicInteger(0)
+        val failGets = java.util.concurrent.atomic.AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" ->
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" ->
+                        if (failGets.get()) MockResponse().setResponseCode(500)
+                        else MockResponse().setBody(stateJson(features = 4, level = 0.30f))
+                    path == "/api/services/media_player/volume_set" &&
+                        request.method == "POST" -> {
+                        setPosts.incrementAndGet()
+                        MockResponse().setResponseCode(500)
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5))
+        awaitState { it.connected && it.available && it.level == 0.30f }
+        // Make subsequent GET refreshes fail too so rollback itself must be exact.
+        failGets.set(true)
+        c.volumeUp()
+        c.volumeUp()
+        c.volumeUp()
+        awaitState { setPosts.get() == 1 && it.level == 0.30f }
+        assertEquals(1, setPosts.get())
+        assertEquals(0.30f, c.state.value.level ?: -1f, 0.001f)
+    }
+
+    @Test
+    fun `refreshSnapshot recovers availability even when setVolume runs in flight`() {
+        val secondGetStarted = CountDownLatch(1)
+        val releaseSecondGet = CountDownLatch(1)
+        val holdSecondGet = java.util.concurrent.atomic.AtomicBoolean(false)
+        val socketRef = AtomicReference<WebSocket?>(null)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/websocket" -> MockResponse().withWebSocketUpgrade(
+                        object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                socketRef.set(webSocket)
+                                webSocket.send("""{"type":"auth_required"}""")
+                            }
+
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val msg = json.parseToJsonElement(text).jsonObject
+                                when (msg["type"]?.jsonPrimitive?.content) {
+                                    "auth" -> webSocket.send("""{"type":"auth_ok"}""")
+                                    "subscribe_events" ->
+                                        webSocket.send("""{"type":"result","id":1,"success":true}""")
+                                }
+                            }
+                        }
+                    )
+                    path.startsWith("/api/states/") && request.method == "GET" -> {
+                        if (holdSecondGet.get()) {
+                            secondGetStarted.countDown()
+                            releaseSecondGet.await(5, TimeUnit.SECONDS)
+                            MockResponse().setBody(stateJson(features = 12, level = 0.25f, muted = true))
+                        } else {
+                            MockResponse().setBody(stateJson(features = 12, level = 0.25f, muted = false))
+                        }
+                    }
+                    path == "/api/services/media_player/volume_set" &&
+                        request.method == "POST" -> MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            override fun peek(): MockResponse = MockResponse().setResponseCode(404)
+        }
+        val c = startController(activeConfig(step = 5))
+        try {
+            awaitState { it.connected && it.available && it.level == 0.25f && it.muted == false }
+            holdSecondGet.set(true)
+            socketRef.get()?.close(1011, "drop")
+            awaitState { !it.connected && !it.available }
+            assertTrue("reconnect GET should start", secondGetStarted.await(5, TimeUnit.SECONDS))
+            awaitState { it.connected }
+            c.setVolume(0.70f)
+            releaseSecondGet.countDown()
+            awaitState { it.available && it.muted == true }
+            assertEquals(0.70f, c.state.value.level ?: -1f, 0.001f)
+        } finally {
+            releaseSecondGet.countDown()
+        }
     }
 }

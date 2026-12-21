@@ -321,6 +321,9 @@ class BackFocusRestoreTest {
                 compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Home").assertIsNotFocused()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Album a01").filter(isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
         assertTrue(!compose.activity.isFinishing)
 
         goBack()
@@ -329,7 +332,7 @@ class BackFocusRestoreTest {
     }
 
     @Test
-    fun backFromRailRestoresFocusToPlaylistsTab() {
+    fun rightFromRailRestoresFocusToPlaylistsTab() {
         setUpTestEnv()
         app.container.auth.installSession(Session("http://localhost", "nav-user", "Test", "token", "device"))
         installFakeSource()

@@ -212,11 +212,22 @@ internal fun NavigationRailLayout(
     // BACK on the rail of another top-level screen goes Home, so BACK alone
     // still reaches the screen that exits the app. Focus follows once Home is up.
     var returnAfterHome by remember { mutableStateOf(false) }
-    LaunchedEffect(returnAfterHome, backFocusesRail) {
-        if (returnAfterHome && !backFocusesRail) {
-            withFrameNanos { }
+    LaunchedEffect(returnAfterHome, backFocusesRail, showRail) {
+        if (!returnAfterHome) return@LaunchedEffect
+        // Another rail selection or a screen without the rail made the request stale.
+        if (backFocusesRail || !showRail) {
             returnAfterHome = false
-            returnToContent()
+            return@LaunchedEffect
+        }
+        try {
+            withFrameNanos { }
+            // Hand focus over only if it is still on the rail: Home's own recovery
+            // or a modal may have taken it during that frame.
+            if (runtime == null || (runtime.canEnterRail() && runtime.actualTarget()?.scope == railScope)) {
+                returnToContent()
+            }
+        } finally {
+            returnAfterHome = false
         }
     }
     val backFromRail: () -> Boolean = {

@@ -30,7 +30,6 @@ import com.hans.aura.data.Fixtures
 import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.nav.NavState
 import com.hans.aura.ui.nav.Screen
@@ -64,8 +63,8 @@ class QueueFocusTest {
 
     @After
     fun tearDown() {
-        ContextMenuHost.close()
-        app.jellyfin.auth.clear()
+        app.container.contextMenu.close()
+        app.container.auth.clear()
     }
 
     @Test
@@ -235,7 +234,7 @@ class QueueFocusTest {
 
     @Test
     fun saveQueueMovesToQueueHeaderAndReturnsFocusAfterPickerDismissal() {
-        app.jellyfin.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.save(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         val tracks = listOf(Fixtures.domainTrack("First track"), Fixtures.domainTrack("Second track"))
         showNowPlaying(tracks)
         val save = compose.onNodeWithText("Save queue as playlist")
@@ -249,7 +248,7 @@ class QueueFocusTest {
             .performKeyInput { pressKey(Key.DirectionCenter) }
 
         compose.onNodeWithText("New playlist…").assertIsFocused()
-        compose.runOnIdle { assertEquals(tracks, ContextMenuHost.pickerTracks) }
+        compose.runOnIdle { assertEquals(tracks, app.container.contextMenu.pickerTracks) }
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("New playlist…").assertDoesNotExist()
         save.assertIsFocused()

@@ -24,12 +24,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE)
 class MirrorServerTest {
     private val deviceName = "Living \"Room\" TV"
+    private lateinit var deviceNames: DeviceNames
 
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         Settings.Global.putString(context.contentResolver, Settings.Global.DEVICE_NAME, deviceName)
-        MirrorServer.init(context)
+        deviceNames = DeviceNames()
+        MirrorServer.init(context, deviceNames)
         MirrorServer.answerPairing(false)
         MirrorServer.unpair()
         MirrorServer.start()
@@ -132,7 +134,7 @@ class MirrorServerTest {
             assertEquals("HTTP/1.1 401 Unauthorized", statusLine(missingToken))
             assertEquals("""{"error":"unauthorized"}""", body(missingToken))
         }
-        assertEquals(deviceName, DeviceNames.get())
+        assertEquals(deviceName, deviceNames.get())
     }
 
     @Test

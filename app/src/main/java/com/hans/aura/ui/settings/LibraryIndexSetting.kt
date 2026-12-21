@@ -22,7 +22,7 @@ import com.hans.aura.ui.theme.AuraSpacing
 /** Settings > Library: the local index switch and what the index is doing. */
 @Composable
 internal fun LibraryIndexSetting(app: AuraApp) {
-    if (app.container.source.id != "jellyfin") return
+    if (!app.container.source.supportsLocalIndex) return
     val index = app.container.libraryIndex
     val status by index.status.collectAsState()
     var on by remember { mutableStateOf(Prefs.libraryIndex) }

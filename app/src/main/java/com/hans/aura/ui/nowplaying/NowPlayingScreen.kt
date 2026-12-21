@@ -44,7 +44,6 @@ import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Track
 import com.hans.aura.remote.MirrorServer
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.FocusId
 import com.hans.aura.ui.common.LocalDestinationActive
@@ -169,7 +168,7 @@ private fun NowPlayingContent(
     val upcomingEntries by player.upcoming.collectAsState()
     val upcoming = upcomingEntries.map { it.value }
     val playOrder by player.playOrder.collectAsState()
-    val pickerOpen = ContextMenuHost.pickerTracks != null
+    val pickerOpen = app.container.contextMenu.pickerTracks != null
     val graph = NowPlayingFocus(
         focus, currentItem != null, providerSource != null && currentItem != null,
         albumItem != null, artistItem != null, showLyrics, upcoming.isNotEmpty(),
@@ -339,7 +338,7 @@ private fun NowPlayingContent(
                     focusModifier = focusModifier,
                     onAddToPlaylist = {
                         modalReturn = "playlist"
-                        ContextMenuHost.openPicker(listOf(it))
+                        app.container.contextMenu.openPicker(listOf(it))
                     }
                 )
             }

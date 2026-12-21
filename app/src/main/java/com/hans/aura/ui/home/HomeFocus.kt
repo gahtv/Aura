@@ -30,7 +30,10 @@ internal data class HomeFocusSlot(
     val itemId: String? = null
 )
 
-internal fun homeFocusSlots(rows: List<HomeRow>): List<HomeFocusSlot> = rows.flatMapIndexed { index, row ->
+internal fun homeFocusSlots(
+    rows: List<HomeRow>,
+    keep: (MediaItem) -> Boolean = { true }
+): List<HomeFocusSlot> = rows.flatMapIndexed { index, row ->
     val items = row.items
     if (items == null) {
         if (row.control) listOf(HomeFocusSlot(row.key, index, 0, 0, 0, row.key, false))
@@ -38,7 +41,7 @@ internal fun homeFocusSlots(rows: List<HomeRow>): List<HomeFocusSlot> = rows.fla
     } else {
         val occurrences = mutableMapOf<String, Int>()
         val quick = row.key == "quickAccess"
-        items.filter(::keepForHome).let { if (quick) it.take(8) else it }.mapIndexed { i, item: MediaItem ->
+        items.filter(keep).let { if (quick) it.take(8) else it }.mapIndexed { i, item: MediaItem ->
             val occurrence = occurrences.getOrDefault(item.id, 0)
             occurrences[item.id] = occurrence + 1
             HomeFocusSlot(row.key, index, i, if (quick) i / 4 else 0, if (quick) i % 4 else i,
@@ -50,6 +53,16 @@ internal fun homeFocusSlots(rows: List<HomeRow>): List<HomeFocusSlot> = rows.fla
 internal class HomeFocusGraph(val slots: List<HomeFocusSlot>) {
     private val lanes = slots.groupBy { it.row to it.lane }.values.toList()
     private val byKey = slots.associateBy { it.key }
+
+    fun verticalLane(from: HomeFocusSlot, direction: Dpad): List<HomeFocusSlot>? {
+        val lane = lanes.indexOfFirst { it.first().row == from.row && it.first().lane == from.lane }
+        if (lane < 0) return null
+        return when (direction) {
+            Dpad.Up -> lanes.getOrNull(lane - 1)
+            Dpad.Down -> lanes.getOrNull(lane + 1)
+            else -> null
+        }
+    }
 
     fun edge(from: HomeFocusSlot, direction: Dpad): HomeFocusSlot? {
         val lane = lanes.indexOfFirst { it.first().row == from.row && it.first().lane == from.lane }
@@ -88,11 +101,29 @@ internal class HomeFocusBindings(
         val modifier = Modifier
             .then(if (entry != null && entry != slot) Modifier.focusProperties { canFocus = false } else Modifier)
             .onFocusChanged { if (it.isFocused) save(slot) }
-        if (runtime == null || scope == null) return modifier
-        return modifier.coordinatedFocusTarget(runtime, id(scope, slot), ownsMovement = true) { direction ->
-            val next = graph.edge(slot, direction)
+        val activeRuntime = runtime ?: return modifier
+        val focusScope = scope ?: return modifier
+        return modifier.coordinatedFocusTarget(activeRuntime, id(focusScope, slot), ownsMovement = true) { direction ->
+            val nextId = if (direction == Dpad.Up || direction == Dpad.Down) {
+                val targetLane = graph.verticalLane(slot, direction)
+                if (targetLane != null) {
+                    val laneIds = targetLane.map { id(focusScope, it) }
+                    activeRuntime.nearestHorizontally(id(focusScope, slot), laneIds) ?: run {
+                        // Target row is off-screen vertically: preserve viewport-relative column.
+                        val fromOffset = if (slot.horizontal) {
+                            (slot.column - shelf(slot.row).firstVisibleItemIndex).coerceAtLeast(0)
+                        } else slot.column
+                        val targetBase = if (targetLane.first().horizontal) {
+                            shelf(targetLane.first().row).firstVisibleItemIndex
+                        } else 0
+                        id(focusScope, targetLane[(targetBase + fromOffset).coerceIn(0, targetLane.lastIndex)])
+                    }
+                } else null
+            } else {
+                graph.edge(slot, direction)?.let { id(focusScope, it) }
+            }
             when {
-                next != null -> Edge.Move(id(scope, next))
+                nextId != null -> Edge.Move(nextId)
                 direction == Dpad.Left && slot.column == 0 && opensRail -> Edge.OpenRail
                 direction == Dpad.Ok || direction == Dpad.Back -> Edge.DelegateToSystem
                 else -> Edge.Stay

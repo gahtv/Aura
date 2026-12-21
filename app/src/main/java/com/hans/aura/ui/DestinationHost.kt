@@ -47,16 +47,20 @@ internal fun SignedOutGate(app: AuraApp, onSignedIn: () -> Unit) {
         Box(Modifier.focusRequester(loginFocus).focusGroup()) {
             LoginScreen(
                 app = app,
-                initialServerUrl = app.jellyfin.auth.lastServerUrl,
+                initialServerUrl = app.container.auth.lastServerUrl,
+                initialBackend = app.container.auth.lastBackend,
                 debugDemoCode = if (debugLink?.screen == "quickconnect" && debugLink?.auth != "qcstart") "123456" else null,
                 debugStartQuickConnect = debugLink?.screen == "quickconnect" && debugLink?.auth == "qcstart",
                 focusSuspended = pairingRequest != null,
                 onSignedIn = {
+                    val s = app.container.auth.session
+                    if (s != null) {
+                        app.container.activateBackend(com.hans.aura.data.ServerBackend.fromId(s.backend))
+                    }
                     onSignedIn()
-                    val s = app.jellyfin.auth.session
                     android.util.Log.i(
                         "AURA_AUTH",
-                        "signed in: server=${com.hans.aura.data.AuthStore.host(s?.serverUrl)} " +
+                        "signed in: backend=${s?.backend} server=${com.hans.aura.data.AuthStore.host(s?.serverUrl)} " +
                             "user=${s?.userName}"
                     )
                 }

@@ -57,7 +57,8 @@ class LibraryViewPrefs {
 class SessionScope(
     val libraryCache: LibraryCache = LibraryCache(),
     val pagedLibrary: PagedLibrary = PagedLibrary(),
-    val atmosCatalog: AtmosCatalog = AtmosCatalog(),
+    val atmosFilter: AtmosFilter = AtmosFilter(),
+    val atmosCatalog: AtmosCatalog = AtmosCatalog(atmosFilter),
     val favorites: Favorites = Favorites(libraryCache, pagedLibrary),
     val artworkSeeds: ArtworkSeedCache = ArtworkSeedCache(),
     val lrclib: Lrclib = Lrclib(),
@@ -72,13 +73,18 @@ class SessionScope(
         val lrclib: Int
     )
 
-    constructor(appContext: Context, cacheDisk: CacheDisk?) : this(
+    constructor(
+        appContext: Context,
+        cacheDisk: CacheDisk?,
+        atmosFilter: AtmosFilter = AtmosFilter()
+    ) : this(
         libraryCache = LibraryCache().apply {
             init(appContext)
             install(cacheDisk)
         },
         pagedLibrary = PagedLibrary(),
-        atmosCatalog = AtmosCatalog().apply {
+        atmosFilter = atmosFilter,
+        atmosCatalog = AtmosCatalog(atmosFilter).apply {
             install(cacheDisk)
         }
     )
@@ -96,7 +102,7 @@ class SessionScope(
         favorites.clear()
         pagedLibrary.clear()
         atmosCatalog.clear()
-        AtmosFilter.resetCatalog()
+        atmosFilter.resetCatalog()
         artworkSeeds.clear()
         lrclib.clear()
         libraryViewPrefs.clear()

@@ -24,6 +24,7 @@ import com.hans.aura.data.Session
 import com.hans.aura.data.SourceSessionSnapshot
 import com.hans.aura.ui.common.ConfirmDialog
 import com.hans.aura.ui.common.FocusId
+import com.hans.aura.ui.common.rememberAppContainer
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.theme.TextPrimary
 import com.hans.aura.ui.theme.TextSecondary
@@ -40,7 +41,11 @@ internal fun SettingsServerAndLibraryHeader(
     Spacer(Modifier.height(24.dp))
 
     androidx.tv.material3.Text(stringResource(R.string.settings_server), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-    androidx.tv.material3.Text(session.serverUrl, fontSize = 14.sp, color = TextSecondary)
+    androidx.tv.material3.Text(
+        "${com.hans.aura.data.ServerBackend.fromId(session.backend).displayName} · ${session.serverUrl}",
+        fontSize = 14.sp,
+        color = TextSecondary
+    )
     Spacer(Modifier.height(6.dp))
     androidx.tv.material3.Text(
         stringResource(R.string.settings_signed_in_as, session.userName),
@@ -120,6 +125,7 @@ internal fun SettingsServerAndLibraryHeader(
 internal fun SettingsPlaybackSection(player: PlayerConnection?) {
     androidx.tv.material3.Text(stringResource(R.string.settings_playback), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
     Spacer(Modifier.height(10.dp))
+    val atmosFilter = rememberAppContainer().atmosFilter
     var atmosOnly by remember { mutableStateOf(Prefs.atmosOnly) }
     SettingsToggleRow(
         title = stringResource(R.string.settings_atmos_only_title),
@@ -128,7 +134,7 @@ internal fun SettingsPlaybackSection(player: PlayerConnection?) {
         focusKey = "atmos",
         onToggle = {
             atmosOnly = !atmosOnly
-            com.hans.aura.data.AtmosFilter.setEnabled(atmosOnly)
+            atmosFilter.setEnabled(atmosOnly)
         }
     )
     Spacer(Modifier.height(8.dp))

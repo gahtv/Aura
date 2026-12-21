@@ -76,7 +76,7 @@ class RestoreEntryIdentityTest {
     @After
     fun tearDown() {
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         app.container.session.libraryCache.clear()
         AppIntents.request.value = null
         DebugNav.request.value = null
@@ -95,7 +95,7 @@ class RestoreEntryIdentityTest {
     @Test
     fun processDeathAfterProfileSwitchRestoresTheNewProfilesStack() {
         setUpTestEnv()
-        val auth = app.jellyfin.auth
+        val auth = app.container.auth
         auth.save(Session(SERVER, "b", "Profile B", "token", "device"))
         auth.save(Session(SERVER, "a", "Profile A", "token", "device"))
         installFakeSource()
@@ -141,7 +141,7 @@ class RestoreEntryIdentityTest {
     @Test
     fun switchingProfilesStartsOnHomeAndDropsTheOldStack() {
         setUpTestEnv()
-        val auth = app.jellyfin.auth
+        val auth = app.container.auth
         auth.save(Session(SERVER, "b", "Profile B", "token", "device"))
         auth.save(Session(SERVER, "a", "Profile A", "token", "device"))
         installFakeSource()
@@ -227,7 +227,7 @@ class RestoreEntryIdentityTest {
         val counts = FakeCounts()
         val base = requireNotNull(MusicSources.current)
         val albumName: (String) -> String = { id ->
-            val uid = app.jellyfin.auth.session?.userId.orEmpty()
+            val uid = app.container.auth.session?.userId.orEmpty()
             if (uid == "b") "Album $id profile b" else "Album $id"
         }
         fun album(id: String) = JellyfinItem(
@@ -241,6 +241,8 @@ class RestoreEntryIdentityTest {
         )
         MusicSources.install(object : MusicSource by base {
             override val id = "restore-entry-identity-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun refreshLibraryList() = emptyList<LibraryRef>()
             // No play history and nothing cached, so every load is observable
             // and a fresh ViewModel always refetches.
@@ -284,7 +286,7 @@ class RestoreEntryIdentityTest {
     }
 
     private fun setUpTestEnv() {
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.init(app)
         app.container.session.libraryCache.clear()

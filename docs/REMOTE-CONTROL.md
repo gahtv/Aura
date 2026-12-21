@@ -123,7 +123,8 @@ Screen names and item routes are defined in `ui/nav/Destinations.kt`; navigation
 applied in `ui/shell/MirrorWiring.kt`. `lyrics` describes the Now Playing lyrics/artwork
 face. Names are `home`, `artists`, `albums`, `tracks`, `playlists`, `search`, `settings`,
 `nowplaying`, `queue`, `collection`, `artist`; genre screens publish as `albums` and have
-no separate remote route. `itemId` identifies collection/artist details.
+no separate remote route. `itemId` identifies collection/artist details. For a smart playlist open on the TV,
+`collection` publishes its `smart:<id>` rather than a Jellyfin id.
 Root navigation replaces the stack; detail routes resolve an item before opening.
 204 acknowledges enqueueing navigation, not proof that a screen opened; unknown routes
 or missing items can be ignored downstream.

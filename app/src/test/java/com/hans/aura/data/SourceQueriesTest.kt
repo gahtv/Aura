@@ -105,7 +105,7 @@ class SourceQueriesTest {
     @Test
     fun `failed playlist removal is surfaced without refreshing the list`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.save(client.auth.session!!)
+        app.container.auth.save(client.auth.session!!)
         app.container.session.libraryCache.clear()
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
@@ -125,7 +125,7 @@ class SourceQueriesTest {
         } finally {
             Dispatchers.resetMain()
             app.container.session.libraryCache.clear()
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 
@@ -193,6 +193,8 @@ class SourceQueriesTest {
         val source = MusicSources.current!!
         MusicSources.install(object : MusicSource by source {
             override val id = "other"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun recentlyPlayed(limit: Int) = super<MusicSource>.recentlyPlayed(limit)
             override suspend fun recentArtists(limit: Int) = super<MusicSource>.recentArtists(limit)
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
@@ -233,7 +235,7 @@ class SourceQueriesTest {
     fun `home retry refetches failed shelves but retains successful empty shelves`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val sessionScope = app.container.session
-        app.jellyfin.auth.save(client.auth.session!!)
+        app.container.auth.save(client.auth.session!!)
         sessionScope.libraryCache.clear()
         sessionScope.atmosCatalog.clear()
         Dispatchers.setMain(Dispatchers.Unconfined)
@@ -312,7 +314,7 @@ class SourceQueriesTest {
             Dispatchers.resetMain()
             sessionScope.libraryCache.clear()
             sessionScope.atmosCatalog.clear()
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 
@@ -445,7 +447,7 @@ class SourceQueriesTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun loadHome(cachedRecent: List<JellyfinItem>? = null): HomeUiState = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        app.jellyfin.auth.save(client.auth.session!!)
+        app.container.auth.save(client.auth.session!!)
         app.container.session.libraryCache.clear()
         cachedRecent?.let { app.container.session.libraryCache.put("home_recent:u", it) }
         Dispatchers.setMain(Dispatchers.Unconfined)
@@ -456,7 +458,7 @@ class SourceQueriesTest {
         } finally {
             Dispatchers.resetMain()
             app.container.session.libraryCache.clear()
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 

@@ -175,6 +175,45 @@ class Favorites(
         return after
     }
 
+    /**
+     * Backend-agnostic optimistic favorite toggle for non-Jellyfin [MusicSource]s.
+     * [persist] returns the confirmed favorite state, or null on failure/rejection.
+     */
+    suspend fun toggleWith(
+        userId: String,
+        item: MediaItem,
+        persist: suspend (Boolean) -> Boolean?,
+        store: suspend (Boolean) -> Unit = {}
+    ): Boolean? {
+        val before = isFavorite(item)
+        val now = !before
+        val token = beginToggle(item.id, now)
+        val confirmed = try {
+            persist(now)
+        } catch (c: CancellationException) {
+            abandonToggle(item.id, now, token)
+            throw c
+        } catch (t: Throwable) {
+            if (!settleToggle(item.id, before, token)) return null
+            Log.w(TAG, "item=${item.id} now=$before code=ERR error=${t.message}")
+            return null
+        }
+        if (confirmed == null) {
+            if (!settleToggle(item.id, before, token)) return null
+            Log.w(TAG, "item=${item.id} now=$before rejected")
+            return null
+        }
+        if (!settleToggle(item.id, confirmed, token)) return null
+        val after = isFavorite(item.id)
+        try {
+            store(after)
+        } finally {
+            evictCaches(userId, item)
+            libraryCache.clearDiskLists()
+        }
+        return after
+    }
+
     /** Forces a known state (e.g. seeding from a fresh server read). */
     fun adopt(itemId: String, value: Boolean) = set(itemId, value)
 

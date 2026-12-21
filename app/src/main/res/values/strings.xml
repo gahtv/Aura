@@ -281,9 +281,13 @@
     <string name="catalog_cancelled">Import cancelled</string>
 
     <!-- Sign-in -->
-    <string name="login_tagline">Your Jellyfin library, direct to your receiver</string>
+    <string name="login_tagline">Your music library, direct to your receiver</string>
+    <string name="login_server_type">Server</string>
     <string name="login_username">Username</string>
     <string name="login_password">Password</string>
+    <string name="login_plex_token">Plex token</string>
+    <string name="login_plex_token_hint">Find X-Plex-Token in Plex Web → Get Info → View XML</string>
+    <string name="login_backend_coming_soon">%1$s support is coming soon</string>
     <string name="login_sign_in">Sign in</string>
     <string name="login_signing_in" tools:ignore="TypographyEllipsis">Signing in...</string>
     <string name="login_with_code">Sign in with a code</string>

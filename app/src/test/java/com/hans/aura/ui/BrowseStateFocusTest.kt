@@ -72,7 +72,7 @@ class BrowseStateFocusTest {
         compose.runOnIdle { runtime.close() }
         if (::player.isInitialized) player.disconnect()
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
@@ -153,8 +153,8 @@ class BrowseStateFocusTest {
 
     private fun installSource(tracks: List<JellyfinItem> = emptyList()) {
         val session = Session("http://localhost:1", "browse-states", "Test", "token", "device")
-        app.jellyfin.auth.installSession(session)
-        AtmosFilter.setEnabled(false)
+        app.container.auth.installSession(session)
+        app.container.atmosFilter.setEnabled(false)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         player = PlayerConnection(app) { session }
         val base = requireNotNull(MusicSources.current)

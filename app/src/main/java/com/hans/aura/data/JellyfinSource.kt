@@ -34,10 +34,13 @@ class JellyfinSource(
     override val id: String = "jellyfin"
 
     override val displayName: String = "Jellyfin"
+    override val supportsLocalIndex: Boolean get() = true
+    override val usesRepositoryBrowse: Boolean get() = true
 
     override val hasPlayHistory: Boolean = true
     override val playHistoryItemType: String = "Audio"
     override val supportsInstantMix: Boolean = true
+    override val supportsFavorites: Boolean = true
     override val servesMotionArtwork: Boolean = true
 
     override fun sessionSnapshot(): SourceSessionSnapshot? {
@@ -47,7 +50,8 @@ class JellyfinSource(
             userId = s.userId,
             accessToken = s.accessToken,
             deviceId = client.deviceId,
-            userName = s.userName
+            userName = s.userName,
+            backend = s.backend
         )
     }
 
@@ -200,7 +204,8 @@ class JellyfinSource(
         }
     } catch (c: kotlinx.coroutines.CancellationException) {
         throw c
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        android.util.Log.d("AURA_DETAIL", "primary image probe failed item=$itemId: ${e.message}", e)
         null
     }
 
@@ -211,6 +216,15 @@ class JellyfinSource(
         return AuthStore.audioStreamUrl(host, itemId, container)
     }
 
+    override fun streamHeaders(): Map<String, String> = mapOf(
+        HEADER_AUTHORIZATION to client.auth.authHeader(
+            client.auth.session,
+            client.deviceId,
+            APP_NAME,
+            APP_VERSION
+        )
+    )
+
     override suspend fun streamTarget(
         itemId: String,
         container: String?,
@@ -219,14 +233,7 @@ class JellyfinSource(
         url = streamUri(itemId, container, serverUrl),
         // Read the session per call: the token that belongs to the session in
         // effect right now, not the one present when the queue was built.
-        headers = mapOf(
-            HEADER_AUTHORIZATION to AuthStore.authHeader(
-                client.auth.session,
-                client.deviceId,
-                APP_NAME,
-                APP_VERSION
-            )
-        )
+        headers = streamHeaders()
     )
 
     // ---- Browse ------------------------------------------------------------

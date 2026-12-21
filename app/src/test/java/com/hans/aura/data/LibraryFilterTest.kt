@@ -735,9 +735,10 @@ class LibraryFilterTest {
     @Test
     fun `failed Atmos scan publishes no partial catalog and can retry`() = runTest {
         hide("lib-movies", "lib-playlists", "lib-mixed")
-        val catalog = AtmosCatalog()
+        val filter = AtmosFilter()
+        val catalog = AtmosCatalog(filter)
         catalog.clear()
-        AtmosFilter.resetCatalog()
+        filter.resetCatalog()
         val tracks = mapOf<String?, List<JellyfinItem>>(
             "lib-music" to listOf(Fixtures.track("track").copy(albumId = "album"))
         )
@@ -747,18 +748,18 @@ class LibraryFilterTest {
             runBlocking { catalog.albumIds(failed, "u") }
         }
         assertEquals(0, catalog.size)
-        AtmosFilter.setEnabled(true)
+        filter.setEnabled(true)
         try {
-            assertFalse(AtmosFilter.keep(Album(id = "album", name = "Album")))
+            assertFalse(filter.keep(Album(id = "album", name = "Album")))
 
             val recovered = FakeJellyfinApi(itemsByParent = tracks)
             assertEquals(setOf("album"), catalog.albumIds(recovered, "u"))
             assertEquals(1, catalog.size)
-            assertTrue(AtmosFilter.keep(Track(id = "track", name = "Track", durationMs = 1L)))
+            assertTrue(filter.keep(Track(id = "track", name = "Track", durationMs = 1L)))
         } finally {
-            AtmosFilter.setEnabled(false)
+            filter.setEnabled(false)
             catalog.clear()
-            AtmosFilter.resetCatalog()
+            filter.resetCatalog()
         }
     }
 

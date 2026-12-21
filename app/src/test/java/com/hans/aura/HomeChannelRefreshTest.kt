@@ -64,7 +64,7 @@ class HomeChannelRefreshTest {
 
     @After
     fun tearDown() {
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         MusicSources.reset()
         app.container.session.libraryCache.clear()
         Prefs.file()!!.edit().clear().commit()
@@ -75,7 +75,7 @@ class HomeChannelRefreshTest {
     @Test
     fun launchOnAnotherScreenPublishesTheChannel() {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         Prefs.startScreen = "playlists"
         compose.setContent { AuraTheme { AppRoot() } }
         compose.waitUntil(5_000) { published().size == 2 }

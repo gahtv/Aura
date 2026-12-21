@@ -51,6 +51,7 @@ import com.hans.aura.ui.common.LocalArtworkSource
 import com.hans.aura.ui.common.VolumeHudOverlay
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalArtworkVisibility
+import com.hans.aura.ui.common.LocalAppContainer
 import com.hans.aura.ui.common.LocalDestinationActive
 import com.hans.aura.ui.common.LocalOverlayReturnGroups
 import com.hans.aura.ui.common.PlaybackErrorBanner
@@ -86,222 +87,225 @@ import com.hans.aura.ui.theme.Canvas
 fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
     val app = LocalContext.current.applicationContext as AuraApp
     val sessionViewModels = viewModel { SessionViewModels() }
-    var signedIn by remember { mutableStateOf(app.jellyfin.auth.isSignedIn) }
+    var signedIn by remember { mutableStateOf(app.container.auth.isSignedIn) }
     var sessionGeneration by remember { mutableIntStateOf(0) }
 
-    if (!signedIn) {
-        SignedOutGate(app) { signedIn = true }
-        return
-    }
+    CompositionLocalProvider(LocalAppContainer provides app.container) {
+        if (signedIn) {
 
-    val session = app.jellyfin.auth.session
-    val sessionKey = remember(sessionGeneration, session) {
-        SessionKey(
-            serverUrl = session?.serverUrl.orEmpty(),
-            userId = session?.userId.orEmpty()
-        )
-    }
-
-    key(sessionKey) {
-        val sessionOwner = sessionViewModels.owner
-        val player = remember { PlayerConnection(app) { app.jellyfin.auth.session } }
-        val startScreen = remember { NavSpec.startScreen(Prefs.startScreen) }
-        val nav = rememberNavState(startScreen)
-        LaunchedEffect(player) { app.container.player.value = player }
-
-        val onSignedOut: () -> Unit = {
-            sessionViewModels.reset()
-            signedIn = false
-        }
-        val exitSession: (com.hans.aura.ui.shell.SessionExit) -> Unit = { exit ->
-            endSession(app, player, exit, onSignedOut)
-        }
-        val onSwitchProfile: (com.hans.aura.data.Session) -> Unit = { target ->
-            switchSession(app, player, target) {
-                sessionViewModels.reset()
-                sessionGeneration++
+            val session = app.container.auth.session
+            val sessionKey = remember(sessionGeneration, session) {
+                SessionKey(
+                    serverUrl = session?.serverUrl.orEmpty(),
+                    userId = session?.userId.orEmpty(),
+                    backend = session?.backend.orEmpty()
+                )
             }
-        }
 
-        MirrorWiring(app = app, player = player, nav = nav)
-        DebugWiring(app = app, player = player, nav = nav, endSession = exitSession)
-        AppSessionEffects(
-            app = app,
-            player = player,
-            nav = nav,
-            session = session,
-            startScreen = startScreen,
-            refreshKey = sessionViewModels.refreshKey
-        )
+            key(sessionKey) {
+                val sessionOwner = sessionViewModels.owner
+                val player = remember { PlayerConnection(app) { app.container.auth.session } }
+                val startScreen = remember { NavSpec.startScreen(Prefs.startScreen) }
+                val nav = rememberNavState(startScreen)
+                LaunchedEffect(player) { app.container.player.value = player }
 
-        val isNonHomeRoot = nav.entries.size == 1 && nav.top != Screen.Home
-        val backFocusesRail = isNonHomeRoot && NavSpec.isSessionScopedTabRoot(nav.top)
-        BackHandler(enabled = isNonHomeRoot && !backFocusesRail, onBack = nav::resetToHome)
+                val onSignedOut: () -> Unit = {
+                    sessionViewModels.reset()
+                    signedIn = false
+                }
+                val exitSession: (com.hans.aura.ui.shell.SessionExit) -> Unit = { exit ->
+                    endSession(app, player, exit, onSignedOut)
+                }
+                val onSwitchProfile: (com.hans.aura.data.Session) -> Unit = { target ->
+                    switchSession(app, player, target) {
+                        sessionViewModels.reset()
+                        sessionGeneration++
+                    }
+                }
 
-        val hasLoadedMedia by player.hasLoadedMedia.collectAsState()
-        val playbackError by player.playbackError.collectAsState()
+                MirrorWiring(app = app, player = player, nav = nav)
+                DebugWiring(app = app, player = player, nav = nav, endSession = exitSession)
+                AppSessionEffects(
+                    app = app,
+                    player = player,
+                    nav = nav,
+                    session = session,
+                    startScreen = startScreen,
+                    refreshKey = sessionViewModels.refreshKey
+                )
 
-        val tabStateHolder = rememberSaveableStateHolder()
-        val contentFocus = remember { FocusRequester() }
-        val railContentFocus = remember { FocusRequester() }
-        val railFocus = remember { FocusRequester() }
-        val destFocus = remember { FocusRequester() }
-        val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
-        val modalOverlayOpen = com.hans.aura.ui.common.ContextMenuHost.current != null ||
-            com.hans.aura.ui.common.ContextMenuHost.pickerTracks != null ||
-            pairingRequest != null
+                val isNonHomeRoot = nav.entries.size == 1 && nav.top != Screen.Home
+                val backFocusesRail = isNonHomeRoot && NavSpec.isSessionScopedTabRoot(nav.top)
+                BackHandler(enabled = isNonHomeRoot && !backFocusesRail, onBack = nav::resetToHome)
 
-        CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(destFocus, railContentFocus, contentFocus)) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Canvas)
-            ) {
-                val showRail = nav.top != Screen.NowPlaying
-                fun destinationInset(screen: Screen) =
-                    if (screen == Screen.NowPlaying) 0.dp else collapsedRailWidth
-                BehindScreensaver(screensaver) {
+                val hasLoadedMedia by player.hasLoadedMedia.collectAsState()
+                val playbackError by player.playbackError.collectAsState()
+
+                val tabStateHolder = rememberSaveableStateHolder()
+                val contentFocus = remember { FocusRequester() }
+                val railContentFocus = remember { FocusRequester() }
+                val railFocus = remember { FocusRequester() }
+                val destFocus = remember { FocusRequester() }
+                val pairingRequest by com.hans.aura.remote.MirrorServer.pairing.collectAsState()
+                val modalOverlayOpen = app.container.contextMenu.current != null ||
+                    app.container.contextMenu.pickerTracks != null ||
+                    pairingRequest != null
+
+                CompositionLocalProvider(LocalOverlayReturnGroups provides listOf(destFocus, railContentFocus, contentFocus)) {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .focusRequester(contentFocus)
-                            .focusGroup()
+                            .background(Canvas)
                     ) {
-                        SharedTransitionLayout {
-                            val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
-                            NavigationRailLayout(
-                                showRail = showRail,
-                                insetContent = false,
-                                backFocusesRail = backFocusesRail,
-                                allowSpatialRailEntry = nav.top != Screen.Home,
-                                selected = RailDestination.forStack(nav.stack),
-                                playback = rememberRailPlayback(player, SourceQueries.session()?.serverUrl),
-                                artworkTransition = this@SharedTransitionLayout,
-                                shareRailArtwork = nav.shareRailArtwork,
-                                railReturnFrom = nav.railReturnFrom,
-                                onRailReturn = nav::consumeRailReturn,
-                                contentFocus = railContentFocus,
-                                railFocus = railFocus,
-                                onSelect = { destination ->
-                                    when (destination) {
-                                        RailDestination.Search -> nav.openSearch()
-                                        RailDestination.NowPlaying -> nav.openNowPlaying(fromRail = true)
-                                        else -> nav.selectTab(destination.screen)
-                                    }
-                                }
+                        val showRail = nav.top != Screen.NowPlaying
+                        fun destinationInset(screen: Screen) =
+                            if (screen == Screen.NowPlaying) 0.dp else collapsedRailWidth
+                        BehindScreensaver(screensaver) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .focusRequester(contentFocus)
+                                    .focusGroup()
                             ) {
-                                val navTransition = {
-                                    fadeIn(AuraMotion.scheme.fastEffectsSpec()) togetherWith
-                                        fadeOut(AuraMotion.scheme.fastEffectsSpec())
-                                }
-                                NavDisplay(
-                                    backStack = nav.entries,
-                                    modifier = Modifier.fillMaxSize(),
-                                    onBack = nav::pop,
-                                    entryDecorators = listOf(
-                                        rememberSaveableStateHolderNavEntryDecorator(),
-                                        rememberViewModelStoreNavEntryDecorator(viewModelStoreOwner = sessionOwner)
-                                    ),
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    transitionSpec = { navTransition() },
-                                    popTransitionSpec = { navTransition() },
-                                    predictivePopTransitionSpec = { navTransition() },
-                                    entryProvider = { entry ->
-                                        val contentKey = if (NavSpec.isSessionScopedTabRoot(entry.screen)) {
-                                            NavSpec.key(entry.screen)
-                                        } else {
-                                            "${entry.id}:${NavSpec.key(entry.screen)}"
+                                SharedTransitionLayout {
+                                    val artworkCorners = remember { mutableMapOf<String, ArtworkCorners>() }
+                                    NavigationRailLayout(
+                                        showRail = showRail,
+                                        insetContent = false,
+                                        backFocusesRail = backFocusesRail,
+                                        allowSpatialRailEntry = nav.top != Screen.Home,
+                                        selected = RailDestination.forStack(nav.stack),
+                                        playback = rememberRailPlayback(player, SourceQueries.session()?.serverUrl),
+                                        artworkTransition = this@SharedTransitionLayout,
+                                        shareRailArtwork = nav.shareRailArtwork,
+                                        railReturnFrom = nav.railReturnFrom,
+                                        onRailReturn = nav::consumeRailReturn,
+                                        contentFocus = railContentFocus,
+                                        railFocus = railFocus,
+                                        onSelect = { destination ->
+                                            when (destination) {
+                                                RailDestination.Search -> nav.openSearch()
+                                                RailDestination.NowPlaying -> nav.openNowPlaying(fromRail = true)
+                                                else -> nav.selectTab(destination.screen)
+                                            }
                                         }
-                                        NavEntry(
-                                            key = entry,
-                                            contentKey = contentKey
-                                        ) {
-                                            val screen = entry.screen
-                                            val active = entry == nav.topEntry
-                                            val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
-                                            val renderDestination: @Composable () -> Unit = {
-                                                val artworkSource = rememberSaveable { mutableStateOf<Long?>(null) }
-                                                CompositionLocalProvider(
-                                                    LocalArtworkTransition provides this@SharedTransitionLayout,
-                                                    LocalArtworkVisibility provides LocalNavAnimatedContentScope.current,
-                                                    LocalDestinationActive provides active,
-                                                    LocalArtworkSource provides artworkSource,
-                                                    LocalArtworkCorners provides artworkCorners
+                                    ) {
+                                        val navTransition = {
+                                            fadeIn(AuraMotion.scheme.fastEffectsSpec()) togetherWith
+                                                fadeOut(AuraMotion.scheme.fastEffectsSpec())
+                                        }
+                                        NavDisplay(
+                                            backStack = nav.entries,
+                                            modifier = Modifier.fillMaxSize(),
+                                            onBack = nav::pop,
+                                            entryDecorators = listOf(
+                                                rememberSaveableStateHolderNavEntryDecorator(),
+                                                rememberViewModelStoreNavEntryDecorator(viewModelStoreOwner = sessionOwner)
+                                            ),
+                                            sharedTransitionScope = this@SharedTransitionLayout,
+                                            transitionSpec = { navTransition() },
+                                            popTransitionSpec = { navTransition() },
+                                            predictivePopTransitionSpec = { navTransition() },
+                                            entryProvider = { entry ->
+                                                val contentKey = if (NavSpec.isSessionScopedTabRoot(entry.screen)) {
+                                                    NavSpec.key(entry.screen)
+                                                } else {
+                                                    "${entry.id}:${NavSpec.key(entry.screen)}"
+                                                }
+                                                NavEntry(
+                                                    key = entry,
+                                                    contentKey = contentKey
                                                 ) {
-                                                    Box(
-                                                        Modifier.fillMaxSize().padding(start = destinationInset(screen))
-                                                            .let {
-                                                                if (com.hans.aura.BuildConfig.DEBUG) {
-                                                                    it.focusTraceRegion(screen::class.simpleName ?: "destination")
-                                                                } else it
-                                                            }
-                                                    ) {
-                                                        DestinationFocusGate(
-                                                            active,
-                                                            focusRequester = if (active) destFocus else null
+                                                    val screen = entry.screen
+                                                    val active = entry == nav.topEntry
+                                                    val isTabRoot = NavSpec.isSessionScopedTabRoot(screen)
+                                                    val renderDestination: @Composable () -> Unit = {
+                                                        val artworkSource = rememberSaveable { mutableStateOf<Long?>(null) }
+                                                        CompositionLocalProvider(
+                                                            LocalArtworkTransition provides this@SharedTransitionLayout,
+                                                            LocalArtworkVisibility provides LocalNavAnimatedContentScope.current,
+                                                            LocalDestinationActive provides active,
+                                                            LocalArtworkSource provides artworkSource,
+                                                            LocalArtworkCorners provides artworkCorners
                                                         ) {
-                                                            DestinationHost(
-                                                                app = app,
-                                                                player = player,
-                                                                nav = nav,
-                                                                top = screen,
-                                                                nowPlayingFromRail = entry.openedFromRail && nav.shareRailArtwork,
-                                                                endSession = exitSession,
-                                                                onSwitchProfile = onSwitchProfile,
-                                                                refreshKey = sessionViewModels.refreshKey,
-                                                                onRefreshKey = sessionViewModels::bumpRefreshKey,
-                                                                homeFocusSuspended = modalOverlayOpen || playbackError != null,
-                                                                onOpenSettingsFromHome = { nav.push(Screen.Settings) }
-                                                            )
+                                                            Box(
+                                                                Modifier.fillMaxSize().padding(start = destinationInset(screen))
+                                                                    .let {
+                                                                        if (com.hans.aura.BuildConfig.DEBUG) {
+                                                                            it.focusTraceRegion(screen::class.simpleName ?: "destination")
+                                                                        } else it
+                                                                    }
+                                                            ) {
+                                                                DestinationFocusGate(
+                                                                    active,
+                                                                    focusRequester = if (active) destFocus else null
+                                                                ) {
+                                                                    DestinationHost(
+                                                                        app = app,
+                                                                        player = player,
+                                                                        nav = nav,
+                                                                        top = screen,
+                                                                        nowPlayingFromRail = entry.openedFromRail && nav.shareRailArtwork,
+                                                                        endSession = exitSession,
+                                                                        onSwitchProfile = onSwitchProfile,
+                                                                        refreshKey = sessionViewModels.refreshKey,
+                                                                        onRefreshKey = sessionViewModels::bumpRefreshKey,
+                                                                        homeFocusSuspended = modalOverlayOpen || playbackError != null,
+                                                                        onOpenSettingsFromHome = { nav.push(Screen.Settings) }
+                                                                    )
+                                                                }
+                                                            }
                                                         }
                                                     }
-                                                }
-                                            }
-                                            CoordinatedFocusScope(entry, ScopeKind.Destination, active) {
-                                                if (isTabRoot) {
-                                                    tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
-                                                        CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
+                                                    CoordinatedFocusScope(entry, ScopeKind.Destination, active) {
+                                                        if (isTabRoot) {
+                                                            tabStateHolder.SaveableStateProvider(key = NavSpec.key(screen)) {
+                                                                CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
+                                                                    renderDestination()
+                                                                }
+                                                            }
+                                                        } else {
                                                             renderDestination()
                                                         }
                                                     }
-                                                } else {
-                                                    renderDestination()
                                                 }
                                             }
-                                        }
+                                        )
                                     }
+                                }
+                            }
+                            playbackError?.let { error ->
+                                PlaybackErrorBanner(
+                                    error = error,
+                                    canRetry = hasLoadedMedia,
+                                    onRetry = player::retryPlayback,
+                                    onDismiss = player::clearPlaybackError,
+                                    claimFocus = !modalOverlayOpen,
+                                    returnTargets = listOf(destFocus, railContentFocus, contentFocus),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = AuraSizes.bottomBarClearance)
                                 )
                             }
+                            ContextMenuHosts(app)
                         }
-                    }
-                    playbackError?.let { error ->
-                        PlaybackErrorBanner(
-                            error = error,
-                            canRetry = hasLoadedMedia,
-                            onRetry = player::retryPlayback,
-                            onDismiss = player::clearPlaybackError,
-                            claimFocus = !modalOverlayOpen,
-                            returnTargets = listOf(destFocus, railContentFocus, contentFocus),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = AuraSizes.bottomBarClearance)
-                        )
-                    }
-                    ContextMenuHosts(app)
-                }
 
-                IdleScreensaverHost(app, player, screensaver) { nav.topEntry }
-                // Above the screensaver host: captured hardware volume keys (HA bridge)
-                // pop the pill over the in-app screensaver too, instead of vanishing
-                // behind it. Still under the pairing prompt.
-                VolumeHudOverlay(
-                    app.container.haVolumeController,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
-                )
-                MirrorPairingHost()
+                        IdleScreensaverHost(app, player, screensaver) { nav.topEntry }
+                        // Above the screensaver host: captured hardware volume keys (HA bridge)
+                        // pop the pill over the in-app screensaver too, instead of vanishing
+                        // behind it. Still under the pairing prompt.
+                        VolumeHudOverlay(
+                            app.container.haVolumeController,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
+                        )
+                        MirrorPairingHost()
+                    }
+                }
             }
+        } else {
+            SignedOutGate(app) { signedIn = true }
         }
     }
 }
@@ -312,7 +316,8 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
  */
 private data class SessionKey(
     val serverUrl: String,
-    val userId: String
+    val userId: String,
+    val backend: String
 )
 
 private class SessionViewModels : ViewModel() {

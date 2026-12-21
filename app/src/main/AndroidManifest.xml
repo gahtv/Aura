@@ -55,6 +55,15 @@
             android:exported="true"
             android:readPermission="android.permission.GLOBAL_SEARCH" />
 
+        <!-- Read-only artwork proxy for Android TV launcher search and home channel posters;
+             restricted to the system launcher via GLOBAL_SEARCH so other installed apps cannot read cover art. -->
+        <provider
+            android:name=".artwork.ArtworkProxyProvider"
+            android:authorities="com.hans.aura.artwork"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:readPermission="android.permission.GLOBAL_SEARCH" />
+
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">

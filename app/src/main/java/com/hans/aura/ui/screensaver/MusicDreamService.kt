@@ -2,6 +2,7 @@ package com.hans.aura.ui.screensaver
 
 import android.service.dreams.DreamService
 import android.view.KeyEvent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -14,6 +15,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hans.aura.AuraApp
 import com.hans.aura.handleCapturedVolumeKey
+import com.hans.aura.ui.common.LocalAppContainer
 import com.hans.aura.ui.theme.AuraTheme
 import com.hans.aura.util.AuraLog
 import com.hans.aura.util.AuraTag
@@ -41,7 +43,15 @@ class MusicDreamService : DreamService() {
             setViewTreeSavedStateRegistryOwner(owner)
         }
         setContentView(
-            ComposeView(this).apply { setContent { AuraTheme { ScreensaverScreen(app) } } }
+            ComposeView(this).apply {
+                setContent {
+                    AuraTheme {
+                        CompositionLocalProvider(LocalAppContainer provides app.container) {
+                            ScreensaverScreen(app)
+                        }
+                    }
+                }
+            }
         )
     }
 

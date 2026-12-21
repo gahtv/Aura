@@ -39,7 +39,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.hans.aura.AuraApp
-import com.hans.aura.data.AtmosFilter
 import com.hans.aura.data.HomeSection
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
@@ -49,7 +48,6 @@ import com.hans.aura.model.Genre
 import com.hans.aura.model.MediaItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenus
 import com.hans.aura.ui.common.ErrorPane
 import com.hans.aura.ui.common.FocusMaterializer
@@ -77,8 +75,6 @@ internal data class HomeRow(
     val content: @Composable LazyItemScope.(Int, HomeFocusBindings) -> Unit
 )
 
-internal fun keepForHome(item: MediaItem): Boolean = AtmosFilter.keep(item)
-
 internal fun collectionMenuTarget(item: MediaItem): CollectionItem? = item as? CollectionItem
 
 /** Home's callbacks, bundled so the row assembly can live in its own file. */
@@ -93,7 +89,7 @@ internal class HomeActions(
 ) {
     fun trackMenu(track: MediaItem) {
         if (track !is Track) return
-        ContextMenuHost.open(
+        app.container.contextMenu.open(
             ContextMenus.forTrack(
                 app, player, scope, track,
                 onOpenArtist = onOpenArtist, onOpenCollection = onOpenCollection
@@ -103,7 +99,7 @@ internal class HomeActions(
 
     fun albumMenu(item: MediaItem) {
         val collection = collectionMenuTarget(item) ?: return
-        ContextMenuHost.open(
+        app.container.contextMenu.open(
             ContextMenus.forAlbum(
                 app, player, scope, collection, onOpenArtist = onOpenArtist,
                 onPin = { onPin(collection.id) }
@@ -145,9 +141,10 @@ fun HomeScreen(
     val session = SourceQueries.session() ?: return
     val serverUrl = session.serverUrl
     val state by viewModel.state.collectAsState()
+    val atmosFilter = app.container.atmosFilter
     // A customized Home with nothing left to draw says so instead of staying blank.
     val showLayoutHint = !state.loading && state.error == null && state.layout.hidden.isNotEmpty() &&
-        state.layout.rows.none { row -> state.items(row).orEmpty().any(::keepForHome) }
+        state.layout.rows.none { row -> state.items(row).orEmpty().any(atmosFilter::keep) }
     ReportDrawnWhen { !state.allShelvesEmpty || state.error != null || showLayoutHint }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val atmosAlbumIds = rememberAtmosAlbumIds(session.userId)
@@ -155,7 +152,7 @@ fun HomeScreen(
     LaunchedEffect(refreshKey) { viewModel.onRefreshKey(refreshKey) }
 
     val quickAccessItems = remember(state) {
-        if (state.layout.shows(HomeSection.QUICK_ACCESS)) state.quickAccess.filter(::keepForHome) else emptyList()
+        if (state.layout.shows(HomeSection.QUICK_ACCESS)) state.quickAccess.filter(atmosFilter::keep) else emptyList()
     }
     val itemsById = remember(state) {
         buildMap {
@@ -202,13 +199,13 @@ fun HomeScreen(
     }
     // The hero belongs to the top row: quick access, unless the layout puts another first.
     val heroRow = state.layout.rows.firstOrNull { row ->
-        row == HomeSection.QUICK_ACCESS || state.items(row).orEmpty().any(::keepForHome)
+        row == HomeSection.QUICK_ACCESS || state.items(row).orEmpty().any(atmosFilter::keep)
     }
     val activePreview = focusedCardId?.let(itemsById::get)
         ?: if (heroRow == null || heroRow == HomeSection.QUICK_ACCESS) {
             quickAccessItems.firstOrNull() ?: state.recentAlbums?.firstOrNull()
         } else {
-            state.items(heroRow)?.firstOrNull(::keepForHome)
+            state.items(heroRow)?.firstOrNull(atmosFilter::keep)
         }
     val listState = rememberLazyListState()
     LaunchedEffect(active, focusedShelfKey) {
@@ -252,7 +249,7 @@ fun HomeScreen(
             state.layout.rows.mapNotNull { sections[it.key] } +
             available.filter { it.key == "bottomSpacer" }
         val fullError = !state.loading && state.error != null && state.allShelvesEmpty
-        val rows = if (awaitingContent || fullError || homeFocusSlots(layoutRows).isEmpty()) {
+        val rows = if (awaitingContent || fullError || homeFocusSlots(layoutRows, atmosFilter::keep).isEmpty()) {
             val status = HomeRow("status", "status", null, control = true) { _, focus ->
                 val modifier = focus.modifier(focus.slots("status").single(), opensRail = !state.loading)
                 if (state.loading) {
@@ -277,7 +274,7 @@ fun HomeScreen(
                 savedLayoutOrder = layoutOrder
             }
         }
-        val graph = HomeFocusGraph(homeFocusSlots(rows))
+        val graph = HomeFocusGraph(homeFocusSlots(rows, atmosFilter::keep))
         val entry = graph.slots.firstOrNull { HomeSection.of(it.row) != null }
             ?: graph.slots.firstOrNull()
         val shelfStates = rows.filter { it.contentType == "shelf" }.associate { row ->

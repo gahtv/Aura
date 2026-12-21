@@ -64,6 +64,8 @@ object AuraLog {
 
     fun d(tag: AuraTag, msg: String): Int = Log.d(tag.tag, msg)
 
+    fun d(tag: AuraTag, msg: String, tr: Throwable): Int = Log.d(tag.tag, msg, tr)
+
     fun i(tag: AuraTag, msg: String): Int = Log.i(tag.tag, msg)
 
     fun w(tag: AuraTag, msg: String): Int = Log.w(tag.tag, msg)

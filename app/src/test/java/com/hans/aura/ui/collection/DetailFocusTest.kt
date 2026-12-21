@@ -42,7 +42,6 @@ import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
 import com.hans.aura.model.Playlist
 import com.hans.aura.playback.PlaybackService
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.FocusRuntime
@@ -97,7 +96,7 @@ class DetailFocusTest {
 
     @Before
     fun setUp() {
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:9/", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         val base = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by base {
@@ -122,9 +121,9 @@ class DetailFocusTest {
     @After
     fun tearDown() {
         compose.runOnIdle { runtime.close() }
-        ContextMenuHost.close()
+        app.container.contextMenu.close()
         MusicSources.reset()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
@@ -376,7 +375,7 @@ class DetailFocusTest {
     }
 
     private fun show(onBack: (() -> Unit)? = null, content: @Composable (PlayerConnection) -> Unit) {
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         compose.setContent {
             frameClock = checkNotNull(rememberCoroutineScope().coroutineContext[MonotonicFrameClock])
             AuraTheme {

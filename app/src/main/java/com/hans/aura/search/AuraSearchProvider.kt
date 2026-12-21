@@ -8,10 +8,10 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.BaseColumns
+import android.util.Log
 import com.hans.aura.AuraApp
 import com.hans.aura.R
-import com.hans.aura.data.AuthStore
-import com.hans.aura.data.MusicSources
+import com.hans.aura.artwork.ArtworkProxyProvider
 import com.hans.aura.data.SourceQueries
 import com.hans.aura.model.Album
 import com.hans.aura.model.Artist
@@ -41,13 +41,16 @@ class AuraSearchProvider : ContentProvider() {
             ?: return emptyCursor()
 
         val app = context?.applicationContext as? AuraApp ?: return emptyCursor()
-        val session = app.jellyfin.auth.session ?: return emptyCursor()
+        val session = app.container.auth.session ?: return emptyCursor()
         // Go through the same source seam as in-app search, with freshness
         // checks for process starts that never create an activity.
         // Best-effort TV launcher suggestion query: ContentProvider must return an empty cursor on server failure.
         val page = runCatching {
             runBlocking { SourceQueries.searchLibraryFresh(rawQuery.trim(), limit = 15) }
-        }.getOrElse { MediaPage(emptyList(), 0) }
+        }.getOrElse {
+            Log.d("AURA_SEARCH", "provider query failed", it)
+            MediaPage(emptyList(), 0)
+        }
 
         return buildCursor(app.resources, page.items, session.serverUrl)
     }
@@ -89,12 +92,9 @@ class AuraSearchProvider : ContentProvider() {
                     else -> ""
                 }
                 val artwork = item.artwork
-                val sourceServesArtwork = MusicSources.current?.servesArtwork == true
-                val imageUrl = if (artwork != null &&
-                    (sourceServesArtwork || (artwork.tag != null && serverUrl.isNotBlank()))
-                ) {
-                    AuthStore.imageUrl(serverUrl, artwork.itemId, artwork.tag, maxWidth = 300)
-                } else null
+                val imageUrl = artwork?.let {
+                    ArtworkProxyProvider.launcherArtworkUrl(serverUrl, it.itemId, it.tag, maxWidth = 300)
+                }
                 cursor.addRow(
                     arrayOf<Any?>(
                         index.toLong(),

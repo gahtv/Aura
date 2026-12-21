@@ -138,7 +138,8 @@ class PlaybackService : MediaSessionService() {
                 app.jellyfin,
                 player,
                 onPlayReported = app.container.libraryIndex::recordPlay,
-                libraryCache = app.container.session.libraryCache
+                libraryCache = app.container.session.libraryCache,
+                resumePoints = app.container.resumePoints
             ) {
                 audioOutput.released
             }.also { it.start() }
@@ -206,7 +207,9 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildPlayer(app: AuraApp): ExoPlayer {
         val context = this
-        val httpFactory = AuthDataSourceFactory { MusicSources.current?.sessionSnapshot() }
+        val httpFactory = AuthDataSourceFactory(app.container.auth) {
+            MusicSources.current?.sessionSnapshot()
+        }
 
         val renderersFactory = NormalizingRenderersFactory(
             context,
@@ -267,29 +270,34 @@ class PlaybackService : MediaSessionService() {
 }
 
 /**
- * DataSource factory that resolves the Jellyfin Authorization header EVERY time
- * a data source is created.
+ * DataSource factory that resolves per-backend request headers EVERY time
+ * a data source is created (never cached across sign-in or backend switches).
  */
 internal class AuthDataSourceFactory(
+    private val auth: AuthStore,
     private val snapshotProvider: () -> SourceSessionSnapshot? = { MusicSources.current?.sessionSnapshot() }
 ) : DataSource.Factory {
 
     // media3 marks the header-setter as unstable; the surface is unchanged in 1.6.
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun createDataSource(): DataSource {
-        val snapshot = snapshotProvider()
         val factory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-        if (snapshot != null) {
-            factory.setDefaultRequestProperties(
+        val source = MusicSources.current
+        val headers = when {
+            source != null -> source.streamHeaders()
+            else -> snapshotProvider()?.let { snapshot ->
                 mapOf(
-                    "Authorization" to AuthStore.authHeader(
+                    "Authorization" to auth.authHeader(
                         snapshot,
                         APP_NAME,
                         BuildConfig.VERSION_NAME
                     )
                 )
-            )
+            }.orEmpty()
+        }
+        if (headers.isNotEmpty()) {
+            factory.setDefaultRequestProperties(headers)
         }
         return factory.createDataSource()
     }

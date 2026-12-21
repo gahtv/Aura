@@ -19,13 +19,12 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
-import com.hans.aura.data.HomeLayouts
 import com.hans.aura.data.HomeLayout
 import com.hans.aura.data.HomeSection
 import com.hans.aura.ui.common.ContextAction
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuSpec
 import com.hans.aura.ui.common.contextMenuKeys
+import com.hans.aura.ui.common.rememberAppContainer
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
@@ -51,6 +50,9 @@ private fun title(section: HomeSection): Int = when (section) {
 @Composable
 internal fun HomeLayoutSettings(layout: HomeLayout) {
     val resources = LocalResources.current
+    val container = rememberAppContainer()
+    val contextMenu = container.contextMenu
+    val homeLayouts = container.homeLayouts
     val bringers = remember { HomeSection.entries.associateWith { BringIntoViewRequester() } }
     var moved by remember { mutableStateOf<HomeSection?>(null) }
 
@@ -67,10 +69,10 @@ internal fun HomeLayoutSettings(layout: HomeLayout) {
         fun move(name: String, label: Int, icon: Int, to: Int) = if (!layout.canMove(section, to)) null else {
             ContextAction(name, label, icon) {
                 moved = section
-                HomeLayouts.update(layout.moved(section, to))
+                homeLayouts.update(layout.moved(section, to))
             }
         }
-        ContextMenuHost.open(
+        contextMenu.open(
             ContextMenuSpec(
                 title = resources.getString(title(section)),
                 actions = listOfNotNull(
@@ -111,13 +113,13 @@ internal fun HomeLayoutSettings(layout: HomeLayout) {
                             if (section == HomeSection.HERO) null else ({ openMoveMenu(section) })
                         ),
                     titleColor = if (shown) TextPrimary else TextSecondary,
-                    onToggle = { HomeLayouts.update(layout.toggled(section)) }
+                    onToggle = { homeLayouts.update(layout.toggled(section)) }
                 )
             }
         }
         Spacer(Modifier.height(AuraSpacing.sm))
         androidx.tv.material3.Button(
-            onClick = { HomeLayouts.reset() },
+            onClick = { homeLayouts.reset() },
             modifier = Modifier.settingsTarget("reset_home")
         ) {
             androidx.tv.material3.Text(stringResource(R.string.home_settings_reset))

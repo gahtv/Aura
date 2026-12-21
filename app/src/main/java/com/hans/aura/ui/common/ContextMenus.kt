@@ -8,7 +8,6 @@ import com.hans.aura.model.Artist
 import com.hans.aura.model.CollectionItem
 import com.hans.aura.model.Playlist
 import com.hans.aura.model.Track
-import com.hans.aura.data.HomePins
 import com.hans.aura.data.Mixes
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.util.runCatchingCancellable
@@ -192,14 +191,15 @@ object ContextMenus {
         onPin: (() -> Unit)?
     ): ContextAction? {
         val session = SourceQueries.session() ?: return null
-        val pinned = playlist.id in HomePins.ids(session.serverUrl, session.userId)
+        val homePins = app.container.homePins
+        val pinned = playlist.id in homePins.ids(session.serverUrl, session.userId)
         return ContextAction(
             if (pinned) "Unpin from Home" else "Pin to Home",
             if (pinned) R.string.home_unpin else R.string.home_pin,
             R.drawable.ic_push_pin
         ) {
             if (pinned) onUnpin?.invoke() else onPin?.invoke()
-            HomePins.toggle(session.serverUrl, session.userId, playlist.id)
+            homePins.toggle(session.serverUrl, session.userId, playlist.id)
         }
     }
 

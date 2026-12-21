@@ -78,7 +78,7 @@ data class HomeLayout(
 }
 
 /** The app-wide Home layout: [Prefs] mirrored as a flow so a kept-alive Home follows edits. */
-object HomeLayouts {
+class HomeLayouts {
     private val _current = MutableStateFlow(HomeLayout())
     val current: StateFlow<HomeLayout> = _current.asStateFlow()
 
@@ -102,7 +102,7 @@ object HomeLayouts {
  * Only ids are stored. A playlist deleted on the server keeps its id here and is
  * simply not drawn, so a server that is briefly missing a library loses no pins.
  */
-object HomePins {
+class HomePins {
     private val _revision = MutableStateFlow(0)
 
     /** Changes on every edit; read [ids] for the profile at hand. */

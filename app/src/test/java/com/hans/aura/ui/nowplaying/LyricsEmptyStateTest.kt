@@ -77,14 +77,14 @@ class LyricsEmptyStateTest {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         Prefs.init(app)
         Prefs.lyricsWebFallback = false
-        app.jellyfin.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://example.test", "user", "test", "token", "device"))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
     }
 
     @Test
     fun lyricsWithNoTrackShowsEmptyStateAndKeepsControlsVisibleAfterTimeout() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
 
         try {
             compose.mainClock.autoAdvance = false
@@ -127,7 +127,7 @@ class LyricsEmptyStateTest {
     @Test
     fun dpadBrowsesLyricsWithoutNudgingTiming() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val item = Fixtures.domainTrack("Starlight Drift")
         ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
         val originalSource = requireNotNull(MusicSources.current)
@@ -190,7 +190,7 @@ class LyricsEmptyStateTest {
         check: (FocusRuntime, (Long) -> Unit) -> Unit
     ) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val item = Fixtures.domainTrack("Starlight Drift")
         ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
         ReflectionHelpers.getField<MutableStateFlow<Boolean>>(player, "_isPlaying").value = playing
@@ -318,7 +318,7 @@ class LyricsEmptyStateTest {
     @Test
     fun openingLyricsFocusesTheCurrentOffscreenLine() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val item = Fixtures.domainTrack("Starlight Drift")
         ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem").value = item
         @Suppress("UNCHECKED_CAST")
@@ -348,7 +348,7 @@ class LyricsEmptyStateTest {
     @Test
     fun everySyncedLineSeeksToItsTimestampAndBackRestoresLyrics() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val item = Fixtures.domainTrack("Synced track")
         val lines = List(22) { TimedLyricLine(2_000L + it * 4_000L, "Lyric ${it + 1}") }
         val source = requireNotNull(MusicSources.current)
@@ -392,7 +392,7 @@ class LyricsEmptyStateTest {
 
     private fun checkLyricsExit(loading: Boolean = false, instrumental: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val item = Fixtures.domainTrack("Without lyrics")
         val source = requireNotNull(MusicSources.current)
         MusicSources.install(object : MusicSource by source {
@@ -460,7 +460,7 @@ class LyricsEmptyStateTest {
     @Test
     fun backAfterSavingProviderLyricsRestoresFindLyricsFocus() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
         currentFlow.value = Fixtures.domainTrack("Starlight Drift")
         val originalSource = requireNotNull(MusicSources.current)
@@ -505,7 +505,7 @@ class LyricsEmptyStateTest {
     @Test
     fun loadingAndClearingTrackInLyricsKeepExitControlsAvailable() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val currentFlow = ReflectionHelpers.getField<MutableStateFlow<Track?>>(player, "_currentItem")
         currentFlow.value = Fixtures.domainTrack("Starlight Drift")
 

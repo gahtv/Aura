@@ -34,7 +34,6 @@ import com.hans.aura.data.Session
 import com.hans.aura.model.Playlist
 import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.collection.CollectionScreen
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenuHosts
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.FocusRuntime
@@ -77,7 +76,7 @@ class SmartPlaylistScreensTest {
 
     @Before
     fun setUp() {
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         Prefs.libraryIndex = true
         pages.put("lib_playlists:${session.userId}:SortName:false",
             listOf(JellyfinItem(id = "server", name = "From the server", type = "Playlist")), total = 1)
@@ -88,10 +87,10 @@ class SmartPlaylistScreensTest {
     @After
     fun tearDown() {
         compose.runOnIdle { runtime.close() }
-        ContextMenuHost.close()
+        app.container.contextMenu.close()
         player.disconnect()
         Prefs.libraryIndex = false
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         pages.clear()
     }
 

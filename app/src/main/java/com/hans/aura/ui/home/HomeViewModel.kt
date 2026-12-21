@@ -6,12 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hans.aura.AuraApp
 import com.hans.aura.data.HomeLayout
-import com.hans.aura.data.HomeLayouts
-import com.hans.aura.data.HomePins
 import com.hans.aura.data.HomeSection
 import com.hans.aura.data.MusicSources
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.ui.common.toUiText
+import com.hans.aura.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -168,18 +167,19 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
     private val layoutScope = CoroutineScope(viewModelScope.coroutineContext + Job())
 
     init {
-        _state.value = HomeUiState().arranged(HomeLayouts.current.value, currentPins())
+        _state.value = HomeUiState().arranged(app.container.homeLayouts.current.value, currentPins())
         load()
         // Home stays alive behind the other tabs, so edits reach it here; ignore emissions after session change.
         layoutScope.launch {
-            combine(HomeLayouts.current, HomePins.revision) { layout, _ -> layout }
+            combine(app.container.homeLayouts.current, app.container.homePins.revision) { layout, _ -> layout }
                 .collect { if (sessionIdentity() == ownerSession) onLayout(it, currentPins()) }
         }
     }
 
     override fun onCleared() = layoutScope.cancel()
 
-    private fun currentPins(): List<String> = SourceQueries.session()?.let { HomePins.ids(it.serverUrl, it.userId) }.orEmpty()
+    private fun currentPins(): List<String> = SourceQueries.session()
+        ?.let { app.container.homePins.ids(it.serverUrl, it.userId) }.orEmpty()
 
     private fun onLayout(layout: HomeLayout, pins: List<String>) {
         if (_state.value.layout == layout && _state.value.pins == pins) return
@@ -258,9 +258,8 @@ class HomeViewModel(private val app: AuraApp) : ViewModel() {
      * Unsupported shelves are empty; failed shelves stay unloaded for Retry.
      */
     private suspend fun <T : MediaItem> shelf(name: String, query: suspend () -> List<T>): List<T>? =
-        runCatching { query() }
+        runCatchingCancellable { query() }
             .onFailure { e ->
-                if (e is CancellationException) throw e
                 Log.w(TAG, "shelf \"$name\" unavailable: ${e.message}")
                 // Remembered only so an all-empty Home can explain itself; a
                 // Home with other shelves loaded never shows this.

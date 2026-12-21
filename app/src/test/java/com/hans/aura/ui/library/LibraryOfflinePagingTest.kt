@@ -44,14 +44,14 @@ class LibraryOfflinePagingTest {
         }
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         val serverUrl = server.url("/").toString()
-        app.jellyfin.auth.installSession(Session(serverUrl, "offline-user", "Test", "token", "device"))
+        app.container.auth.installSession(Session(serverUrl, "offline-user", "Test", "token", "device"))
         val album = JellyfinItem(id = "cached", name = "Cached album", type = "MusicAlbum")
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         app.container.session.libraryCache.clear()
         app.container.session.pagedLibrary.clear()
         app.container.session.libraryCache.put("lib_albums:offline-user:SortName:false", listOf(album))
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         try {
             val model = LibraryViewModel(app, "Albums")
             compose.setContent {
@@ -69,7 +69,7 @@ class LibraryOfflinePagingTest {
             compose.onNodeWithContentDescription("Loading more library items").assertDoesNotExist()
         } finally {
             player.disconnect()
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
             app.container.session.libraryCache.clear()
             app.container.session.pagedLibrary.clear()
         }

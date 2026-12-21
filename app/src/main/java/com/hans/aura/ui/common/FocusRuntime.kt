@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.hans.aura.BuildConfig
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +63,7 @@ internal class FocusRuntime(
 
     private val model = FocusCoordinator()
     private val targets = mutableMapOf<FocusId, Target>()
+    private val bounds = mutableMapOf<FocusId, Rect>()
     private val materializers = mutableMapOf<Pair<ScopeId, RegionId>, suspend (TargetKey) -> Unit>()
     private val recovery = mutableMapOf<ScopeId, () -> List<FocusId>>()
     private var destination: ScopeId? = null
@@ -101,6 +104,7 @@ internal class FocusRuntime(
         if (destination == id) destination = null
         if (initialOwner == id) initialOwner = null
         keyInterceptors.remove(id)
+        bounds.keys.removeAll { it.scope == id }
         model.removeScope(id)
         scheduleRecovery()
     }
@@ -292,15 +296,24 @@ internal class FocusRuntime(
         val hadFocus = actualTarget() == id
         observed.remove(id)
         targets.remove(id)
+        bounds.remove(id)
         model.removeTarget(id)
         if (hadFocus) scheduleRecovery()
     }
 
-    fun placed(id: FocusId, eligible: Boolean) {
+    fun placed(id: FocusId, eligible: Boolean, rect: Rect? = null) {
+        if (eligible && rect != null && !rect.isEmpty) bounds[id] = rect else bounds.remove(id)
         model.setEligible(id, eligible)
         if (eligible && id in observed) {
             model.observe(id, true, uptimeMillis(), requesting?.takeIf { it.target == id }?.generation)
         }
+    }
+
+    fun nearestHorizontally(from: FocusId, candidates: List<FocusId>): FocusId? {
+        val origin = bounds[from]?.takeIf { !it.isEmpty } ?: return null
+        return nearestHorizontalTarget(origin, candidates.mapNotNull { id ->
+            bounds[id]?.takeIf { !it.isEmpty }?.let { id to it }
+        })
     }
 
     fun focused(id: FocusId, focused: Boolean) {
@@ -463,7 +476,9 @@ internal class FocusRuntime(
                                 model.observe(step.target, true, uptimeMillis(), generation)
                                 true
                             } else targets[step.target]?.request?.invoke() ?: false
-                        } catch (_: IllegalStateException) {
+                        } catch (e: IllegalStateException) {
+                            // Requesting focus mid-composition is a known race; treat as "not focused".
+                            android.util.Log.d("AURA_NAV", "focus handoff request failed: ${e.message}", e)
                             false
                         }
                         requestReturned = requested
@@ -594,7 +609,7 @@ internal fun Modifier.coordinatedFocusTarget(
             latest.value(it)
         }
         registration.registered = true
-        runtime.placed(id, registration.placed)
+        runtime.placed(id, registration.placed, registration.bounds)
         runtime.focused(id, registration.focused)
         onDispose {
             registration.registered = false
@@ -602,8 +617,10 @@ internal fun Modifier.coordinatedFocusTarget(
         }
     }
     return focusRequester(requester).onGloballyPositioned {
-        registration.placed = it.isAttached && it.size.width > 0 && it.size.height > 0
-        if (registration.registered) runtime.placed(id, registration.placed)
+        val placed = it.isAttached && it.size.width > 0 && it.size.height > 0
+        registration.placed = placed
+        registration.bounds = if (placed) it.boundsInRoot() else null
+        if (registration.registered) runtime.placed(id, placed, registration.bounds)
     }.onFocusChanged {
         registration.focused = it.isFocused
         if (registration.registered) runtime.focused(id, it.isFocused)
@@ -639,5 +656,29 @@ internal fun FocusRecovery(runtime: FocusRuntime, scope: ScopeId, candidates: Li
 private class TargetRegistration(
     var registered: Boolean = false,
     var placed: Boolean = false,
-    var focused: Boolean = false
+    var focused: Boolean = false,
+    var bounds: Rect? = null
 )
+
+internal fun nearestHorizontalTarget(
+    origin: Rect,
+    candidates: List<Pair<FocusId, Rect>>
+): FocusId? {
+    if (origin.isEmpty || candidates.isEmpty()) return null
+    val originX = origin.center.x
+    return candidates
+        .filterNot { (_, rect) -> rect.isEmpty }
+        .minWithOrNull(
+            compareBy<Pair<FocusId, Rect>>(
+                { (_, rect) ->
+                    when {
+                        originX < rect.left -> rect.left - originX
+                        originX > rect.right -> originX - rect.right
+                        else -> 0f
+                    }
+                },
+                { (_, rect) -> kotlin.math.abs(rect.center.x - originX) }
+            )
+        )
+        ?.first
+}

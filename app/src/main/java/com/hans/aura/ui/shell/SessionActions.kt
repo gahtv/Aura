@@ -2,9 +2,9 @@ package com.hans.aura.ui.shell
 
 import com.hans.aura.AuraApp
 import com.hans.aura.data.AuthStore
+import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.Session
 import com.hans.aura.tvchannel.HomeChannelPublisher
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.player.PlayerConnection
 
 /** The three authenticated exit paths from Settings / debug hooks. */
@@ -35,14 +35,14 @@ internal fun endSession(
     exit: SessionExit,
     onSignedOut: () -> Unit
 ) {
-    val oldSession = app.jellyfin.auth.session
-    val oldUrl = oldSession?.serverUrl ?: app.jellyfin.auth.lastServerUrl
+    val oldSession = app.container.auth.session
+    val oldUrl = oldSession?.serverUrl ?: app.container.auth.lastServerUrl
     val oldHost = AuthStore.host(oldUrl)
     val playerItems = player.teardown()
     app.container.player.value = null
     // Dismiss any open long-press menu or playlist picker before its tracks or
     // focus requesters can leak across sessions.
-    ContextMenuHost.close()
+    app.container.contextMenu.close()
     // Nothing this session started may finish into the next one: cancel
     // in-flight mutations before any library store or credential is cleared.
     app.container.mutations.reset()
@@ -52,14 +52,18 @@ internal fun endSession(
     app.container.waveforms.clear()
     HomeChannelPublisher.clear(app)
     if (exit.forgetServer) {
-        app.jellyfin.auth.clearServer()
+        app.container.auth.clearServer()
     } else {
         // Signing out drops only this profile's saved session; the server
         // address and every other saved profile stay on the TV.
         if (exit.forgetProfile && oldSession != null) {
-            app.jellyfin.auth.removeProfile(oldSession.serverUrl, oldSession.userId)
+            app.container.auth.removeProfile(
+                oldSession.serverUrl,
+                oldSession.userId,
+                ServerBackend.fromId(oldSession.backend)
+            )
         }
-        app.jellyfin.auth.clearSession()
+        app.container.auth.clearSession()
     }
     val evicted = "evicted library=${evictedCounts.library} paged=${evictedCounts.paged} " +
         "atmos=${evictedCounts.atmos} palette=${evictedCounts.palette} " +
@@ -84,16 +88,17 @@ internal fun switchSession(
     // library; cancel them before the session changes.
     player.teardown()
     app.container.player.value = null
-    ContextMenuHost.close()
+    app.container.contextMenu.close()
     app.container.mutations.reset()
     app.container.session.reset()
     app.container.source.clearCaches()
     app.container.libraryIndex.reset()
     app.container.waveforms.clear()
-    app.jellyfin.auth.save(target)
+    app.container.auth.save(target)
+    app.container.activateBackend(ServerBackend.fromId(target.backend))
     android.util.Log.i(
         "AURA_AUTH",
-        "switch profile: server=${AuthStore.host(target.serverUrl)} user=${target.userName}"
+        "switch profile: backend=${target.backend} server=${AuthStore.host(target.serverUrl)} user=${target.userName}"
     )
     onSwitched()
 }

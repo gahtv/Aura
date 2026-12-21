@@ -279,6 +279,7 @@ object LyricsStore {
         } else {
             android.util.Log.i("AURA_LYRICS", "source item=$itemId empty")
         }
+        if (MusicSources.current?.ownsSessionData == true) return emptyList()
         return fetch(api, itemId, isSpatial)
     }
 

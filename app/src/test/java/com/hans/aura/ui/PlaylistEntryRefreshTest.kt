@@ -72,7 +72,7 @@ class PlaylistEntryRefreshTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        app.jellyfin.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
+        app.container.auth.save(Session("http://localhost", "u", "Test", "token", "device"))
         Dispatchers.setMain(Dispatchers.Unconfined)
         app.container.session.libraryCache.clear()
         originalSource = requireNotNull(MusicSources.current)
@@ -83,7 +83,7 @@ class PlaylistEntryRefreshTest {
     fun tearDown() {
         app.container.mutations.reset()
         MusicSources.install(originalSource)
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         app.container.session.libraryCache.clear()
         Dispatchers.resetMain()
     }

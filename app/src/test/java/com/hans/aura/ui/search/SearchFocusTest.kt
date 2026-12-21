@@ -31,7 +31,6 @@ import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.Session
 import com.hans.aura.playback.PlaybackService
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.Dpad
 import com.hans.aura.ui.common.Edge
@@ -77,16 +76,16 @@ class SearchFocusTest {
             .setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         Prefs.clearRecentSearches()
-        ContextMenuHost.close()
+        app.container.contextMenu.close()
     }
 
     @After
     fun tearDown() {
-        ContextMenuHost.close()
+        app.container.contextMenu.close()
         MusicSources.install(originalSource)
         Prefs.clearRecentSearches()
         Prefs.searchRemoteTipDismissed = originalTipDismissed
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     @Test
@@ -160,11 +159,11 @@ class SearchFocusTest {
 
     @Test
     fun chromeTipAndRecentDirectionalContractWithRailReturn() {
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:9/", "u", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:9/", "u", "Test", "token", "device"))
         Prefs.searchRemoteTipDismissed = false
         Prefs.addRecentSearch("Daft Punk")
         Prefs.addRecentSearch("Aurora")
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val runtime = FocusRuntime().apply { windowActive(true) }
         fun move(code: Int) = compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })
@@ -222,6 +221,16 @@ class SearchFocusTest {
             railSearch.performKeyInput { pressKey(Key.DirectionRight) }
             dismiss.assertIsFocused()
 
+            // Down from right-aligned Dismiss lands on the first recent chip (never Clear history)
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            aurora.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_UP)
+            field.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_RIGHT)
+            voice.assertIsFocused()
+            move(KeyEvent.KEYCODE_DPAD_DOWN)
+            dismiss.assertIsFocused()
+
             // Dismissing tip returns focus to SearchField (never rail)
             dismiss.performKeyInput { pressKey(Key.DirectionCenter) }
             compose.waitUntil(5_000) {
@@ -261,7 +270,7 @@ class SearchFocusTest {
 
     @Test
     fun multiShelfResultsRememberCardsClampEdgesAndReturnFromRail() {
-        app.jellyfin.auth.installSession(Session("http://localhost", "u", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "u", "Test", "token", "device"))
         Prefs.searchRemoteTipDismissed = true
         MusicSources.install(object : MusicSource by originalSource {
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?) =
@@ -278,7 +287,7 @@ class SearchFocusTest {
 
             override suspend fun atmosAlbumIds() = emptySet<String>()
         })
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val runtime = FocusRuntime().apply { windowActive(true) }
         fun move(code: Int) = compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })
@@ -344,7 +353,7 @@ class SearchFocusTest {
 
     @Test
     fun noResultsAndErrorRetryRecoveryKeepFocusInsideContent() {
-        app.jellyfin.auth.installSession(Session("http://localhost", "u", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "u", "Test", "token", "device"))
         Prefs.searchRemoteTipDismissed = true
         var mode = "empty"
         MusicSources.install(object : MusicSource by originalSource {
@@ -358,7 +367,7 @@ class SearchFocusTest {
 
             override suspend fun atmosAlbumIds() = emptySet<String>()
         })
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val runtime = FocusRuntime().apply { windowActive(true) }
         fun move(code: Int) = compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })
@@ -420,7 +429,7 @@ class SearchFocusTest {
 
     @Test
     fun catalogImportDisablesRowAndHandsFocusToNextActionableRow() {
-        app.jellyfin.auth.installSession(Session("http://localhost", "u", "Test", "token", "device"))
+        app.container.auth.installSession(Session("http://localhost", "u", "Test", "token", "device"))
         Prefs.searchRemoteTipDismissed = true
         MusicSources.install(object : MusicSource by originalSource {
             override val supportsCatalogImport: Boolean = true
@@ -434,7 +443,7 @@ class SearchFocusTest {
             override suspend fun importFromCatalog(id: String): String = "job-$id"
             override suspend fun catalogImportState(jobId: String): String = "queued"
         })
-        val player = PlayerConnection(app) { app.jellyfin.auth.session }
+        val player = PlayerConnection(app) { app.container.auth.session }
         val runtime = FocusRuntime().apply { windowActive(true) }
         fun move(code: Int) = compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })

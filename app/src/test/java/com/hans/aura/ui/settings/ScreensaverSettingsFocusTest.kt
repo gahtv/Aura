@@ -43,7 +43,7 @@ class ScreensaverSettingsFocusTest {
     fun theScreensaverRowsAreInTheSettingsGraph() {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         Prefs.init(app)
-        app.jellyfin.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
+        app.container.auth.installSession(Session("http://127.0.0.1:1", "user", "test", "token", "device"))
         val runtime = FocusRuntime()
         fun move(code: Int) = compose.runOnIdle {
             assertTrue(runtime.dispatch(KeyEvent(KeyEvent.ACTION_DOWN, code)) { false })
@@ -71,7 +71,7 @@ class ScreensaverSettingsFocusTest {
             cover.assertIsFocused()
         } finally {
             compose.runOnIdle { runtime.close() }
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 }

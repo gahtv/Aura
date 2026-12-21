@@ -1,6 +1,7 @@
 package com.hans.aura.data
 
 import android.content.Context
+import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.encodeToString
 import retrofit2.Response
@@ -41,8 +42,9 @@ class LibraryCache {
             }
             try {
                 Entry(row.savedAtMs, jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items))
-            } catch (_: IllegalArgumentException) {
+            } catch (e: IllegalArgumentException) {
                 // Corrupt persisted cache row: drop it and let the caller refetch.
+                Log.d("AURA_CACHE", "corrupt cached list row dropped for key=$fullKey: ${e.message}")
                 deleteList(fullKey)
                 null
             }
@@ -148,8 +150,9 @@ class LibraryCache {
                         list(key)?.let { row ->
                             jellyfinJson.decodeFromString<List<JellyfinItem>>(row.items).any { it.id == itemId }
                         } == true
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         // Unreadable cache row: evict conservatively since it may mention the item.
+                        Log.d("AURA_CACHE", "unreadable cache row evicted conservatively: ${e.message}")
                         true
                     })
             }.forEach { deleteList(it) }

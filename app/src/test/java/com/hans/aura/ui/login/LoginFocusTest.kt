@@ -93,6 +93,33 @@ class LoginFocusTest {
     }
 
     @Test
+    fun backendSelectorNavigatesAndAdaptsFormFields() = withLogin {
+        focus("Username")
+        move(KeyEvent.KEYCODE_DPAD_UP)
+        focus(server)
+        move(KeyEvent.KEYCODE_DPAD_UP)
+        focus("First profile")
+        move(KeyEvent.KEYCODE_DPAD_UP)
+        focus("Jellyfin")
+        move(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focus("Navidrome").performKeyInput { pressKey(Key.DirectionCenter) }
+        frames()
+        compose.onNodeWithText("Navidrome support is coming soon").assertDoesNotExist()
+        compose.onNodeWithText("Username").assertExists()
+        compose.onNodeWithText("Sign in with a code").assertDoesNotExist()
+        move(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focus("Plex").performKeyInput { pressKey(Key.DirectionCenter) }
+        frames()
+        compose.onNodeWithText("Plex support is coming soon").assertDoesNotExist()
+        compose.onNodeWithText("Plex token").assertExists()
+        compose.onNodeWithText("Username").assertDoesNotExist()
+        move(KeyEvent.KEYCODE_DPAD_DOWN)
+        focus(server)
+        move(KeyEvent.KEYCODE_DPAD_DOWN)
+        focus("Plex token")
+    }
+
+    @Test
     fun quickConnectConnectionErrorReturnsToLauncher() = withLogin {
         repeat(3) { move(KeyEvent.KEYCODE_DPAD_DOWN) }
         focus("Sign in with a code").performKeyInput { pressKey(Key.DirectionCenter) }
@@ -133,9 +160,9 @@ class LoginFocusTest {
     private fun withLogin(body: () -> Unit) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
         for ((id, label) in listOf("p1" to "First profile", "p2" to "Second profile")) {
-            app.jellyfin.auth.save(Session(server, id, label, "fixture-token", "fixture-device"))
+            app.container.auth.save(Session(server, id, label, "fixture-token", "fixture-device"))
         }
-        app.jellyfin.auth.clearSession()
+        app.container.auth.clearSession()
         runtime = FocusRuntime()
         try {
             compose.setContent {
@@ -150,7 +177,7 @@ class LoginFocusTest {
             body()
         } finally {
             compose.runOnIdle { runtime.close() }
-            app.jellyfin.auth.clear()
+            app.container.auth.clear()
         }
     }
 }

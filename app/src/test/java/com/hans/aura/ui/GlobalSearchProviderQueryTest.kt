@@ -60,7 +60,7 @@ class GlobalSearchProviderQueryTest {
         app = ApplicationProvider.getApplicationContext()
         originalSource = MusicSources.current ?: app.container.source
         MusicSources.install(originalSource)
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         originalKnownLibraries = Prefs.knownLibraries
         originalHiddenLibraries = Prefs.hiddenLibraries
         originalLibraryIndex = Prefs.libraryIndex
@@ -83,7 +83,7 @@ class GlobalSearchProviderQueryTest {
         Prefs.libraryIndex = originalLibraryIndex
         LibraryFilter.now = System::currentTimeMillis
         LibraryFilter.clearCaches()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
     }
 
     private fun query(term: String) = provider.query(
@@ -136,16 +136,18 @@ class GlobalSearchProviderQueryTest {
     fun `signed-out and blank queries return an empty cursor`() {
         query("Aurora").use { assertEquals(0, it.count) }
 
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         query("  ").use { assertEquals(0, it.count) }
     }
 
     @Test
     fun `query goes through the installed source and maps playlists and tracks`() {
-        app.jellyfin.auth.installSession(session)
+        app.container.auth.installSession(session)
         val seen = mutableListOf<LibraryFilter.ItemsQuery>()
         MusicSources.install(object : MusicSource by originalSource {
             override val id = "search-test"
+            override val supportsLocalIndex = false
+            override val usesRepositoryBrowse = false
             override suspend fun browse(query: LibraryFilter.ItemsQuery, cachePrefix: String?): ItemsResponse {
                 seen += query
                 return ItemsResponse(
@@ -201,7 +203,7 @@ class GlobalSearchProviderQueryTest {
                 }
             }
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = server.url("/").toString()))
+            app.container.auth.installSession(session.copy(serverUrl = server.url("/").toString()))
             Prefs.knownLibraries = Fixtures.allLibraries
             Prefs.hiddenLibraries = setOf("lib-music")
             LibraryFilter.clearCaches()
@@ -243,7 +245,7 @@ class GlobalSearchProviderQueryTest {
                 }
             }
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = server.url("/").toString()))
+            app.container.auth.installSession(session.copy(serverUrl = server.url("/").toString()))
             // Stored list predates lib-new; no activity ever ran AppRoot's refresh hook.
             Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib)
             Prefs.hiddenLibraries = setOf("lib-music")
@@ -282,7 +284,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl))
             Prefs.libraryIndex = true
             seedIndexAlbum(
                 serverUrl = serverUrl,
@@ -312,7 +314,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl))
             Prefs.libraryIndex = true
             seedIndexAlbum(
                 serverUrl = serverUrl,
@@ -339,7 +341,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl))
             Prefs.libraryIndex = true
             seedIndexAlbum(
                 serverUrl = serverUrl,
@@ -365,7 +367,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl))
             app.container.media.launcherSearchTimeoutMs = 250L
             Prefs.libraryIndex = true
             seedIndexAlbum(
@@ -409,7 +411,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl, userId = "alex", userName = "Alex"))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl, userId = "alex", userName = "Alex"))
             Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib)
             Prefs.hiddenLibraries = setOf("lib-music")
             LibraryFilter.clearCaches()
@@ -422,7 +424,7 @@ class GlobalSearchProviderQueryTest {
             // Switch to Sam and hide Jazz (which Alex's /UserViews response does not include).
             val jazzLib = LibraryRef(id = "lib-jazz", name = "Jazz", collectionType = "music")
             LibraryFilter.onSessionChanged()
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl, userId = "sam", userName = "Sam"))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl, userId = "sam", userName = "Sam"))
             Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib, jazzLib)
             Prefs.hiddenLibraries = setOf("lib-music", "lib-jazz")
 
@@ -469,7 +471,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl))
             Prefs.libraryIndex = false
             Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib, jazzLib)
             Prefs.hiddenLibraries = setOf("lib-music")
@@ -517,7 +519,7 @@ class GlobalSearchProviderQueryTest {
             }
             val serverUrl = server.url("/").toString()
             MusicSources.install(app.container.source)
-            app.jellyfin.auth.installSession(session.copy(serverUrl = serverUrl))
+            app.container.auth.installSession(session.copy(serverUrl = serverUrl))
             Prefs.libraryIndex = false
             Prefs.knownLibraries = listOf(Fixtures.musicLib, Fixtures.atmosLib, jazzLib)
             Prefs.hiddenLibraries = setOf("lib-music")

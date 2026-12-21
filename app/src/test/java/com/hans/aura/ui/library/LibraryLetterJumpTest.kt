@@ -45,7 +45,7 @@ class LibraryLetterJumpTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = ApplicationProvider.getApplicationContext()
-        AtmosFilter.setEnabled(false)
+        app.container.atmosFilter.setEnabled(false)
         clearCaches()
         Prefs.knownLibraries = (VISIBLE + HIDDEN).map { LibraryRef(it, it, "music") }
         Prefs.hiddenLibraries = setOf(HIDDEN)
@@ -54,7 +54,7 @@ class LibraryLetterJumpTest {
     @After
     fun tearDown() {
         store.clear()
-        app.jellyfin.auth.clear()
+        app.container.auth.clear()
         Prefs.hiddenLibraries = emptySet()
         Prefs.knownLibraries = emptyList()
         clearCaches()
@@ -72,7 +72,7 @@ class LibraryLetterJumpTest {
     private fun assertJumpListsEveryRowOnce(kind: String) = runBlocking {
         MockWebServer().use { server ->
             server.dispatcher = JellyfinRows
-            app.jellyfin.auth.installSession(Session(server.url("/").toString(), "user", "Test", "token", "device"))
+            app.container.auth.installSession(Session(server.url("/").toString(), "user", "Test", "token", "device"))
             val model = model(kind)
             model.selectLetter(LETTER)
 

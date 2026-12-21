@@ -10,7 +10,6 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
-import com.hans.aura.data.ResumePoints
 import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
@@ -34,7 +33,7 @@ class PlayerConnectionResumeTest {
         val connection = PlayerConnection(app) { account }
         val track = Track(id = "song", name = "Song", durationMs = 180_000L)
         val livePosition = 42_000L
-        ResumePoints.save(account, track.id, 35_000L)
+        app.container.resumePoints.save(account, track.id, 35_000L)
         val engine = ExoPlayer.Builder(app).build()
         engine.setMediaItem(connection.toMediaItem(track, account.serverUrl), livePosition)
         var requestedStart: Long? = null

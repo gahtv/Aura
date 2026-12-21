@@ -1,5 +1,7 @@
-# Keep Retrofit's reflective service interface.
+# Keep Retrofit's reflective service interfaces.
 -keep interface com.hans.aura.data.JellyfinApi { *; }
+-keep interface com.hans.aura.data.navidrome.NavidromeApi { *; }
+-keep interface com.hans.aura.data.plex.PlexApi { *; }
 
 # Back-stack entries are persisted by class name (rememberNavBackStack uses a
 # reflective NavKey serializer), so keep the nav package intact.
@@ -24,6 +26,11 @@
 
 # Ktor server core/Netty loads optional JVM-only integrations reflectively on Android
 -keep class io.ktor.server.netty.** { *; }
+# Netty also ships code for newer JVMs (VarHandle, the Java 25 cleaner) in classes of
+# their own, which Android before 13 cannot load and never asks for. R8 must not merge or
+# inline them into the classes the mirror server uses: ART then rejects the whole class
+# with a VerifyError (Aura crashed on launch on Android 11).
+-keep class io.netty.** { *; }
 -dontwarn io.ktor.**
 -dontwarn io.netty.**
 -dontwarn org.slf4j.**

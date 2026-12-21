@@ -34,8 +34,8 @@ import androidx.tv.material3.MaterialTheme
 import com.hans.aura.R
 import com.hans.aura.ui.common.ConnectedAction
 import com.hans.aura.ui.common.ConnectedActions
-import com.hans.aura.ui.common.ContextMenuHost
 import com.hans.aura.ui.common.ContextMenus
+import com.hans.aura.ui.common.rememberAppContainer
 import com.hans.aura.ui.common.Dpad
 import com.hans.aura.ui.common.Edge
 import com.hans.aura.ui.common.FocusMaterializer
@@ -87,6 +87,7 @@ private fun QueueContent(player: PlayerConnection, onBack: () -> Unit, dispatch:
     val shuffle by player.shuffleEnabled.collectAsState()
     val repeatMode by player.repeatMode.collectAsState()
     val smart by player.smartShuffle.collectAsState()
+    val contextMenu = rememberAppContainer().contextMenu
 
     val empty = queue.isEmpty()
     val focus = playerFocus("queue")
@@ -103,7 +104,7 @@ private fun QueueContent(player: PlayerConnection, onBack: () -> Unit, dispatch:
     }
     val firstRow = displayQueue.firstOrNull()?.let { "row:${it.id}" }
     val entry = firstRow ?: "back"
-    val menuVisible = ContextMenuHost.current != null || ContextMenuHost.pickerTracks != null
+    val menuVisible = contextMenu.current != null || contextMenu.pickerTracks != null
     var modalOrigin by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     var focusedRow by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var cleared by remember { mutableStateOf(false) }
@@ -231,7 +232,7 @@ private fun QueueContent(player: PlayerConnection, onBack: () -> Unit, dispatch:
                     modifier = header("save"),
                     onClick = {
                         modalOrigin = "save" to null
-                        ContextMenuHost.openPicker(queue)
+                        contextMenu.openPicker(queue)
                     }
                 )
             }
@@ -299,9 +300,9 @@ private fun QueueContent(player: PlayerConnection, onBack: () -> Unit, dispatch:
                             if (focus.runtime != null) {
                                 val origin = if (focus.runtime.actualTarget() == focus.id(overflow)) overflow else row
                                 modalOrigin = origin to position
-                                ContextMenuHost.lastInvoker = null
+                                contextMenu.lastInvoker = null
                             }
-                            ContextMenuHost.open(
+                            contextMenu.open(
                                 ContextMenus.forQueueRow(
                                     player = player,
                                     index = entry.queueIndex,

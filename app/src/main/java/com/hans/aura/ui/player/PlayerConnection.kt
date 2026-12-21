@@ -5,7 +5,9 @@ import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import com.hans.aura.AuraApp
 import com.hans.aura.R
+import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.Session
 import com.hans.aura.model.Track
 import com.hans.aura.playback.PlaybackService
@@ -16,6 +18,7 @@ import com.hans.aura.player.controller.QueueItemLoader
 import com.hans.aura.player.controller.QueueRegistry
 import com.hans.aura.player.controller.ResumePolicy
 import com.hans.aura.player.controller.SleepTimer
+import com.hans.aura.ui.common.NavRequests
 import com.hans.aura.ui.common.UiText
 import com.hans.aura.util.PerfTrace
 import kotlinx.coroutines.CoroutineScope
@@ -54,11 +57,18 @@ class PlayerConnection(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /** The app graph's one-shot nav requests; the session effects observe these. */
+    private val navRequests: NavRequests =
+        (appContext as? AuraApp)?.container?.navRequests ?: NavRequests()
+
     /** mediaId -> full item (UI metadata, Atmos badge, lyrics, reporting). */
     private val registry = QueueRegistry()
     private val queueItemLoader = QueueItemLoader(scope, registry)
 
-    private val resumePolicy = ResumePolicy()
+    private val resumePoints: ResumePointStore =
+        (appContext as? AuraApp)?.container?.resumePoints ?: ResumePointStore()
+
+    private val resumePolicy = ResumePolicy(resumePoints)
 
     private val playback = PlaybackController(context)
 
@@ -114,6 +124,7 @@ class PlayerConnection(
         scope = scope,
         registry = registry,
         resumePolicy = resumePolicy,
+        resumePoints = resumePoints,
         autoplay = autoplay,
         playback = playback,
         sessionProvider = sessionProvider,
@@ -127,7 +138,8 @@ class PlayerConnection(
         onStartPlayTrace = { playWhenReady ->
             playStartTrace?.end()
             playStartTrace = if (playWhenReady) PerfTrace.begin(PerfTrace.PLAY_START) else null
-        }
+        },
+        navRequests = navRequests
     )
 
     /** True while the queue's upcoming items are in smart (least-played) order. */

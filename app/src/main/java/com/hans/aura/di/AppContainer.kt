@@ -22,6 +22,8 @@ import com.hans.aura.data.Prefs
 import com.hans.aura.data.ResumePointStore
 import com.hans.aura.data.ServerBackend
 import com.hans.aura.data.SmartPlaylists
+import com.hans.aura.data.ha.HomeAssistantClient
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.playback.AudioTap
 import com.hans.aura.playback.TrackWaveforms
 import com.hans.aura.remote.MirrorServer
@@ -256,6 +258,12 @@ class AppContainer(context: Context) {
     /** Decoded track shapes for the waveform seek bar; cleared when a session ends. */
     val waveforms: TrackWaveforms
 
+    /** Home Assistant REST/WebSocket client for AVR/TV volume bridging. */
+    val haClient: HomeAssistantClient
+
+    /** Capability-aware HA volume controller; never touches Media3 player.volume. */
+    val haVolumeController: HomeAssistantVolumeController
+
     init {
         Prefs.init(appContext)
         homeLayouts.load()
@@ -311,6 +319,10 @@ class AppContainer(context: Context) {
             "AURA_REPORT",
             "play-state reporting ${if (source.reportsPlayState) "on" else "off"} (source=${source.id})"
         )
+        haClient = HomeAssistantClient()
+        haVolumeController = HomeAssistantVolumeController(haClient)
+        // Non-blocking: connects on startup only when the saved settings are enabled.
+        haVolumeController.refreshConfig()
     }
 
     /** Switches the active [MusicSource] to [backend] and installs it in [MusicSources]. */

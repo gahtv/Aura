@@ -9,6 +9,8 @@ import com.hans.aura.data.AuthStore
 import com.hans.aura.data.JellyfinClient
 import com.hans.aura.data.MusicSources
 import com.hans.aura.data.Session
+import com.hans.aura.data.ha.HaVolumeState
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.data.jellyfinJson
 import com.hans.aura.data.toDomainItem
 import com.hans.aura.model.Track
@@ -21,9 +23,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
+import kotlin.coroutines.resume
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -67,6 +72,7 @@ internal data class SessionCapabilitiesRequest(
 class PlaybackRemote(
     private val jellyfin: JellyfinClient,
     private val player: Player,
+    private val haVolume: HomeAssistantVolumeController? = null,
     private val onPlayItems:
         (items: List<Track>, mode: Int, startMs: Long, startIndex: Int) -> Unit
 ) {
@@ -74,7 +80,8 @@ class PlaybackRemote(
     private val queueItemPermits = Semaphore(QUEUE_ITEM_PARALLELISM)
     private val main = Handler(Looper.getMainLooper())
     private var ws: WebSocket? = null
-    private var client: OkHttpClient? = null
+    @Volatile private var client: OkHttpClient? = null
+    private val capabilitiesPublishRequests = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
         if (MusicSources.current?.reportsPlayState == false) return
@@ -93,13 +100,50 @@ class PlaybackRemote(
                     ws?.send(buildJsonObject { put("MessageType", "KeepAlive") }.toString())
                 }
             }
+            launch {
+                // Single serialized capabilities publisher shared by WebSocket
+                // onOpen and HA volume state updates. Coalesces bursts while a
+                // POST is in flight so an earlier reset can never overtake a
+                // later hydrated capability list on the server.
+                for (trigger in capabilitiesPublishRequests) {
+                    postCapabilities(session)
+                }
+            }
+            launch {
+                // If the HA volume bridge is toggled or entity capabilities
+                // hydrate/change (e.g. target switch), re-advertise capabilities
+                // so Jellyfin clients see the exact volume commands we support.
+                val volume = haVolume ?: return@launch
+                var advertised: Set<String> = advertisedVolumeCommands(
+                    volume.isJellyfinBridgeActive(),
+                    volume.state.value
+                ).toSet()
+                volume.state.collect { state ->
+                    val next = advertisedVolumeCommands(
+                        volume.isJellyfinBridgeActive() && state.bridgeJellyfinVolume,
+                        state
+                    ).toSet()
+                    if (next != advertised) {
+                        advertised = next
+                        AuraLog.i(AuraTag.REMOTE, "ha volume commands=$next; refreshing capabilities")
+                        requestCapabilitiesPublish()
+                    }
+                }
+            }
             connectWithRetry(session)
         }
     }
 
+    private fun requestCapabilitiesPublish() {
+        capabilitiesPublishRequests.trySend(Unit)
+    }
+
     /** Raw POST — the Retrofit path didn't bind capabilities reliably on Jellyfin 12. */
-    private fun postCapabilities(session: Session) {
-        val body = jellyfinJson.encodeToString(SessionCapabilitiesRequest())
+    private suspend fun postCapabilities(session: Session) {
+        val http = client ?: return
+        val volume = haVolume
+        val bridgeActive = volume?.isJellyfinBridgeActive() == true
+        val body = capabilitiesJson(bridgeActive, volume?.state?.value)
         val req = Request.Builder()
             .url("${session.serverUrl.trimEnd('/')}/Sessions/Capabilities/Full")
             .header(
@@ -108,17 +152,27 @@ class PlaybackRemote(
             )
             .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
             .build()
-        val http = client ?: return
-        http.newCall(req).enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
-                AuraLog.w(AuraTag.REMOTE, "capabilities failed: ${e.message}")
-            }
+        val call = http.newCall(req)
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            try {
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        AuraLog.w(AuraTag.REMOTE, "capabilities failed: ${e.message}")
+                        if (cont.isActive) cont.resume(Unit)
+                    }
 
-            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                AuraLog.i(AuraTag.REMOTE, "capabilities posted: ${response.code}")
-                response.close()
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        AuraLog.i(AuraTag.REMOTE, "capabilities posted: ${response.code}")
+                        response.close()
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                })
+            } catch (e: Exception) {
+                AuraLog.w(AuraTag.REMOTE, "capabilities enqueue failed: ${e.message}")
+                if (cont.isActive) cont.resume(Unit)
             }
-        })
+        }
     }
 
     private suspend fun connectWithRetry(session: Session) {
@@ -161,7 +215,7 @@ class PlaybackRemote(
                     put("MessageType", "SessionsStart")
                     put("Data", "0,1500,3000")
                 }.toString())
-                postCapabilities(session)
+                requestCapabilitiesPublish()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -180,7 +234,7 @@ class PlaybackRemote(
         })
     }
 
-    private fun handle(text: String) {
+    internal fun handle(text: String) {
         val obj = runCatching { jellyfinJson.decodeFromString<JsonObject>(text) }
             .onFailure { e ->
                 // Best-effort WS frame decode: ignore malformed frames without tearing down the socket.
@@ -304,11 +358,33 @@ class PlaybackRemote(
                         AuraLog.i(AuraTag.REMOTE, "remote set shuffle: $enabled")
                         onMainThread { player.shuffleModeEnabled = enabled }
                     }
-                    // Volume is deliberately not remote-controllable: the AVR owns level
-                    // and the bitstream must stay at unity gain. Ignore (and say so in
-                    // logcat) instead of silently applying a remote attenuation.
-                    "SetVolume", "VolumeUp", "VolumeDown" ->
-                        AuraLog.i(AuraTag.REMOTE, "remote $name ignored (volume is AVR-controlled)")
+                    // Volume is never applied to Media3 player.volume (unity gain is
+                    // preserved); it is bridged to Home Assistant only while the
+                    // opt-in Jellyfin bridge is active. Otherwise log-and-drop.
+                    "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute" -> {
+                        val volume = haVolume
+                        if (volume?.isJellyfinBridgeActive() == true) {
+                            when (name) {
+                                "SetVolume" -> {
+                                    val raw = arg("Volume")?.trim()?.toFloatOrNull()
+                                    if (raw != null && raw.isFinite()) {
+                                        val level = (raw / 100f).coerceIn(0f, 1f)
+                                        AuraLog.i(AuraTag.REMOTE, "remote set volume: $level")
+                                        volume.setVolume(level)
+                                    } else {
+                                        AuraLog.w(AuraTag.REMOTE, "remote SetVolume ignored: bad args=$args")
+                                    }
+                                }
+                                "VolumeUp" -> volume.volumeUp()
+                                "VolumeDown" -> volume.volumeDown()
+                                "ToggleMute" -> volume.toggleMute()
+                                "Mute" -> volume.setMute(true)
+                                "Unmute" -> volume.setMute(false)
+                            }
+                        } else {
+                            AuraLog.i(AuraTag.REMOTE, "remote $name ignored (volume is AVR-controlled)")
+                        }
+                    }
                 }
             }
         }
@@ -338,6 +414,7 @@ class PlaybackRemote(
      * service and keep the process's network stack alive.
      */
     fun stop() {
+        capabilitiesPublishRequests.close()
         scope.cancel()
         // Best-effort teardown: socket may already be closed or failed during service destroy.
         runCatching { ws?.close(1001, "app closing") }
@@ -357,5 +434,41 @@ class PlaybackRemote(
         const val MODE_REPLACE = 0        // Replace queue, start at first item
         const val MODE_INSERT_NEXT = 1    // Insert after the current track ("Play Next")
         const val MODE_APPEND_END = 2     // Append at the end of the queue ("Play Last")
+        private val BASE_COMMANDS = listOf(
+            "Play", "Playstate", "DisplayMessage", "SetRepeatMode", "SetShuffleQueue"
+        )
+
+        /** Volume commands the bridged HA entity can actually handle. */
+        internal fun advertisedVolumeCommands(
+            bridgeActive: Boolean,
+            state: HaVolumeState?
+        ): List<String> {
+            if (!bridgeActive || state == null || !state.bridgeJellyfinVolume) return emptyList()
+            return buildList {
+                if (state.supportsSet) {
+                    add("SetVolume")
+                    add("VolumeUp")
+                    add("VolumeDown")
+                } else if (state.supportsStep) {
+                    add("VolumeUp")
+                    add("VolumeDown")
+                }
+                if (state.supportsMute) {
+                    add("ToggleMute")
+                    add("Mute")
+                    add("Unmute")
+                }
+            }
+        }
+
+        /** Jellyfin `Sessions/Capabilities/Full` body; volume commands only when the HA bridge is active. */
+        internal fun capabilitiesJson(
+            bridgeActive: Boolean,
+            state: HaVolumeState? = null
+        ): String = jellyfinJson.encodeToString(
+            SessionCapabilitiesRequest(
+                supportedCommands = BASE_COMMANDS + advertisedVolumeCommands(bridgeActive, state)
+            )
+        )
     }
 }

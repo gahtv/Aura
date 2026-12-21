@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import com.hans.aura.data.ha.HomeAssistantVolumeController
 import com.hans.aura.remote.MirrorServer
 import com.hans.aura.ui.AppIntents
 import com.hans.aura.ui.AppRoot
@@ -20,6 +21,7 @@ import com.hans.aura.ui.screensaver.IdleScreensaver
 import com.hans.aura.ui.theme.AuraTheme
 
 class MainActivity : ComponentActivity() {
+    private val capturedVolumeKeys = mutableSetOf<Int>()
     private val focusRuntime = FocusRuntime()
     private val screensaver = IdleScreensaver()
 
@@ -71,7 +73,13 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // First of all: the key that ends the screensaver does nothing else, so
         // neither its press nor its release can move focus underneath.
-        screensaver.onKey(event, (application as AuraApp).container.player.value)?.let { return it }
+        screensaver.onKey(event, (application as AuraApp).container.player.value)?.let { handled ->
+            if (handled) return true
+            // Screensaver left the key to the platform (e.g. volume keys). Give
+            // opt-in Home Assistant volume key capture a chance to consume it
+            // without waking the screensaver or leaking to the screen underneath.
+            return dispatchCapturedVolumeKey(event)
+        }
         return if (BuildConfig.DEBUG) {
             FocusTrace.withKey(event) { focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) } }
         } else focusRuntime.dispatch(event) { dispatchLegacyFocusEvent(event) }
@@ -79,11 +87,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) capturedVolumeKeys.clear()
         if (BuildConfig.DEBUG) FocusTrace.window(hasFocus)
         focusRuntime.windowActive(hasFocus)
     }
 
     override fun onDestroy() {
+        capturedVolumeKeys.clear()
         focusRuntime.close()
         super.onDestroy()
     }
@@ -95,8 +105,68 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
+        if (dispatchCapturedVolumeKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
+
+    private fun dispatchCapturedVolumeKey(event: KeyEvent): Boolean {
+        // Opt-in hardware volume key capture (HA bridge); off by default so the
+        // OS/CEC passthrough keeps owning the volume keys.
+        val ha = (application as? AuraApp)?.container?.haVolumeController
+        return handleCapturedVolumeKey(event, ha, capturedVolumeKeys)
+    }
+}
+
+internal fun handleCapturedVolumeKey(
+    event: KeyEvent,
+    ha: HomeAssistantVolumeController?,
+    capturedVolumeKeys: MutableSet<Int>
+): Boolean {
+    val isStepKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+        event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+    val isMuteKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+    if (!isStepKey && !isMuteKey) return false
+
+    when (event.action) {
+        KeyEvent.ACTION_DOWN -> {
+            val alreadyCaptured = event.keyCode in capturedVolumeKeys
+            if (event.repeatCount > 0) {
+                // A held key belongs to whoever saw the initial press; never
+                // hand repeats to the platform mid-hold.
+                if (!alreadyCaptured) return false
+                if (isStepKey && ha?.canHandleVolumeStep() == true) {
+                    if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
+                }
+                return true
+            }
+            if (ha == null) {
+                capturedVolumeKeys.remove(event.keyCode)
+                return false
+            }
+            val canHandle = if (isStepKey) {
+                ha.canHandleVolumeStep()
+            } else {
+                ha.canHandleMute()
+            }
+            if (!canHandle) {
+                // Fresh press is uncaptured: drop any stale ownership from a
+                // missed release so this hold cannot split across owners.
+                capturedVolumeKeys.remove(event.keyCode)
+                return false
+            }
+            if (isStepKey) {
+                if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) ha.volumeUp() else ha.volumeDown()
+            } else {
+                ha.toggleMute()
+            }
+            capturedVolumeKeys.add(event.keyCode)
+            return true
+        }
+        KeyEvent.ACTION_UP -> {
+            if (capturedVolumeKeys.remove(event.keyCode)) return true
+        }
+    }
+    return false
 }
 
 /**

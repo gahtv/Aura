@@ -5,8 +5,9 @@ import com.hans.aura.ui.player.PlayerConnection
 
 /**
  * Keys that act on the music and not on the screen: they leave a screensaver up.
- * Transport keys act on the app's player ([handleTransportKey]); the rest go to the
- * platform, which controls the volume, exactly as on any other screen.
+ * Transport keys act on the app's player ([handleTransportKey]); volume keys go to
+ * the platform unless the Home Assistant bridge captures them (opt-in, see
+ * [isVolumeKey] / `handleCapturedVolumeKey`); the rest go to the platform.
  */
 internal fun isPlaybackKey(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_MEDIA_PLAY,
@@ -18,6 +19,14 @@ internal fun isPlaybackKey(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_MEDIA_REWIND,
     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
     KeyEvent.KEYCODE_HEADSETHOOK,
+    KeyEvent.KEYCODE_VOLUME_UP,
+    KeyEvent.KEYCODE_VOLUME_DOWN,
+    KeyEvent.KEYCODE_VOLUME_MUTE -> true
+    else -> false
+}
+
+/** Hardware volume keys, which the Home Assistant bridge can capture (opt-in). */
+internal fun isVolumeKey(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_VOLUME_UP,
     KeyEvent.KEYCODE_VOLUME_DOWN,
     KeyEvent.KEYCODE_VOLUME_MUTE -> true

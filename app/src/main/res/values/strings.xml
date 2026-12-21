@@ -536,4 +536,64 @@
         <item quantity="one">%1$d track matches</item>
         <item quantity="other">%1$d tracks match</item>
     </plurals>
+
+    <!-- Home Assistant volume bridge: settings section -->
+    <string name="ha_settings_title">Home Assistant volume</string>
+    <string name="ha_settings_subtitle">Drive your AVR, soundbar, or TV via Home Assistant while keeping Atmos passthrough at 100%.</string>
+    <string name="ha_enable_title">Enable Home Assistant volume</string>
+    <string name="ha_enable_subtitle">Volume changes route through the Home Assistant entity selected below.</string>
+    <string name="ha_server_row">Server &amp; token</string>
+    <string name="ha_server_not_configured">Not configured</string>
+    <string name="ha_device_row">Target device</string>
+    <string name="ha_device_none">None — pick a volume-capable media player</string>
+    <string name="ha_tag_set">Set</string>
+    <string name="ha_tag_step">Step</string>
+    <string name="ha_tag_mute">Mute</string>
+    <string name="ha_step_row">Volume step</string>
+    <string name="ha_step_subtitle">Per-press change for entities with absolute volume control. Press OK to cycle.</string>
+    <string name="ha_bridge_row">Bridge Jellyfin remote volume</string>
+    <string name="ha_bridge_subtitle">Forward Jellyfin remote SetVolume / VolumeUp / VolumeDown / Mute commands to Home Assistant.</string>
+    <string name="ha_quick_test">Quick test</string>
+    <string name="ha_advanced_row">Advanced</string>
+    <string name="ha_advanced_subtitle">TV remote key capture and the Now Playing volume button.</string>
+    <string name="ha_advanced_hide">Hide</string>
+    <string name="ha_advanced_show">Show</string>
+    <string name="ha_capture_keys_title">Capture TV remote volume keys</string>
+    <string name="ha_capture_keys_subtitle">Off by default so your TV remote keeps direct HDMI-CEC control. Turn on to route hardware volume keys through Home Assistant.</string>
+    <string name="ha_np_volume_title">Show volume button on Now Playing</string>
+    <string name="ha_np_volume_subtitle">Adds a volume control button to the Now Playing transport bar.</string>
+    <string name="ha_status_connected">Connected</string>
+    <string name="ha_status_error">Error</string>
+    <string name="ha_status_offline">Offline</string>
+
+    <!-- Home Assistant credentials dialog -->
+    <string name="ha_credentials_title">Home Assistant server</string>
+    <string name="ha_credentials_hint">Create a long-lived access token under Home Assistant → your profile → Security.</string>
+    <string name="ha_credentials_url_placeholder">http://homeassistant.local:8123</string>
+    <string name="ha_credentials_token_placeholder">Access token</string>
+    <string name="ha_credentials_save">Save &amp; test</string>
+    <string name="ha_credentials_testing">Testing…</string>
+    <string name="ha_credentials_saved">Connected — credentials saved.</string>
+    <!-- %1$s is a sanitized, tag-stripped snippet of the failure message -->
+    <string name="ha_credentials_failed_detail">Could not reach Home Assistant: %1$s</string>
+    <string name="ha_credentials_failed">Could not reach Home Assistant.</string>
+
+    <!-- Home Assistant entity picker dialog -->
+    <string name="ha_picker_title">Choose a device</string>
+    <string name="ha_picker_subtitle">Volume-capable media_player entities on this Home Assistant server.</string>
+    <string name="ha_picker_not_configured">Configure the server URL and access token first.</string>
+    <string name="ha_picker_loading">Loading devices…</string>
+    <string name="ha_picker_failed">Could not load devices from Home Assistant. Check the server and try again.</string>
+    <string name="ha_picker_empty">No volume-capable media players found.</string>
+
+    <!-- Volume HUD pill and volume dialog (shared) -->
+    <string name="volume_muted">Muted</string>
+    <string name="volume_title">Volume</string>
+    <string name="volume_step_down">Vol −</string>
+    <string name="volume_step_up">Vol +</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="volume_dialog_hint">Arrows change volume · OK mutes · Back closes</string>
+    <string name="volume_dialog_hint_no_mute">Arrows change volume · Back closes</string>
+    <string name="volume_dialog_hint_mute_only">OK toggles mute · Back closes</string>
 </resources>

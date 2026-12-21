@@ -48,6 +48,7 @@ import com.hans.aura.ui.common.CoordinatedFocusScope
 import com.hans.aura.ui.common.DestinationFocusGate
 import com.hans.aura.ui.common.LocalArtworkCorners
 import com.hans.aura.ui.common.LocalArtworkSource
+import com.hans.aura.ui.common.VolumeHudOverlay
 import com.hans.aura.ui.common.LocalArtworkTransition
 import com.hans.aura.ui.common.LocalArtworkVisibility
 import com.hans.aura.ui.common.LocalAppContainer
@@ -73,6 +74,7 @@ import com.hans.aura.ui.shell.rememberRailPlayback
 import com.hans.aura.ui.shell.switchSession
 import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraSizes
+import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.Canvas
 
 /**
@@ -290,6 +292,15 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
                         }
 
                         IdleScreensaverHost(app, player, screensaver) { nav.topEntry }
+                        // Above the screensaver host: captured hardware volume keys (HA bridge)
+                        // pop the pill over the in-app screensaver too, instead of vanishing
+                        // behind it. Still under the pairing prompt.
+                        VolumeHudOverlay(
+                            app.container.haVolumeController,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = AuraSpacing.lg, end = AuraSpacing.xxl)
+                        )
                         MirrorPairingHost()
                     }
                 }

@@ -26,6 +26,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
@@ -61,6 +63,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
 
 @OptIn(ExperimentalTestApi::class)
@@ -298,6 +301,60 @@ class LyricsEmptyStateTest {
             seek(41_000)
             next.assertIsFocused()
         }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real text heights.
+    fun noLineMovesWhenTheFollowedOneLightsUp() =
+        withCoordinatedLyrics(List(20) { TimedLyricLine(it * 5000L, "Line $it") }, playing = true) { _, seek ->
+            seek(40_000)
+            compose.mainClock.advanceTimeBy(2_000)
+            // Line 9 is due at 45 s: the list has already scrolled to it, line 8 is still lit.
+            seek(44_500)
+            compose.mainClock.advanceTimeBy(2_000)
+            fun tops() = (7..9).map { rowTop("Line $it") }
+            val resting = tops()
+
+            compose.mainClock.autoAdvance = false
+            seek(45_000)
+            repeat(60) { frame ->
+                compose.mainClock.advanceTimeByFrame()
+                tops().zip(resting).forEach { (now, before) -> assertEquals("frame $frame", before, now, 0.6f) }
+            }
+            compose.mainClock.autoAdvance = true
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun breakDotsClosingAboveDoNotMoveTheFollowedLine() =
+        withCoordinatedLyrics(List(6) { TimedLyricLine(it * 5000L, "Line $it", endMs = (it + 1) * 5000L) } +
+            List(6) { TimedLyricLine(60_000L + it * 5000L, "Late $it") }, playing = true) { _, seek ->
+            seek(50_000)
+            compose.mainClock.advanceTimeBy(2_000)
+            compose.onNodeWithTag("lyric_break").assertIsDisplayed()
+            seek(59_500)
+            compose.mainClock.advanceTimeBy(2_000)
+            val slot = rowTop("Late 0")
+
+            compose.mainClock.autoAdvance = false
+            seek(60_000)
+            repeat(60) { frame ->
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals("frame $frame", slot, rowTop("Late 0"), 0.6f)
+            }
+            compose.mainClock.autoAdvance = true
+        }
+
+    @Test
+    fun lyricsGrowFromTheirAlignedEdge() {
+        assertEquals(0f, lyricScaleOrigin(TextAlign.Start, LayoutDirection.Ltr).pivotFractionX, 0f)
+        assertEquals(1f, lyricScaleOrigin(TextAlign.Start, LayoutDirection.Rtl).pivotFractionX, 0f)
+        assertEquals(1f, lyricScaleOrigin(TextAlign.End, LayoutDirection.Ltr).pivotFractionX, 0f)
+        assertEquals(0.5f, lyricScaleOrigin(TextAlign.Center, LayoutDirection.Ltr).pivotFractionX, 0f)
+    }
+
+    /** Top of the whole row, which the drawn size of its text does not change. */
+    private fun rowTop(text: String): Float =
+        compose.onNode(hasText(text)).getUnclippedBoundsInRoot().top.value
 
     @Test
     fun downOnLastLyricRevealsCreditsAndKeepsFocus() =

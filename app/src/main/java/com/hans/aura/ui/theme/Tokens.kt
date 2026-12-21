@@ -1,5 +1,8 @@
 package com.hans.aura.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.graphics.Color
@@ -21,6 +24,21 @@ object AuraMotion {
     const val lyricBreakBreathMs = 1200
     const val lyricBreakBreathScale = 1.15f
     const val lyricBreakDimAlpha = 0.3f
+
+    /** Lyrics: a resting line is drawn at 22sp size and dimmed; the lit one at its full 28sp. */
+    const val lyricRestScale = 22f / 28f
+    const val lyricRestAlpha = 0.45f
+
+    /** Share of the lyrics height over which lines dissolve at the top and bottom edges. */
+    const val lyricEdgeFade = 0.15f
+
+    /** Light passing from one lyric line to the next: most of it lands at once, then it settles. */
+    fun <T> lyricHighlight(): TweenSpec<T> = tween(600, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
+
+    /** The list easing to the next line; as long as the head start the scroll gets on the highlight. */
+    fun <T> lyricScroll(): TweenSpec<T> =
+        tween(lyricScrollMs, easing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f))
+    const val lyricScrollMs = 600
 }
 
 /**
@@ -141,6 +159,7 @@ object AuraTypography {
     val titleSmall: TextUnit = 20.sp
     val title: TextUnit = 22.sp
     val headline: TextUnit = 28.sp
+    val headlineLineHeight: TextUnit = 34.sp
     val displaySmall: TextUnit = 34.sp
     val display: TextUnit = 40.sp
 

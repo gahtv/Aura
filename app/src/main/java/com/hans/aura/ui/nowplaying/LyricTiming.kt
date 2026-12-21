@@ -104,8 +104,8 @@ internal object LyricsTiming {
      */
     const val HIGHLIGHT_LEAD_MS = 150L
 
-    /** The list starts scrolling this much before a line lights up: the scroll animation takes about as long. */
-    const val SCROLL_LEAD_MS = 600L
+    /** The list starts scrolling this much before a line lights up, so it arrives as the line does. */
+    const val SCROLL_LEAD_MS = AuraMotion.lyricScrollMs.toLong()
 
     /** The clock the highlight follows: playback, the timing corrections and the lead. */
     fun highlightPosition(playbackMs: Long, offsetMs: Long): Long =
@@ -238,6 +238,7 @@ internal fun KaraokeLine(
     secondaryVoice: Boolean = false,
     fontSize: TextUnit = AuraTypography.headline,
     fontWeight: FontWeight? = FontWeight.SemiBold,
+    lineHeight: TextUnit = TextUnit.Unspecified,
     modifier: Modifier = Modifier,
     fills: (Long) -> List<KaraokeFill> = { karaokeFills(line, it, nextLineStartMs) }
 ) {
@@ -252,6 +253,7 @@ internal fun KaraokeLine(
         color = TextSecondary,
         fontSize = fontSize,
         fontWeight = fontWeight,
+        lineHeight = lineHeight,
         textAlign = alignment,
         onTextLayout = { layout = it },
         modifier = modifier.fillMaxWidth().drawWithContent {

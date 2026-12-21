@@ -173,6 +173,7 @@ fun AppRoot(screensaver: IdleScreensaver = remember { IdleScreensaver() }) {
                                         showRail = showRail,
                                         insetContent = false,
                                         backFocusesRail = backFocusesRail,
+                                        onBackToHome = nav::resetToHome,
                                         allowSpatialRailEntry = nav.top != Screen.Home,
                                         selected = RailDestination.forStack(nav.stack),
                                         playback = rememberRailPlayback(player, SourceQueries.session()?.serverUrl),

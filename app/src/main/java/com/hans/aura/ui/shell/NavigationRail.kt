@@ -154,6 +154,7 @@ internal fun NavigationRailLayout(
     onSelect: (RailDestination) -> Unit,
     insetContent: Boolean = true,
     backFocusesRail: Boolean = false,
+    onBackToHome: (() -> Unit)? = null,
     artworkTransition: SharedTransitionScope? = null,
     shareRailArtwork: Boolean = false,
     railReturnFrom: StackEntry? = null,
@@ -196,6 +197,46 @@ internal fun NavigationRailLayout(
         if (explicitRailEntry == null) selectedFocus.requestFocus()
         else explicitRailEntry.allow(runtime?.actualTarget()) { selectedFocus.requestFocus() }
     }
+    val returnToContent: () -> Boolean = {
+        val origin = explicitRailEntry?.returnTarget
+        if (railScope != null) runtime?.railFocused(railScope, false)
+        val restoring = runtime?.returnFromRail(origin) {
+            if (!contentFocus.requestFocus() && railScope != null) {
+                runtime.railFocused(railScope, true)
+            }
+        } == true
+        val returned = restoring || contentFocus.requestFocus()
+        if (!returned && railScope != null) runtime?.railFocused(railScope, true)
+        returned
+    }
+    // BACK on the rail of another top-level screen goes Home, so BACK alone
+    // still reaches the screen that exits the app. Focus follows once Home is up.
+    var returnAfterHome by remember { mutableStateOf(false) }
+    LaunchedEffect(returnAfterHome, backFocusesRail, showRail) {
+        if (!returnAfterHome) return@LaunchedEffect
+        // Another rail selection or a screen without the rail made the request stale.
+        if (backFocusesRail || !showRail) {
+            returnAfterHome = false
+            return@LaunchedEffect
+        }
+        try {
+            withFrameNanos { }
+            // Hand focus over only if it is still on the rail: Home's own recovery
+            // or a modal may have taken it during that frame.
+            if (runtime == null || (runtime.canEnterRail() && runtime.actualTarget()?.scope == railScope)) {
+                returnToContent()
+            }
+        } finally {
+            returnAfterHome = false
+        }
+    }
+    val backFromRail: () -> Boolean = {
+        if (backFocusesRail && onBackToHome != null) {
+            returnAfterHome = true
+            onBackToHome()
+            true
+        } else false
+    }
     Box(Modifier.fillMaxSize()) {
         // Reserve only the icon column. Expansion overlays the page so it
         // doesn't remeasure the lists or move the focused content under the cursor.
@@ -234,18 +275,8 @@ internal fun NavigationRailLayout(
                     runtime = runtime,
                     railScope = railScope,
                     onSelect = onSelect,
-                    onReturnToContent = {
-                        val origin = explicitRailEntry?.returnTarget
-                        if (railScope != null) runtime?.railFocused(railScope, false)
-                        val restoring = runtime?.returnFromRail(origin) {
-                            if (!contentFocus.requestFocus() && railScope != null) {
-                                runtime.railFocused(railScope, true)
-                            }
-                        } == true
-                        val returned = restoring || contentFocus.requestFocus()
-                        if (!returned && railScope != null) runtime?.railFocused(railScope, true)
-                        returned
-                    }
+                    onBack = backFromRail,
+                    onReturnToContent = returnToContent
                 )
             }
         }
@@ -288,6 +319,7 @@ private fun NavigationRail(
     explicitRailEntry: RailEntryPermission?,
     runtime: FocusRuntime?,
     railScope: ScopeId?,
+    onBack: () -> Boolean,
     onReturnToContent: () -> Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -302,6 +334,7 @@ private fun NavigationRail(
     val labelAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
     BackHandler(enabled = expanded && active) {
+        if (onBack()) return@BackHandler
         if (!onReturnToContent() && explicitRailEntry == null) {
             if (com.hans.aura.BuildConfig.DEBUG) {
                 FocusTrace.because("cleared_failed_rail_return") { focusManager.clearFocus() }

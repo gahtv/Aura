@@ -203,6 +203,9 @@ private fun TransportBarContent(
                 player.next()
             }
         }
+        // With the volume button there are six toggles: at the usual gap they are wider than
+        // the column, and the last one gets squeezed.
+        val toggleGap = if (showVolumeButton && onOpenVolume != null) AuraSpacing.sm else AuraSpacing.lg
         Spacer(Modifier.height(if (waveformMode) AuraSpacing.xs else AuraSpacing.md))
         Row(
             Modifier.fillMaxWidth(),
@@ -217,7 +220,7 @@ private fun TransportBarContent(
             ) {
                 player.setShuffle(!shuffleEnabled)
             }
-            Spacer(Modifier.width(AuraSpacing.lg))
+            Spacer(Modifier.width(toggleGap))
             TransportIconButton(
                 icon = if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
                 label = when (repeatMode) {
@@ -231,7 +234,7 @@ private fun TransportBarContent(
                 player.setRepeat(nextRepeatMode(repeatMode))
             }
             if (onToggleFavorite != null) {
-                Spacer(Modifier.width(AuraSpacing.lg))
+                Spacer(Modifier.width(toggleGap))
                 // Heart for the CURRENT track: filled accent when liked.
                 TransportHeartButton(
                     favorite = favorite,
@@ -240,7 +243,7 @@ private fun TransportBarContent(
                 )
             }
             onRadio?.let { radio ->
-                Spacer(Modifier.width(AuraSpacing.lg))
+                Spacer(Modifier.width(toggleGap))
                 // Track radio: same loud focus language as the top-row control
                 // buttons, sat in the transport row next to the heart. No
                 // `active` state — pressing it starts a new mix, it is not a
@@ -248,7 +251,7 @@ private fun TransportBarContent(
                 NpControlButton(label = stringResource(R.string.action_radio), modifier = focusModifier("radio"), onClick = radio)
             }
             onToggleDimMode?.let { toggleDim ->
-                Spacer(Modifier.width(AuraSpacing.lg))
+                Spacer(Modifier.width(toggleGap))
                 TransportIconButton(
                     icon = R.drawable.ic_bedtime,
                     label = stringResource(R.string.np_dim_mode),
@@ -261,7 +264,7 @@ private fun TransportBarContent(
             // Home Assistant volume: opens the interactive volume overlay.
             // Muted state switches the glyph so the button itself reads loud.
             if (showVolumeButton && onOpenVolume != null) {
-                Spacer(Modifier.width(AuraSpacing.lg))
+                Spacer(Modifier.width(toggleGap))
                 TransportIconButton(
                     icon = if (volumeMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
                     label = stringResource(R.string.volume_title),

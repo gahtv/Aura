@@ -11,15 +11,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -35,13 +32,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import com.hans.aura.R
 import com.hans.aura.data.KaraokeFill
 import com.hans.aura.data.LyricAdlib
 import com.hans.aura.data.LyricBreak
@@ -84,7 +84,7 @@ internal fun rememberLyricCursor(
         val position = effectivePosition()
         val activeBreak = breaks.firstOrNull { position in it }
         val lineIndex = computeCurrentLine(lines, position)
-        // A break owns the clock: nothing else highlights while the dots run.
+        // A break owns the clock: nothing else highlights while the notes run.
         val overlapping = if (activeBreak == null) computeOverlappingLines(lines, position, lineIndex, overlapEnds) else emptySet()
         val next = lineIndex + 1
         val pending = next.takeIf {
@@ -116,7 +116,7 @@ internal object LyricsTiming {
         if (playing) highlightMs + SCROLL_LEAD_MS else highlightMs
 }
 
-/** The row the list keeps at its anchor. During a break the dots take the current line's slot. */
+/** The row the list keeps at its anchor. During a break the notes take the current line's slot. */
 internal fun followRow(rows: List<LyricRow>, cursor: LyricCursor): Int =
     cursor.activeBreak?.let { rows.indexOf(LyricRow.Break(it)) }
         ?: cursor.pendingLine?.let { rows.indexOf(LyricRow.Line(it)) }
@@ -177,12 +177,12 @@ internal fun computeOverlappingLines(
 }
 
 /**
- * Three dots holding the current-line slot through an instrumental break.
+ * Three music notes holding the current-line slot through an instrumental break.
  * They light up one by one as the break runs out and breathe while they wait;
  * the row collapses to nothing when no break is active.
  */
 @Composable
-internal fun LyricBreakDots(
+internal fun LyricBreakNotes(
     visible: Boolean,
     progress: () -> Float,
     alignment: Alignment.Horizontal,
@@ -210,24 +210,26 @@ internal fun LyricBreakDots(
             horizontalArrangement = Arrangement.spacedBy(AuraSpacing.sm, alignment),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            repeat(BREAK_DOTS) { dot ->
-                Box(
-                    Modifier
-                        .size(AuraSizes.lyricBreakDot)
+            repeat(BREAK_NOTES) { note ->
+                Icon(
+                    painterResource(R.drawable.ic_music_note),
+                    contentDescription = null,
+                    tint = TextPrimary,
+                    modifier = Modifier
+                        .size(AuraSizes.lyricBreakNote)
                         .graphicsLayer {
                             scaleX = breath
                             scaleY = breath
-                            val lit = (progress() * BREAK_DOTS - dot).coerceIn(0f, 1f)
+                            val lit = (progress() * BREAK_NOTES - note).coerceIn(0f, 1f)
                             alpha = AuraMotion.lyricBreakDimAlpha + (1f - AuraMotion.lyricBreakDimAlpha) * lit
                         }
-                        .background(TextPrimary, CircleShape)
                 )
             }
         }
     }
 }
 
-private const val BREAK_DOTS = 3
+private const val BREAK_NOTES = 3
 
 @Composable
 internal fun KaraokeLine(

@@ -301,7 +301,7 @@ class TtmlLyricsTest {
     }
 
     @Test
-    fun `intro dots end when a backing vocal is cued before its lead`() {
+    fun `intro notes end when a backing vocal is cued before its lead`() {
         val lines = parse("""
             <p begin="12s"><span begin="12s">Lead</span>
                 <span ttm:role="x-bg" begin="11.5s" end="13.4s"><span begin="11.6s">La</span><span begin="11.8s">la</span></span>

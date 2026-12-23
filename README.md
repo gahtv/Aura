@@ -56,7 +56,7 @@ An optional visualizer (Settings > Visualizer) adds spectrum bars or waves in th
 of the artwork, or turns the seek bar into the waveform of the whole track.
 Lyrics are synced from your server (Jellyfin cues/LRC/TTML, Navidrome OpenSubsonic
 lyrics, or Plex sidecar lyric streams), with karaoke-style word highlighting, duet
-colours, translations beneath the lead line, instrumental-break dots and a per-track
+colours, translations beneath the lead line, instrumental-break notes and a per-track
 timing nudge. Online lookup via [LRCLIB](https://lrclib.net) is available and off by
 default.
 

@@ -172,7 +172,7 @@ Report correctness bugs before style issues:
 - Changes must keep the rules in [docs/LYRICS.md](docs/LYRICS.md). Translation pairing
   uses adjacent source rows before sorting and clamping, and only the first follower
   pairs. Breaks need a gap of at least 4 s after every earlier vocal. Unsynced lyrics
-  get no break dots.
+  get no break notes.
 - Parser changes need tests in `LyricsStoreTest`, `TtmlLyricsTest` or `LyricBreaksTest`.
 
 ## Conventions to enforce

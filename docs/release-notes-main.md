@@ -81,9 +81,9 @@ of their original releases, including the checks reported at the time.
   shown beneath the lead. This applies to raw LRC (including LRCLIB) and Jellyfin
   structured lines with `Start`; cue-only lines and explicit different-voice replies
   remain separate. Repeated-stamp copies retain their translations.
-- Three breathing dots fill during synced intros and known instrumental gaps of at
+- Three breathing music notes fill during synced intros and known instrumental gaps of at
   least 4 seconds. Blank timestamp rows mark the previous line's end instead of
-  rendering empty rows. Without explicit line ends, only intro dots can be inferred;
+  rendering empty rows. Without explicit line ends, only intro notes can be inferred;
   no outro is guessed. See [lyrics formats and timing](LYRICS.md).
 
 ## TV polish

@@ -327,7 +327,7 @@ internal fun LyricsPane(
                     if (row is LyricRow.Break) {
                         val next = loadedLines.getOrNull(row.gap.afterLine + 1)
                         val (alignment, _) = lyricVoiceStyle(next?.voice, multipleVoices, colors)
-                        LyricBreakDots(
+                        LyricBreakNotes(
                             visible = row.gap == activeBreak,
                             progress = { row.gap.progress(effectivePosition()) },
                             alignment = when (alignment) {

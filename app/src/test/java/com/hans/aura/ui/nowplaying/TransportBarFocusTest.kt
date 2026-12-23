@@ -3,12 +3,15 @@ package com.hans.aura.ui.nowplaying
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.input.InputMode
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.hans.aura.AuraApp
@@ -26,6 +30,8 @@ import com.hans.aura.playback.PlaybackService
 import com.hans.aura.ui.PlayerFocusSession
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.theme.AuraSizes
+import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -35,6 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
 
 @OptIn(ExperimentalTestApi::class)
@@ -193,6 +200,32 @@ class TransportBarFocusTest {
         compose.waitUntil(5_000) {
             origin.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real text widths for the Radio label.
+    fun volumeButtonKeepsItsFullWidth() {
+        val app = ApplicationProvider.getApplicationContext<AuraApp>()
+        val player = newPlayer(app)
+        compose.setContent {
+            AuraTheme {
+                // The column beside the artwork on a 960dp wide TV.
+                Box(Modifier.width(960.dp - AuraSpacing.npHorizontal * 2 - AuraSizes.artworkLarge - AuraSpacing.xxl)) {
+                    LiveTransportBar(
+                        player = player,
+                        isPlaying = false,
+                        focusModifier = { Modifier },
+                        onToggleFavorite = {},
+                        onRadio = {},
+                        onToggleDimMode = {},
+                        showVolumeButton = true,
+                        onOpenVolume = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Shuffle").assertWidthIsEqualTo(AuraSizes.transportButtonPlate)
+        compose.onNodeWithContentDescription("Volume").assertWidthIsEqualTo(AuraSizes.transportButtonPlate)
     }
 
     private fun showTransport(onOpen: () -> Unit) {

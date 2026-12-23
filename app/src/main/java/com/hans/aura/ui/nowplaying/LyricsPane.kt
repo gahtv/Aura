@@ -3,10 +3,13 @@ package com.hans.aura.ui.nowplaying
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -130,6 +134,16 @@ private suspend fun LazyListState.glideToItem(index: Int) {
     }
 }
 
+/**
+ * Where a focused synced line goes. The TV default pulls it to a pivot of its own, away from the anchor:
+ * here browsing brings it to the anchor, and while the list follows playback focus moves nothing.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class LyricAnchorSpec(private val anchorPx: Int, private val browsing: () -> Boolean) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (browsing()) offset - anchorPx else 0f
+}
+
 /** Fades a lyric text. One drawn in [layers] (karaoke fill over its base) needs a buffer to fade as a whole. */
 internal fun Modifier.lyricAlpha(alpha: State<Float>, layers: Boolean): Modifier = graphicsLayer {
     this.alpha = alpha.value
@@ -169,6 +183,7 @@ private fun Modifier.lyricEdgeFade(state: LazyListState): Modifier {
  * In [ambient] mode (the Now Playing HUD hidden) all of those states collapse
  * to nothing: the pane only ever draws actual lyric lines.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LyricsPane(
     app: AuraApp,
@@ -252,6 +267,10 @@ internal fun LyricsPane(
     val region = RegionId("lyrics")
     val timingRegion = RegionId("lyric_timing")
     var browseInput by remember(trackId) { mutableStateOf(0) }
+    val defaultBringIntoView = LocalBringIntoViewSpec.current
+    val bringIntoView = remember(trackId, synced, anchorOffsetPx, defaultBringIntoView) {
+        if (synced) LyricAnchorSpec(anchorOffsetPx) { browseInput != 0 } else defaultBringIntoView
+    }
     var focusedLine by remember(trackId) { mutableStateOf<Int?>(null) }
     fun lineId(index: Int) = FocusId(checkNotNull(focusScope), region, TargetKey("$trackId:$index"))
     fun timingId(increase: Boolean) =
@@ -380,7 +399,7 @@ internal fun LyricsPane(
                     instrumental = lyrics.instrumental
                 )
             }
-            else -> LazyColumn(
+            else -> CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) { LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -541,7 +560,7 @@ internal fun LyricsPane(
                 }
                 // Enough trailing scroll range for the final line to reach the anchor.
                 item { Spacer(Modifier.height(AuraSizes.lyricsTailSpace)) }
-            }
+            } }
         }
 
         if (coordinated && synced) {

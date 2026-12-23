@@ -1,6 +1,7 @@
 package com.hans.aura.ui.nowplaying
 
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -371,6 +372,39 @@ class LyricsEmptyStateTest {
             assertTrue("anchor $slot, path $tops", tops.all { it >= slot - 1f })
             assertEquals(slot, tops.last(), 0.6f)
         }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun focusFollowingTheLyricsKeepsTheLineAtTheAnchor() {
+        // TVs pull whatever takes focus towards their own pivot.
+        shadowOf(ApplicationProvider.getApplicationContext<AuraApp>().packageManager)
+            .setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        withCoordinatedLyrics(List(20) { TimedLyricLine(it * 5000L, "Line $it") }, playing = true, height = 450.dp) { runtime, seek ->
+            seek(40_000)
+            compose.mainClock.advanceTimeBy(2_000)
+            val slot = rowTop("Line 8")
+            compose.onNodeWithText("Line 8").performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.mainClock.advanceTimeBy(2_000)
+            assertEquals(slot, rowTop("Line 8"), 1f)
+            seek(44_500)
+            compose.mainClock.advanceTimeBy(2_000)
+            assertEquals(slot, rowTop("Line 9"), 1f)
+
+            compose.mainClock.autoAdvance = false
+            seek(45_000)
+            repeat(60) { frame ->
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals("frame $frame", slot, rowTop("Line 9"), 1f)
+            }
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithText("Line 9").assertIsFocused()
+
+            moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithText("Line 10").assertIsFocused()
+            assertEquals(slot, rowTop("Line 10"), 1f)
+        }
+    }
 
     @Test
     fun lyricsGrowFromTheirAlignedEdge() {

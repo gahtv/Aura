@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -302,10 +303,17 @@ internal fun AdlibText(
     position: () -> Long,
     leadIsCurrent: Boolean,
     leadIsOverlapping: Boolean,
+    leadIsLit: Boolean,
     alignment: TextAlign,
     secondaryVoice: Boolean
 ) {
-    val modifier = Modifier.fillMaxWidth().padding(top = AuraSpacing.xxs)
+    // A timed sub-line can outlast its lead: it stays lit until its own end.
+    val isSung by remember(adlib, position) { derivedStateOf { adlib.isSungAt(position()) } }
+    val alpha = animateFloatAsState(
+        if (leadIsLit || isSung) 1f else AuraMotion.lyricRestAlpha,
+        AuraMotion.lyricHighlight(), label = "lyricSubAlpha"
+    )
+    val modifier = Modifier.fillMaxWidth().padding(top = AuraSpacing.xxs).lyricAlpha(alpha, layers = adlib.isTimed)
     if (adlib.isTimed) {
         KaraokeLine(TimedLyricLine(0L, adlib.text), position, null, alignment, secondaryVoice,
             fontSize = AuraTypography.body, fontWeight = null, modifier = modifier,

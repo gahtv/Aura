@@ -1,12 +1,12 @@
 package com.hans.aura.ui.nowplaying
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,8 @@ import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal fun lyricVoiceStyle(
     voice: LyricVoice?,
@@ -112,11 +115,25 @@ internal fun lyricScaleOrigin(alignment: TextAlign, direction: LayoutDirection):
     )
 }
 
-/** Eases a row in view to the start of the content; one out of view takes the list's own long jump. */
+/**
+ * Eases a row in view to the start of the content; one out of view takes the list's own long jump.
+ * Each step starts from where the row is now: a seek out of a break closes the dots above it on the way.
+ */
 private suspend fun LazyListState.glideToItem(index: Int) {
-    val row = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-    if (row == null) animateScrollToItem(index)
-    else if (row.offset != 0) animateScrollBy(row.offset.toFloat(), AuraMotion.lyricScroll())
+    fun offset() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset
+    val from = offset() ?: return animateScrollToItem(index)
+    if (from == 0) return
+    scroll {
+        animate(1f, 0f, animationSpec = AuraMotion.lyricScroll()) { left, _ ->
+            offset()?.let { scrollBy((it - (from * left).roundToInt()).toFloat()) }
+        }
+    }
+}
+
+/** Fades a lyric text. One drawn in [layers] (karaoke fill over its base) needs a buffer to fade as a whole. */
+internal fun Modifier.lyricAlpha(alpha: State<Float>, layers: Boolean): Modifier = graphicsLayer {
+    this.alpha = alpha.value
+    compositingStrategy = if (layers) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
 }
 
 /** Lines dissolve at the top and bottom edges, on a side only while there is more to scroll to. */
@@ -223,6 +240,12 @@ internal fun LyricsPane(
     // Synced lists carry the anchor as top content padding. The followed row is then the row the
     // list itself holds on to, so a row resizing above it (the break dots) cannot push it away.
     val anchorScrollOffset = if (synced) 0 else -anchorOffsetPx
+    // Showing the credits lifts the last line as far as it can go without entering the top fade.
+    fun creditsScrollOffset(): Int {
+        if (!synced) return 0
+        val fade = if (softEdges) listState.layoutInfo.viewportSize.height * AuraMotion.lyricEdgeFade else 0f
+        return (anchorOffsetPx - ceil(fade).toInt()).coerceAtLeast(0)
+    }
     val runtime = if (!ambient) LocalFocusRuntime.current else null
     val focusScope = if (runtime != null) LocalFocusScope.current else null
     val coordinated = runtime != null && focusScope != null && !lines.isNullOrEmpty()
@@ -422,15 +445,16 @@ internal fun LyricsPane(
                         if (isCurrent || !synced) 1f else AuraMotion.lyricRestScale,
                         AuraMotion.lyricHighlight(), label = "lyricScale"
                     )
+                    val isLit = isActive || i == pendingLine || browsing || !synced
                     val lineAlpha = animateFloatAsState(
-                        if (isActive || i == pendingLine || browsing || !synced) 1f else AuraMotion.lyricRestAlpha,
+                        if (isLit) 1f else AuraMotion.lyricRestAlpha,
                         AuraMotion.lyricHighlight(), label = "lyricAlpha"
                     )
                     val lineColor by animateColorAsState(
                         if (isActive) lineHighlight else TextPrimary, AuraMotion.lyricHighlight(), label = "lyricColor"
                     )
                     val scaleOrigin = lyricScaleOrigin(alignment, LocalLayoutDirection.current)
-                    val leadModifier = Modifier.graphicsLayer {
+                    val leadModifier = Modifier.lyricAlpha(lineAlpha, layers = timed != null).graphicsLayer {
                         scaleX = scale.value
                         scaleY = scale.value
                         transformOrigin = scaleOrigin
@@ -450,7 +474,7 @@ internal fun LyricsPane(
                             .then(if (coordinated) {
                                 Modifier.coordinatedFocusTarget(
                                     checkNotNull(runtime), lineId(i), ownsMovement = true,
-                                    runAction = { scope.launch { listState.animateScrollToItem(listIndex(i), if (synced) anchorOffsetPx else 0) } }
+                                    runAction = { scope.launch { listState.animateScrollToItem(listIndex(i), creditsScrollOffset()) } }
                                 ) {
                                     if (synced && (it == Dpad.Up || it == Dpad.Down)) ++browseInput
                                     when {
@@ -480,11 +504,6 @@ internal fun LyricsPane(
                                 } else Modifier.focusable(enabled = coordinated))
                             .padding(vertical = AuraSpacing.lyricLineVertical)
                             .then(if (multipleVoices) Modifier.padding(horizontal = AuraSpacing.screenHorizontal) else Modifier)
-                            .graphicsLayer {
-                                alpha = lineAlpha.value
-                                // Texts never overlap here: no need for a buffer per line.
-                                compositingStrategy = CompositingStrategy.ModulateAlpha
-                            }
                     ) {
                         if (timed != null) {
                             KaraokeLine(timed, effectivePosition,
@@ -503,15 +522,15 @@ internal fun LyricsPane(
                         }
                         val adlib = line.adlib
                         if (adlib != null && adlib.text.isNotBlank()) {
-                            AdlibText(adlib, effectivePosition, subLeadIsCurrent, isOverlapping, alignment, secondaryVoice)
+                            AdlibText(adlib, effectivePosition, subLeadIsCurrent, isOverlapping, isLit, alignment, secondaryVoice)
                         }
                         val romanization = line.romanization
                         if (romanization != null && romanization.text.isNotBlank()) {
-                            AdlibText(romanization, effectivePosition, subLeadIsCurrent, isOverlapping, alignment, secondaryVoice)
+                            AdlibText(romanization, effectivePosition, subLeadIsCurrent, isOverlapping, isLit, alignment, secondaryVoice)
                         }
                         val translation = line.translation
                         if (translation != null && translation.text.isNotBlank()) {
-                            AdlibText(translation, effectivePosition, subLeadIsCurrent, isOverlapping, alignment, secondaryVoice)
+                            AdlibText(translation, effectivePosition, subLeadIsCurrent, isOverlapping, isLit, alignment, secondaryVoice)
                         }
                     }
                     // After the part's last line, so the current-line anchor stays on the text.

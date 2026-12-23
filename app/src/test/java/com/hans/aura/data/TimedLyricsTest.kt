@@ -143,6 +143,13 @@ class TimedLyricsTest {
 
 
     @Test
+    fun `sub-line is sung until its own end even after its lead`() {
+        val adlib = LyricAdlib(listOf(AdlibSegment("ooh", 3000, 4000)), 4000)
+        assertEquals(listOf(false, true, true, false), listOf(2999L, 3000L, 3999L, 4000L).map(adlib::isSungAt))
+        assertEquals(false, LyricAdlib(listOf(AdlibSegment("translated"))).isSungAt(0))
+    }
+
+    @Test
     fun `unbounded sub-line keeps following an overlapping lead`() {
         val open = LyricAdlib(listOf(AdlibSegment("ooh", 3000)))
         assertEquals(1f, open.karaokeFills(5000, leadIsCurrent = false, leadIsOverlapping = true).single().fraction)

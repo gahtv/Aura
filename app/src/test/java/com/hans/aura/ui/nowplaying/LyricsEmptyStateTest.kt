@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -50,6 +52,7 @@ import com.hans.aura.ui.common.FocusRuntime
 import com.hans.aura.ui.common.LocalFocusRuntime
 import com.hans.aura.ui.common.ScopeKind
 import com.hans.aura.ui.player.PlayerConnection
+import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.awaitCancellation
@@ -190,6 +193,7 @@ class LyricsEmptyStateTest {
     private fun withCoordinatedLyrics(
         lines: List<TimedLyricLine>,
         playing: Boolean = false,
+        height: Dp = 300.dp,
         check: (FocusRuntime, (Long) -> Unit) -> Unit
     ) {
         val app = ApplicationProvider.getApplicationContext<AuraApp>()
@@ -212,7 +216,7 @@ class LyricsEmptyStateTest {
                 AuraTheme {
                     CompositionLocalProvider(LocalFocusRuntime provides runtime) {
                         CoordinatedFocusScope(Unit, ScopeKind.Destination) {
-                            Box(Modifier.height(300.dp)) { LyricsPane(app, player) }
+                            Box(Modifier.height(height)) { LyricsPane(app, player) }
                         }
                     }
                 }
@@ -345,11 +349,38 @@ class LyricsEmptyStateTest {
         }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun seekingOutOfABreakDoesNotOvershootTheAnchor() =
+        withCoordinatedLyrics(List(6) { TimedLyricLine(it * 5000L, "Line $it", endMs = (it + 1) * 5000L) } +
+            List(6) { TimedLyricLine(60_000L + it * 5000L, "Late $it") }, playing = true, height = 500.dp) { _, seek ->
+            seek(62_000)
+            compose.mainClock.advanceTimeBy(2_000)
+            val slot = rowTop("Late 0")
+            seek(50_000)
+            compose.mainClock.advanceTimeBy(2_000)
+            compose.onNodeWithTag("lyric_break").assertIsDisplayed()
+            assertTrue(rowTop("Late 0") > slot + 10f)
+
+            compose.mainClock.autoAdvance = false
+            seek(62_000)
+            val tops = List(90) {
+                compose.mainClock.advanceTimeByFrame()
+                rowTop("Late 0")
+            }
+            compose.mainClock.autoAdvance = true
+            assertTrue("anchor $slot, path $tops", tops.all { it >= slot - 1f })
+            assertEquals(slot, tops.last(), 0.6f)
+        }
+
+    @Test
     fun lyricsGrowFromTheirAlignedEdge() {
         assertEquals(0f, lyricScaleOrigin(TextAlign.Start, LayoutDirection.Ltr).pivotFractionX, 0f)
         assertEquals(1f, lyricScaleOrigin(TextAlign.Start, LayoutDirection.Rtl).pivotFractionX, 0f)
         assertEquals(1f, lyricScaleOrigin(TextAlign.End, LayoutDirection.Ltr).pivotFractionX, 0f)
         assertEquals(0.5f, lyricScaleOrigin(TextAlign.Center, LayoutDirection.Ltr).pivotFractionX, 0f)
+        for (alignment in listOf(TextAlign.Start, TextAlign.Center, TextAlign.End)) {
+            assertEquals(0.5f, lyricScaleOrigin(alignment, LayoutDirection.Ltr).pivotFractionY, 0f)
+        }
     }
 
     /** Top of the whole row, which the drawn size of its text does not change. */
@@ -370,6 +401,10 @@ class LyricsEmptyStateTest {
             moveLyricFocus(runtime, KeyEvent.KEYCODE_DPAD_DOWN)
             credits.assertIsDisplayed()
             last.assertIsFocused()
+            val list = compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
+            val fadeEnd = list.top + (list.bottom - list.top) * AuraMotion.lyricEdgeFade
+            val top = last.getUnclippedBoundsInRoot().top
+            assertTrue("line at $top, fade ends at $fadeEnd", top >= fadeEnd)
         }
 
     @Test

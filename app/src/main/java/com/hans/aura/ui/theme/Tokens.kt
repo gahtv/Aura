@@ -126,8 +126,7 @@ object AuraSpacing {
     val npTitleTop: Dp = 40.dp
     val queueHeaderVertical: Dp = 28.dp
 
-    /** Vertical padding of one lyric line; with the 22/26sp text this gives the
-     *  ~70dp pitch [AuraSizes.lyricLinePitch] is derived from. */
+    /** Vertical padding of one lyric line; with the 28/34sp text a synced line takes ~54dp. */
     val lyricLineVertical: Dp = 10.dp
 
     /** Extra space between song parts (verse, chorus, …) in the lyrics list. */
@@ -252,7 +251,8 @@ object AuraSizes {
     val rowAccentBarWidth: Dp = 4.dp
 
     // ---- Lyrics ---------------------------------------------------------------
-    /** Measured pitch of one lyric line box (26/22sp + 20dp padding). */
+    /** Height of the break dots, and a third of the anchor's distance from the top. Deliberately
+     *  taller than a one-line row (~54dp), to leave room for wrapped lines and sub-lines. */
     val lyricLinePitch: Dp = 70.dp
     val lyricsTailSpace: Dp = 600.dp
     val lyricBreakDot: Dp = 14.dp

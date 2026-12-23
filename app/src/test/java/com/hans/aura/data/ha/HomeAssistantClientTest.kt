@@ -677,7 +677,8 @@ class HomeAssistantClientTest {
         )
         try {
             val deadline = System.currentTimeMillis() + 3_000L
-            while (server.requestCount < 4 && System.currentTimeMillis() < deadline) {
+            // The server counts a request before the client sees it fail, so wait for both.
+            while ((server.requestCount < 4 || errors.get() < 4) && System.currentTimeMillis() < deadline) {
                 Thread.sleep(10)
             }
             assertTrue(

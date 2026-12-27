@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Crowdin exports only "one" and "other" for Italian, without the "many" form that lint
+         expects. Android falls back to "other", which has the same text. -->
+    <issue id="MissingQuantity">
+        <ignore path="src/main/res/values-it/strings.xml" />
+    </issue>
+</lint>

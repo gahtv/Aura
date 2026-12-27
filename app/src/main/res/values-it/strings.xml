@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- BCP 47 tag of the language this file is written in. Dates and decimals inside a
+         sentence are formatted with it, so they match the words around them. -->
     <string name="language_tag">it-IT</string>
-
     <!-- Shared actions -->
     <string name="action_back">Indietro</string>
     <string name="action_cancel">Annulla</string>
@@ -15,27 +16,27 @@
     <string name="favorite_add">Aggiungi ai preferiti</string>
     <string name="favorite_remove">Rimuovi dai preferiti</string>
     <string name="atmos_only">Solo Atmos</string>
+    <!-- Follows a truncated biography; opens the full text. -->
     <string name="bio_more">Altro</string>
     <string name="error_load">Impossibile caricare dal server</string>
-
-    <!-- Item kinds -->
+    <!-- Item kinds, singular -->
     <string name="kind_album">Album</string>
     <string name="kind_artist">Artista</string>
     <string name="kind_playlist">Playlist</string>
     <string name="kind_track">Brano</string>
     <string name="unknown_artist">Artista sconosciuto</string>
+    <!-- Item kinds, plural: category tabs and shelf titles -->
     <string name="kinds_albums">Album</string>
     <string name="kinds_artists">Artisti</string>
     <string name="kinds_playlists">Playlist</string>
     <string name="kinds_tracks">Brani</string>
-
-    <!-- Relative times -->
+    <!-- Relative times, shown after a label such as "Data loaded:" -->
     <string name="time_never">mai</string>
     <string name="time_just_now">proprio ora</string>
     <string name="time_minutes_ago">%1$d min fa</string>
     <string name="time_hours_ago">%1$d h fa</string>
+    <!-- java.text.SimpleDateFormat pattern for anything older than a day -->
     <string name="time_date_pattern">d MMM, HH:mm</string>
-
     <!-- Long-press menu -->
     <string name="menu_add_to_playlist">Aggiungi a playlist</string>
     <string name="menu_add_to_queue">Aggiungi alla coda</string>
@@ -48,8 +49,7 @@
     <string name="menu_start_radio">Avvia radio</string>
     <string name="menu_view_album">Vai all\'album</string>
     <string name="menu_view_artist">Vai all\'artista</string>
-
-    <!-- Side rail -->
+    <!-- Side rail: the expanded rail is 224dp wide, keep labels to one short line -->
     <string name="rail_home">Home</string>
     <string name="rail_library">Libreria</string>
     <string name="rail_genres">Generi</string>
@@ -57,46 +57,40 @@
     <string name="rail_search">Cerca</string>
     <string name="rail_settings">Impostazioni</string>
     <string name="rail_now_playing">In riproduzione</string>
+    <!-- Spoken last in "Now Playing, title, artist, playing" -->
     <string name="rail_state_playing">in corso</string>
     <string name="rail_state_paused">in pausa</string>
     <string name="playback_paused">In pausa</string>
-
     <!-- Counts -->
     <plurals name="album_count">
         <item quantity="one">%1$d album</item>
-        <item quantity="many">%1$d album</item>
         <item quantity="other">%1$d album</item>
     </plurals>
     <plurals name="artist_count">
         <item quantity="one">%1$d artista</item>
-        <item quantity="many">%1$d artisti</item>
         <item quantity="other">%1$d artisti</item>
     </plurals>
     <plurals name="playlist_count">
         <item quantity="one">%1$d playlist</item>
-        <item quantity="many">%1$d playlist</item>
         <item quantity="other">%1$d playlist</item>
     </plurals>
     <plurals name="song_count">
         <item quantity="one">%1$d brano</item>
-        <item quantity="many">%1$d brani</item>
         <item quantity="other">%1$d brani</item>
     </plurals>
     <plurals name="track_count">
         <item quantity="one">%1$d brano</item>
-        <item quantity="many">%1$d brani</item>
         <item quantity="other">%1$d brani</item>
     </plurals>
+    <!-- Album with files missing: %1$d present out of %2$d, which also picks the quantity -->
     <plurals name="song_count_partial">
         <item quantity="one">%1$d di %2$d brano</item>
-        <item quantity="many">%1$d di %2$d brani</item>
         <item quantity="other">%1$d di %2$d brani</item>
     </plurals>
-
     <string name="loading">Caricamento…</string>
-
     <!-- Home -->
     <string name="home_partial_error">Alcune sezioni non sono state caricate</string>
+    <!-- Small caps line above the featured item -->
     <string name="home_hero_album">ALBUM</string>
     <string name="home_hero_album_year">ALBUM · %1$s</string>
     <string name="home_hero_artist">ARTISTA</string>
@@ -104,11 +98,9 @@
     <string name="home_hero_track">BRANO</string>
     <plurals name="home_hero_playlist_tracks">
         <item quantity="one">%1$d brano</item>
-        <item quantity="many">%1$d brani</item>
         <item quantity="other">%1$d brani</item>
     </plurals>
-
-    <!-- Library -->
+    <!-- Library: all sort labels share one row of pills, keep them short -->
     <string name="library_liked_title">Preferiti</string>
     <string name="library_sort_title">Titolo</string>
     <string name="library_sort_album">Album</string>
@@ -117,6 +109,7 @@
     <string name="library_sort_length">Durata</string>
     <string name="library_sort_most_played">Più ascoltati</string>
     <string name="library_sort_random">Casuale</string>
+    <!-- First chip of the A–Z rail: no letter filter -->
     <string name="library_all_letters">Tutti</string>
     <string name="library_loading">Caricamento della libreria</string>
     <string name="library_loading_more_tracks">Caricamento di altri brani</string>
@@ -126,13 +119,11 @@
     <string name="library_empty_liked_atmos">Nessun preferito in Atmos</string>
     <string name="library_empty_atmos_tracks">Nessun brano in Atmos</string>
     <string name="library_empty_atmos_albums">Nessun album in Atmos</string>
-
     <!-- Genres -->
     <string name="genres_title">Generi</string>
     <string name="genres_empty">Nessun genere</string>
     <string name="genres_play_radio">Avvia radio del genere</string>
     <string name="genres_radio_starting">Avvio…</string>
-
     <!-- Album, playlist and artist pages -->
     <string name="collection_disc">Disco %1$d</string>
     <string name="collection_empty">Nessun brano</string>
@@ -145,18 +136,19 @@
     <string name="artist_tab_discography">Discografia</string>
     <string name="artist_tab_popular">Popolari</string>
     <string name="artist_tab_similar">Artisti simili</string>
-
-    <!-- Now Playing -->
+    <!-- Now Playing: the top row holds every control on one line -->
     <string name="np_nothing_playing">Nessun brano in riproduzione</string>
     <string name="np_queue">Coda</string>
     <string name="np_find_lyrics">Cerca testo</string>
     <string name="np_show_lyrics">Testi</string>
+    <!-- Replaces "Lyrics" while lyrics are shown: back to the cover and transport -->
     <string name="np_show_track">Brano</string>
     <string name="np_previous">Precedente</string>
     <string name="np_next">Successivo</string>
     <string name="np_back_10">Indietro di 10 secondi</string>
     <string name="np_forward_10">Avanti di 10 secondi</string>
     <string name="np_pause">Pausa</string>
+    <!-- Spoken description of the shuffle icon -->
     <string name="np_shuffle">Riproduzione casuale</string>
     <string name="np_dim_mode">Schermo attenuato</string>
     <string name="np_position">Posizione di riproduzione</string>
@@ -166,19 +158,18 @@
     <string name="peek_title">Prossimi brani</string>
     <plurals name="peek_queued">
         <item quantity="one">%1$d in coda</item>
-        <item quantity="many">%1$d in coda</item>
         <item quantity="other">%1$d in coda</item>
     </plurals>
+    <!-- DOWN is the remote's D-pad key -->
     <plurals name="peek_queued_more">
         <item quantity="one">%1$d in coda · GIÙ per altri</item>
-        <item quantity="many">%1$d in coda · GIÙ per altri</item>
         <item quantity="other">%1$d in coda · GIÙ per altri</item>
     </plurals>
     <string name="peek_jump_to">Passa a %1$s</string>
-
     <!-- Lyrics -->
     <string name="lyrics_loading">Caricamento del testo</string>
     <string name="lyrics_offset_reset">sincronia ripristinata</string>
+    <!-- %1$s is a signed number of seconds such as +0.5 -->
     <string name="lyrics_offset">sincronia %1$s s</string>
     <string name="lyrics_written_by">Scritto da: %1$s</string>
     <string name="lyrics_transcribed_by">Testo trascritto da: %1$s</string>
@@ -186,10 +177,10 @@
     <string name="lyrics_instrumental">Strumentale</string>
     <string name="lyrics_instrumental_hint">Questo brano non ha parti cantate.</string>
     <string name="lyrics_none">Nessun testo sincronizzato per questo brano</string>
+    <!-- Quotes settings_web_lyrics_title -->
     <string name="lyrics_none_enable_web">Attiva “Cerca i testi online” nelle Impostazioni per cercare i testi su LRCLIB.</string>
     <string name="lyrics_none_web">Nemmeno LRCLIB ha il testo di questo brano.</string>
     <string name="lyrics_searching_web">Ricerca online…</string>
-
     <!-- Find lyrics dialog -->
     <string name="find_lyrics_preview_title">Anteprima del testo</string>
     <string name="find_lyrics_searching">Ricerca tra i fornitori di testi del server…</string>
@@ -207,11 +198,11 @@
     <string name="find_lyrics_saving">Salvataggio del testo…</string>
     <string name="find_lyrics_save_gone">Questo risultato non è più disponibile. Ripeti la ricerca.</string>
     <string name="find_lyrics_save_failed">Impossibile salvare il testo. Riprova.</string>
-
     <!-- Queue: the title and seven actions share one 960dp row, keep every label short -->
     <string name="queue_title">Coda · %1$d</string>
     <string name="queue_shuffle_on">Casuale: sì</string>
     <string name="queue_shuffle_off">Casuale: no</string>
+    <!-- Smart shuffle (least played first), and the action that undoes it -->
     <string name="queue_smart">Smart</string>
     <string name="queue_normal_order">Normale</string>
     <string name="queue_clear">Svuota (%1$d)</string>
@@ -220,12 +211,11 @@
     <string name="queue_end">Fine della coda</string>
     <string name="queue_sleep_off">Timer: no</string>
     <string name="queue_sleep_minutes">Timer %1$d min</string>
+    <!-- %1$s is the time left, m:ss -->
     <string name="queue_sleep_left">Timer %1$s</string>
-
     <!-- Playlist picker -->
     <plurals name="picker_save_tracks">
         <item quantity="one">Salva %1$d brano come playlist</item>
-        <item quantity="many">Salva %1$d brani come playlist</item>
         <item quantity="other">Salva %1$d brani come playlist</item>
     </plurals>
     <string name="picker_new_playlist">Nuova playlist…</string>
@@ -237,7 +227,6 @@
     <string name="picker_create_failed">Impossibile creare la playlist: %1$s</string>
     <string name="picker_create_rejected">Impossibile creare la playlist: rifiutata dal server</string>
     <string name="picker_add_failed">Impossibile aggiungere: %1$s</string>
-
     <!-- Search -->
     <string name="search_title">Cerca</string>
     <string name="search_hint">Artisti, album, brani, playlist</string>
@@ -245,14 +234,14 @@
     <string name="search_voice_prompt">Parla per cercare</string>
     <string name="search_voice_unavailable">Ricerca vocale non disponibile su questo dispositivo</string>
     <string name="search_recent">Ricerche recenti</string>
-    <string name="search_recent_hint">Tieni premuto OK per rimuovere una ricerca recente</string>
     <string name="search_clear_history">Cancella cronologia</string>
+    <!-- OK is the remote's select key -->
+    <string name="search_recent_hint">Tieni premuto OK per rimuovere una ricerca recente</string>
     <string name="search_no_results">Nessun risultato per “%1$s”</string>
     <string name="search_albums_playlists">Album e playlist</string>
     <string name="search_remote_tip">Suggerimento: cerca più in fretta dal telefono con Aura Remote</string>
     <string name="search_remote_tip_dismiss">Ho capito</string>
-
-    <!-- Search: catalog import -->
+    <!-- Search: catalog import, only for sources that support it -->
     <string name="catalog_title">Dal catalogo</string>
     <string name="catalog_subtitle">Album non ancora in libreria: premi OK per importarne uno.</string>
     <string name="catalog_import">Importa</string>
@@ -268,26 +257,29 @@
     <string name="catalog_start_failed">Impossibile avviare l\'importazione</string>
     <string name="catalog_failed">Importazione non riuscita</string>
     <string name="catalog_cancelled">Importazione annullata</string>
-
     <!-- Sign-in -->
     <string name="login_tagline">La tua libreria Jellyfin, dritta al tuo impianto</string>
+    <string name="login_server_type">Server</string>
     <string name="login_username">Nome utente</string>
     <string name="login_password">Password</string>
+    <string name="login_plex_token">Token Plex</string>
+    <string name="login_plex_token_hint">Trovi X-Plex-Token in Plex Web → Ottieni info → Visualizza XML</string>
+    <string name="login_backend_coming_soon">Il supporto per %1$s arriverà presto</string>
     <string name="login_sign_in">Accedi</string>
-    <string name="login_signing_in">Accesso in corso…</string>
+    <string name="login_signing_in" tools:ignore="TypographyEllipsis">Accesso in corso…</string>
     <string name="login_with_code">Accedi con un codice</string>
     <string name="login_error_credentials">Nome utente o password errati.</string>
     <string name="login_error_no_server">Inserisci prima l\'indirizzo del server.</string>
     <string name="login_error_unreachable">Impossibile raggiungere il server. Controlla l\'URL: %1$s</string>
+    <!-- Quick Connect is a Jellyfin feature: use the names Jellyfin's own web client shows -->
     <string name="quick_connect_title">Quick Connect</string>
     <string name="quick_connect_instructions">Sul telefono o sul computer apri Jellyfin, poi Impostazioni → Connessione Rapida, e inserisci questo codice:</string>
     <string name="quick_connect_waiting">In attesa di approvazione…</string>
-    <string name="quick_connect_error_disabled">Quick Connect è disattivato su questo server (Pannello di controllo > Generale > Quick Connect).</string>
+    <string name="quick_connect_error_disabled">Quick Connect è disattivato su questo server (Pannello di controllo &gt; Generale &gt; Quick Connect).</string>
     <string name="quick_connect_error_start">Impossibile avviare Quick Connect: %1$s</string>
     <string name="quick_connect_error_no_code">Il server non ha restituito un codice Quick Connect.</string>
     <string name="quick_connect_error_finish">Impossibile completare Quick Connect: %1$s</string>
     <string name="quick_connect_error_timeout">Tempo scaduto per Quick Connect. Riprova.</string>
-
     <!-- Settings -->
     <string name="settings_title">Impostazioni</string>
     <string name="settings_server">Server</string>
@@ -301,6 +293,7 @@
     <string name="settings_change_server_message">La riproduzione si ferma, la copia locale della libreria viene cancellata e l\'indirizzo di questo server viene dimenticato. Tornerai alla schermata di accesso e dovrai digitare l\'URL del nuovo server.</string>
     <string name="settings_library">Libreria</string>
     <string name="settings_library_note">La Home e gli elenchi della libreria si aggiornano da soli ogni 24 ore.</string>
+    <!-- %1$s is one of the time_* strings -->
     <string name="settings_last_refresh">Ultimo aggiornamento manuale: %1$s</string>
     <string name="settings_data_loaded">Dati caricati: %1$s</string>
     <string name="settings_refresh_now">Aggiorna ora la libreria</string>
@@ -310,10 +303,10 @@
     <string name="settings_libraries_failed">Impossibile caricare le librerie: %1$s</string>
     <string name="settings_libraries_empty">Il server non ha restituito alcuna libreria.</string>
     <string name="settings_libraries_stale">Ecco l\'ultimo elenco noto: %1$s</string>
+    <!-- Stands in for the failure's own message in the two strings above -->
     <string name="settings_libraries_error_unknown">errore sconosciuto</string>
     <plurals name="settings_libraries_shown">
         <item quantity="one">%1$d di %2$d mostrata</item>
-        <item quantity="many">%1$d di %2$d mostrate</item>
         <item quantity="other">%1$d di %2$d mostrate</item>
     </plurals>
     <string name="settings_playback">Riproduzione</string>
@@ -326,9 +319,11 @@
     <string name="settings_sleep_title">Timer di spegnimento</string>
     <string name="settings_sleep_note_off">Disattivato. Allo scadere mette in pausa la riproduzione; la coda resta dov\'è.</string>
     <string name="settings_sleep_note_minutes">Mette in pausa la riproduzione dopo %1$d min; la coda resta dov\'è.</string>
+    <!-- %1$s is the time left, m:ss -->
     <string name="settings_sleep_note_left">Mette in pausa la riproduzione tra %1$s; la coda resta dov\'è.</string>
     <string name="settings_lyrics">Testi</string>
     <string name="settings_web_lyrics_title">Cerca i testi online</string>
+    <!-- %1$s is the app's name -->
     <string name="settings_web_lyrics_note">Quando il server non ha il testo di un brano, lo cerca su LRCLIB. %1$s invia brano, artista, album e durata: nient\'altro.</string>
     <string name="settings_profiles">Profili</string>
     <string name="settings_add_account">Aggiungi account</string>
@@ -338,20 +333,17 @@
     <string name="settings_sign_out">Esci</string>
     <string name="settings_sign_out_title">Uscire?</string>
     <string name="settings_sign_out_message">La riproduzione si ferma e la libreria in cache viene svuotata. Tornerai alla schermata di accesso con %1$s già inserito. Gli altri profili salvati restano su questa TV.</string>
-
-    <!-- Remote pairing prompt -->
+    <!-- Remote pairing prompt: the device's own name is shown between title and message -->
     <string name="pairing_title">Consentire il controllo remoto?</string>
     <string name="pairing_message">vuole controllare la riproduzione, la coda e la navigazione su questo dispositivo.</string>
     <string name="pairing_unknown_device">Dispositivo sconosciuto</string>
     <string name="pairing_allow">Consenti</string>
     <string name="pairing_deny">Nega</string>
-
     <!-- Android TV home screen and system search -->
     <string name="channel_name">Aura — Novità e Atmos</string>
     <string name="searchable_hint">Cerca musica in Aura</string>
     <string name="searchable_description">Artisti, album e brani in Aura</string>
-
-    <!-- Home, visualizer, library index -->
+    <!-- Home layout and pinned playlists -->
     <string name="home_pin">Fissa nella Home</string>
     <string name="home_unpin">Togli dalla Home</string>
     <string name="home_row_hero">In evidenza</string>
@@ -359,33 +351,6 @@
     <string name="home_row_pinned">Fissate</string>
     <string name="home_row_pinned_help">Tieni premuto OK su una playlist e scegli Fissa nella Home. Compare solo se hai fissato qualcosa.</string>
     <string name="home_row_quick_access">Accesso rapido</string>
-    <string name="home_settings_title">Schermata Home</string>
-    <string name="home_settings_help">Premi OK per mostrare o nascondere una riga. Tieni premuto OK per spostarla.</string>
-    <string name="home_settings_reset">Ripristina</string>
-    <string name="home_hint_title">Niente da mostrare nella Home</string>
-    <string name="home_hint_body">Alcune righe sono nascoste. Scegli cosa mostra la Home nelle Impostazioni, in Schermata Home.</string>
-    <string name="home_hint_open_settings">Apri Impostazioni</string>
-    <string name="visualizer_title">Visualizzatore</string>
-    <string name="visualizer_off">Spento</string>
-    <string name="visualizer_spectrum">Spettro</string>
-    <string name="visualizer_wave">Onda</string>
-    <string name="visualizer_waveform">Forma d\'onda del brano</string>
-    <string name="visualizer_off_description">Nessun visualizzatore durante la riproduzione.</string>
-    <string name="visualizer_spectrum_description">Barre che seguono la musica, dai bassi agli alti. Non disponibile per l\'audio Dolby e DTS inviato direttamente al ricevitore.</string>
-    <string name="visualizer_wave_description">Onde che si gonfiano con la musica. Non disponibile per l\'audio Dolby e DTS inviato direttamente al ricevitore.</string>
-    <string name="visualizer_waveform_description">La barra di avanzamento prende la forma dell\'intero brano. Per disegnarla, ogni nuovo brano viene scaricato una seconda volta.</string>
-    <string name="index_title">Indice veloce della libreria</string>
-    <string name="index_off">Tiene su questo dispositivo una copia dell\'elenco della libreria, così navigazione, ordinamento e ricerca non aspettano il server.</string>
-    <string name="index_starting">Controllo della libreria…</string>
-    <string name="index_building">Creazione: %1$d di %2$d. Fino alla fine gli elenchi arrivano dal server.</string>
-    <string name="index_updating">Aggiornamento: %1$d di %2$d.</string>
-    <plurals name="index_ready">
-        <item quantity="one">Pronto: %1$d brano. Aggiornato %2$s.</item>
-        <item quantity="many">Pronto: %1$d brani. Aggiornato %2$s.</item>
-        <item quantity="other">Pronto: %1$d brani. Aggiornato %2$s.</item>
-    </plurals>
-    <string name="index_refresh_failed">L\'ultimo aggiornamento non è terminato. Aura usa la copia precedente e riprova quando la riapri.</string>
-    <string name="index_build_failed">Creazione non riuscita. Gli elenchi arrivano dal server; Aura riprova quando la riapri.</string>
     <string name="home_row_recently_played">Ascoltati di recente</string>
     <string name="home_row_recent_artists">Artisti ascoltati di recente</string>
     <string name="home_row_recent_albums">Aggiunti di recente</string>
@@ -395,8 +360,41 @@
     <string name="home_move_up">Sposta su</string>
     <string name="home_move_to_top">Sposta in cima</string>
     <string name="home_move_down">Sposta giù</string>
+    <string name="home_settings_title">Schermata Home</string>
+    <string name="home_settings_help">Premi OK per mostrare o nascondere una riga. Tieni premuto OK per spostarla.</string>
+    <string name="home_settings_reset">Ripristina</string>
+    <string name="home_hint_title">Niente da mostrare nella Home</string>
+    <string name="home_hint_body">Alcune righe sono nascoste. Scegli cosa mostra la Home nelle Impostazioni, in Schermata Home.</string>
+    <string name="home_hint_open_settings">Apri Impostazioni</string>
+    <!-- Visualizer -->
+    <string name="visualizer_title">Visualizzatore</string>
+    <string name="visualizer_off">Spento</string>
+    <string name="visualizer_spectrum">Spettro</string>
+    <string name="visualizer_wave">Onda</string>
+    <string name="visualizer_waveform">Forma d\'onda del brano</string>
+    <string name="visualizer_off_description">Nessun visualizzatore durante la riproduzione.</string>
+    <string name="visualizer_spectrum_description">Barre che seguono la musica, dai bassi agli alti. Non disponibile per l\'audio Dolby e DTS inviato direttamente al ricevitore.</string>
+    <string name="visualizer_wave_description">Onde che si gonfiano con la musica. Non disponibile per l\'audio Dolby e DTS inviato direttamente al ricevitore.</string>
+    <string name="visualizer_waveform_description">La barra di avanzamento prende la forma dell\'intero brano. Per disegnarla, ogni nuovo brano viene scaricato una seconda volta.</string>
+    <!-- Local library index -->
+    <string name="index_title">Indice veloce della libreria</string>
+    <string name="index_off">Tiene su questo dispositivo una copia dell\'elenco della libreria, così navigazione, ordinamento e ricerca non aspettano il server.</string>
+    <string name="index_starting">Controllo della libreria…</string>
+    <string name="index_building">Creazione: %1$d di %2$d. Fino alla fine gli elenchi arrivano dal server.</string>
+    <string name="index_updating">Aggiornamento: %1$d di %2$d.</string>
+    <plurals name="index_ready">
+        <item quantity="one">Pronto: %1$d brano. Aggiornato %2$s.</item>
+        <item quantity="other">Pronto: %1$d brani. Aggiornato %2$s.</item>
+    </plurals>
+    <string name="index_refresh_failed">L\'ultimo aggiornamento non è terminato. Aura usa la copia precedente e riprova quando la riapri.</string>
+    <string name="index_build_failed">Creazione non riuscita. Gli elenchi arrivano dal server; Aura riprova quando la riapri.</string>
     <string name="settings_start_screen">Schermata iniziale</string>
     <string name="settings_start_screen_help">La schermata su cui si apre Aura. Vale dal prossimo avvio dell\'app.</string>
+    <string name="volume_normalization_title">Normalizzazione del volume</string>
+    <string name="volume_normalization_description">Riproduce i brani a un livello uniforme, usando il volume misurato dal server. Con Brano ogni canzone ha lo stesso livello; con Album restano le differenze all\'interno di un album. L\'audio Dolby e DTS inviato al ricevitore non viene mai modificato. Vale dal brano successivo.</string>
+    <string name="volume_normalization_off">Spenta</string>
+    <string name="volume_normalization_track">Brano</string>
+    <string name="volume_normalization_album">Album</string>
     <string name="menu_loading_tracks">Caricamento dei brani…</string>
     <string name="menu_tracks_failed">Impossibile caricare i brani. Seleziona Aggiungi a playlist per riprovare.</string>
     <string name="genre_detail_empty">Nessun album o brano</string>
@@ -421,11 +419,6 @@
     <string name="playback_error_unsupported">Questo brano non può essere riprodotto su questo dispositivo.</string>
     <string name="playback_error_generic">Riproduzione non riuscita.</string>
     <string name="playback_error_service">Impossibile connettersi al servizio di riproduzione.</string>
-    <string name="volume_normalization_title">Normalizzazione del volume</string>
-    <string name="volume_normalization_description">Riproduce i brani a un livello uniforme, usando il volume misurato dal server. Con Brano ogni canzone ha lo stesso livello; con Album restano le differenze all\'interno di un album. L\'audio Dolby e DTS inviato al ricevitore non viene mai modificato. Vale dal brano successivo.</string>
-    <string name="volume_normalization_off">Spenta</string>
-    <string name="volume_normalization_track">Brano</string>
-    <string name="volume_normalization_album">Album</string>
     <string name="screensaver_title">Salvaschermo</string>
     <string name="screensaver_hint">Seleziona Aura nelle impostazioni del salvaschermo della TV per vedere la tua musica quando la TV è inattiva. Se non c\'è nulla in riproduzione compare un orologio. Google TV lì offre solo la modalità Ambient: usa invece Anche dentro Aura.</string>
     <string name="screensaver_cover">Copertina</string>
@@ -436,7 +429,6 @@
     <string name="screensaver_visualizer_description">Barre o onde a tutto schermo: lo stile scelto in Visualizzatore, altrimenti le onde. Con l\'audio Dolby e DTS inviato direttamente al ricevitore compare la copertina.</string>
     <string name="screensaver_in_app">Anche dentro Aura</string>
     <string name="screensaver_in_app_description">Durante la riproduzione Aura impedisce l\'avvio del salvaschermo della TV. Attiva questa opzione per mostrare quello di Aura dopo 5 minuti senza usare il telecomando. Non compare mentre segui il testo.</string>
-
     <!-- Smart playlists -->
     <string name="smart_badge">SMART</string>
     <string name="smart_label">Playlist smart</string>
@@ -456,7 +448,6 @@
     <string name="smart_ready_never_played">Mai ascoltati</string>
     <string name="smart_ready_forgotten">Non ascoltati da 3 mesi</string>
     <string name="smart_ready_recent">Aggiunti di recente</string>
-
     <!-- Smart playlist editor -->
     <string name="smart_offer_title">Le playlist smart richiedono l\'Indice veloce della libreria</string>
     <string name="smart_offer_message">Aura sceglie i brani da una copia dell\'elenco della libreria su questo dispositivo. La prima copia viene creata in background; puoi disattivarla nelle Impostazioni.</string>
@@ -500,22 +491,74 @@
     <string name="smart_sort_title">Titolo</string>
     <plurals name="smart_days">
         <item quantity="one">%1$d giorno</item>
-        <item quantity="many">%1$d giorni</item>
         <item quantity="other">%1$d giorni</item>
     </plurals>
     <plurals name="smart_times">
         <item quantity="one">%1$d volta</item>
-        <item quantity="many">%1$d volte</item>
         <item quantity="other">%1$d volte</item>
     </plurals>
     <plurals name="smart_tracks">
         <item quantity="one">%1$d brano</item>
-        <item quantity="many">%1$d brani</item>
         <item quantity="other">%1$d brani</item>
     </plurals>
     <plurals name="smart_matches">
         <item quantity="one">%1$d brano trovato</item>
-        <item quantity="many">%1$d brani trovati</item>
         <item quantity="other">%1$d brani trovati</item>
     </plurals>
+    <!-- Home Assistant volume bridge: settings section -->
+    <string name="ha_settings_title">Volume con Home Assistant</string>
+    <string name="ha_settings_subtitle">Regola il volume di amplificatore, soundbar o TV tramite Home Assistant, lasciando l\'audio Atmos inalterato al 100%.</string>
+    <string name="ha_enable_title">Usa il volume di Home Assistant</string>
+    <string name="ha_enable_subtitle">Le variazioni di volume passano dal dispositivo di Home Assistant scelto qui sotto.</string>
+    <string name="ha_server_row">Server e token</string>
+    <string name="ha_server_not_configured">Non configurato</string>
+    <string name="ha_device_row">Dispositivo da comandare</string>
+    <string name="ha_device_none">Nessuno: scegli un lettore multimediale con controllo del volume</string>
+    <string name="ha_tag_set">Livello</string>
+    <string name="ha_tag_step">Passi</string>
+    <string name="ha_tag_mute">Muto</string>
+    <string name="ha_step_row">Passo del volume</string>
+    <string name="ha_step_subtitle">Variazione a ogni pressione, per i dispositivi con livello regolabile. Premi OK per cambiarla.</string>
+    <string name="ha_bridge_row">Inoltra il volume dai telecomandi Jellyfin</string>
+    <string name="ha_bridge_subtitle">Passa a Home Assistant i comandi di volume e muto inviati dalle app Jellyfin.</string>
+    <string name="ha_quick_test">Prova rapida</string>
+    <string name="ha_advanced_row">Avanzate</string>
+    <string name="ha_advanced_subtitle">Tasti volume del telecomando TV e pulsante del volume in In riproduzione.</string>
+    <string name="ha_advanced_hide">Nascondi</string>
+    <string name="ha_advanced_show">Mostra</string>
+    <string name="ha_capture_keys_title">Usa i tasti volume del telecomando TV</string>
+    <string name="ha_capture_keys_subtitle">Di norma è spenta, così il telecomando della TV continua a comandare il volume via HDMI-CEC. Attivala per far passare i tasti volume da Home Assistant.</string>
+    <string name="ha_np_volume_title">Mostra il pulsante del volume in In riproduzione</string>
+    <string name="ha_np_volume_subtitle">Aggiunge un pulsante per il volume ai comandi di In riproduzione.</string>
+    <string name="ha_status_connected">Connesso</string>
+    <string name="ha_status_error">Errore</string>
+    <string name="ha_status_offline">Non in linea</string>
+    <!-- Home Assistant credentials dialog -->
+    <string name="ha_credentials_title">Server Home Assistant</string>
+    <string name="ha_credentials_hint">Crea un token di accesso a lunga durata in Home Assistant → il tuo profilo → Sicurezza.</string>
+    <string name="ha_credentials_url_placeholder">http://homeassistant.local:8123</string>
+    <string name="ha_credentials_token_placeholder">Token di accesso</string>
+    <string name="ha_credentials_save">Salva e prova</string>
+    <string name="ha_credentials_testing">Prova in corso…</string>
+    <string name="ha_credentials_saved">Connesso: credenziali salvate.</string>
+    <!-- %1$s is a sanitized, tag-stripped snippet of the failure message -->
+    <string name="ha_credentials_failed_detail">Impossibile raggiungere Home Assistant: %1$s</string>
+    <string name="ha_credentials_failed">Impossibile raggiungere Home Assistant.</string>
+    <!-- Home Assistant entity picker dialog -->
+    <string name="ha_picker_title">Scegli un dispositivo</string>
+    <string name="ha_picker_subtitle">Lettori multimediali con controllo del volume su questo server Home Assistant.</string>
+    <string name="ha_picker_not_configured">Configura prima l\'indirizzo del server e il token di accesso.</string>
+    <string name="ha_picker_loading">Caricamento dei dispositivi…</string>
+    <string name="ha_picker_failed">Impossibile caricare i dispositivi da Home Assistant. Controlla il server e riprova.</string>
+    <string name="ha_picker_empty">Nessun lettore multimediale con controllo del volume.</string>
+    <!-- Volume HUD pill and volume dialog (shared) -->
+    <string name="volume_muted">Muto</string>
+    <string name="volume_title">Volume</string>
+    <string name="volume_step_down">Vol −</string>
+    <string name="volume_step_up">Vol +</string>
+    <string name="action_mute">Muto</string>
+    <string name="action_unmute">Riattiva audio</string>
+    <string name="volume_dialog_hint">Frecce: volume · OK: muto · Indietro: chiudi</string>
+    <string name="volume_dialog_hint_no_mute">Frecce: volume · Indietro: chiudi</string>
+    <string name="volume_dialog_hint_mute_only">OK: muto · Indietro: chiudi</string>
 </resources>

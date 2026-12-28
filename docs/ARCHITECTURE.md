@@ -345,7 +345,7 @@ sleep remaining, smart shuffle) and delegates:
 | Piece | Responsibility |
 |---|---|
 | `PlaybackController` | builds the `MediaController` against `PlaybackService` through a `SessionToken` (connecting is what brings the service up), forwards listeners and re-anchors the playback clock on every play/pause/seek/transition. All Media3 access is main-thread. |
-| `PlaybackAnchor` | one immutable sample (position, speed, playing, monotonic uptime). `rememberPlaybackPosition` interpolates it on frames only while playing, so the seek bar, karaoke words, adlibs and break dots share one phase-locked clock and nothing recomposes a whole screen on a timer. |
+| `PlaybackAnchor` | one immutable sample (position, speed, playing, monotonic uptime). `rememberPlaybackPosition` interpolates it on frames only while playing, so the seek bar, karaoke words, adlibs and break notes share one phase-locked clock and nothing recomposes a whole screen on a timer. |
 | `QueueRegistry` | In-process `Track` metadata keyed by media ID, the queue id snapshot the "re-tap the playing row opens Now Playing" rule reads, and `normalOrderIds` for undoing smart shuffle. |
 | `ResumePolicy` | local resume points (30-day TTL) and the "past 15 s, not within 10 s of the end" rule. |
 | `AutoplayPolicy` | appends an Instant Mix on `STATE_ENDED` with repeat off. |

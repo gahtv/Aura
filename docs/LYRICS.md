@@ -38,9 +38,9 @@ translations; it does not translate text itself.
 
 ## Intros and instrumental breaks
 
-Three breathing dots take the current-line slot during synced intros and known
+Three breathing music notes take the current-line slot during synced intros and known
 gaps lasting **at least 4 seconds**, filling in turn as the break elapses. Ended
-lyrics rest like other inactive lines; the dots are not a selectable control.
+lyrics rest like other inactive lines; the notes are not a selectable control.
 
 A blank stamped LRC row marks the preceding line's end instead of rendering an
 empty row. For example, this creates a 22–34 second instrumental break:
@@ -61,8 +61,8 @@ follows the upcoming line and fills that sub-line without highlighting either le
 
 Without an explicit end, a line is treated as lasting until the next line starts:
 a large distance between timestamps alone does not imply an instrumental break.
-Such lyrics can still show intro dots before the first line. There are no inferred
-outro dots, and empty or unsynced lyrics do not produce break dots.
+Such lyrics can still show intro notes before the first line. There are no inferred
+outro notes, and empty or unsynced lyrics do not produce break notes.
 
 ## Overlapping lines
 
@@ -73,7 +73,7 @@ ahead of the playback position, it keeps its word-by-word highlight at the
 smaller inactive size — including several such lines at once, whether or not
 they are still on screen. Lines
 without an explicit end count as finished when the next line starts, and
-instrumental-break dots suspend overlapping highlights while they run.
+instrumental-break notes suspend overlapping highlights while they run.
 While its lead overlaps, a backing vocal, translation or romanization whose
 timed parts all have an end (their own, a container's, or the translation
 line's) follows only its own window; one with an open-ended timed part follows

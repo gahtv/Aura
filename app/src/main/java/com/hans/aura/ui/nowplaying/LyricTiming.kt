@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -104,8 +105,8 @@ internal object LyricsTiming {
      */
     const val HIGHLIGHT_LEAD_MS = 150L
 
-    /** The list starts scrolling this much before a line lights up: the scroll animation takes about as long. */
-    const val SCROLL_LEAD_MS = 600L
+    /** The list starts scrolling this much before a line lights up, so it arrives as the line does. */
+    const val SCROLL_LEAD_MS = AuraMotion.lyricScrollMs.toLong()
 
     /** The clock the highlight follows: playback, the timing corrections and the lead. */
     fun highlightPosition(playbackMs: Long, offsetMs: Long): Long =
@@ -238,6 +239,7 @@ internal fun KaraokeLine(
     secondaryVoice: Boolean = false,
     fontSize: TextUnit = AuraTypography.headline,
     fontWeight: FontWeight? = FontWeight.SemiBold,
+    lineHeight: TextUnit = TextUnit.Unspecified,
     modifier: Modifier = Modifier,
     fills: (Long) -> List<KaraokeFill> = { karaokeFills(line, it, nextLineStartMs) }
 ) {
@@ -252,6 +254,7 @@ internal fun KaraokeLine(
         color = TextSecondary,
         fontSize = fontSize,
         fontWeight = fontWeight,
+        lineHeight = lineHeight,
         textAlign = alignment,
         onTextLayout = { layout = it },
         modifier = modifier.fillMaxWidth().drawWithContent {
@@ -300,10 +303,17 @@ internal fun AdlibText(
     position: () -> Long,
     leadIsCurrent: Boolean,
     leadIsOverlapping: Boolean,
+    leadIsLit: Boolean,
     alignment: TextAlign,
     secondaryVoice: Boolean
 ) {
-    val modifier = Modifier.fillMaxWidth().padding(top = AuraSpacing.xxs)
+    // A timed sub-line can outlast its lead: it stays lit until its own end.
+    val isSung by remember(adlib, position) { derivedStateOf { adlib.isSungAt(position()) } }
+    val alpha = animateFloatAsState(
+        if (leadIsLit || isSung) 1f else AuraMotion.lyricRestAlpha,
+        AuraMotion.lyricHighlight(), label = "lyricSubAlpha"
+    )
+    val modifier = Modifier.fillMaxWidth().padding(top = AuraSpacing.xxs).lyricAlpha(alpha, layers = adlib.isTimed)
     if (adlib.isTimed) {
         KaraokeLine(TimedLyricLine(0L, adlib.text), position, null, alignment, secondaryVoice,
             fontSize = AuraTypography.body, fontWeight = null, modifier = modifier,

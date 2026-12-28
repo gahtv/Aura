@@ -1,13 +1,20 @@
 package com.hans.aura.ui.nowplaying
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,9 +22,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,24 +37,33 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import com.hans.aura.ui.common.focusTraceItem
-import com.hans.aura.ui.common.focusTraceRegion
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.hans.aura.AuraApp
 import com.hans.aura.BuildConfig
+import com.hans.aura.R
 import com.hans.aura.data.LyricVoice
 import com.hans.aura.data.Prefs
 import com.hans.aura.data.lyricBreaks
@@ -59,17 +78,20 @@ import com.hans.aura.ui.common.LocalFocusScope
 import com.hans.aura.ui.common.RegionId
 import com.hans.aura.ui.common.TargetKey
 import com.hans.aura.ui.common.coordinatedFocusTarget
+import com.hans.aura.ui.common.focusTraceItem
+import com.hans.aura.ui.common.focusTraceRegion
 import com.hans.aura.ui.player.PlayerConnection
 import com.hans.aura.ui.player.rememberPlaybackPosition
 import com.hans.aura.ui.theme.AuraColors
+import com.hans.aura.ui.theme.AuraMotion
 import com.hans.aura.ui.theme.AuraSizes
 import com.hans.aura.ui.theme.AuraSpacing
 import com.hans.aura.ui.theme.AuraTypography
 import com.hans.aura.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.ui.res.stringResource
-import com.hans.aura.R
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal fun lyricVoiceStyle(
     voice: LyricVoice?,
@@ -82,6 +104,70 @@ internal fun lyricVoiceStyle(
         LyricVoice.Kind.SECONDARY -> TextAlign.End to colors.tertiary
         else -> TextAlign.Center to colors.primary
     }
+}
+
+/** The point a line grows from, so its aligned edge stays put. */
+internal fun lyricScaleOrigin(alignment: TextAlign, direction: LayoutDirection): TransformOrigin {
+    val start = if (direction == LayoutDirection.Rtl) 1f else 0f
+    return TransformOrigin(
+        when (alignment) {
+            TextAlign.Start -> start
+            TextAlign.End -> 1f - start
+            else -> 0.5f
+        },
+        0.5f
+    )
+}
+
+/**
+ * Eases a row in view to the start of the content; one out of view takes the list's own long jump.
+ * Each step starts from where the row is now: a seek out of a break closes the dots above it on the way.
+ */
+private suspend fun LazyListState.glideToItem(index: Int) {
+    fun offset() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset
+    val from = offset() ?: return animateScrollToItem(index)
+    if (from == 0) return
+    scroll {
+        animate(1f, 0f, animationSpec = AuraMotion.lyricScroll()) { left, _ ->
+            offset()?.let { scrollBy((it - (from * left).roundToInt()).toFloat()) }
+        }
+    }
+}
+
+/**
+ * Where a focused synced line goes. The TV default pulls it to a pivot of its own, away from the anchor:
+ * here browsing brings it to the anchor, and while the list follows playback focus moves nothing.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class LyricAnchorSpec(private val anchorPx: Int, private val browsing: () -> Boolean) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (browsing()) offset - anchorPx else 0f
+}
+
+/** Fades a lyric text. One drawn in [layers] (karaoke fill over its base) needs a buffer to fade as a whole. */
+internal fun Modifier.lyricAlpha(alpha: State<Float>, layers: Boolean): Modifier = graphicsLayer {
+    this.alpha = alpha.value
+    compositingStrategy = if (layers) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
+}
+
+/** Lines dissolve at the top and bottom edges, on a side only while there is more to scroll to. */
+@Composable
+private fun Modifier.lyricEdgeFade(state: LazyListState): Modifier {
+    val top = animateFloatAsState(if (state.canScrollBackward) 0f else 1f, label = "lyricTopEdge")
+    val bottom = animateFloatAsState(if (state.canScrollForward) 0f else 1f, label = "lyricBottomEdge")
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = top.value),
+                    AuraMotion.lyricEdgeFade to Color.Black,
+                    1f - AuraMotion.lyricEdgeFade to Color.Black,
+                    1f to Color.Black.copy(alpha = bottom.value)
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
 }
 
 /**
@@ -97,6 +183,7 @@ internal fun lyricVoiceStyle(
  * In [ambient] mode (the Now Playing HUD hidden) all of those states collapse
  * to nothing: the pane only ever draws actual lyric lines.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LyricsPane(
     app: AuraApp,
@@ -118,7 +205,9 @@ internal fun LyricsPane(
     // Whether those lyrics are timed; reported together with onAvailability.
     onSynced: ((Boolean) -> Unit)? = null,
     // Plain-text lyrics count as unavailable for a host that only follows along.
-    syncedOnly: Boolean = false
+    syncedOnly: Boolean = false,
+    // Off for a host that already fades the edges of what it shows.
+    softEdges: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
     val item by player.current.collectAsState()
@@ -159,15 +248,29 @@ internal fun LyricsPane(
     val followRow = followRow(rows, scrollCursor)
     // Anchor about three standard line heights from the top; wrapped lyrics
     // and adlibs can take up more of the space above the current line.
-    val anchorOffsetPx = with(LocalDensity.current) { (3 * AuraSizes.lyricLinePitch.value).dp.roundToPx() }
+    val anchorHeight = (3 * AuraSizes.lyricLinePitch.value).dp
+    val anchorOffsetPx = with(LocalDensity.current) { anchorHeight.roundToPx() }
     // Plain-text lyrics have no clock to follow or offset to nudge: they read as a static page.
     val synced = lines?.firstOrNull()?.isSynced == true
+    // Synced lists carry the anchor as top content padding. The followed row is then the row the
+    // list itself holds on to, so a row resizing above it (the break dots) cannot push it away.
+    val anchorScrollOffset = if (synced) 0 else -anchorOffsetPx
+    // Showing the credits lifts the last line as far as it can go without entering the top fade.
+    fun creditsScrollOffset(): Int {
+        if (!synced) return 0
+        val fade = if (softEdges) listState.layoutInfo.viewportSize.height * AuraMotion.lyricEdgeFade else 0f
+        return (anchorOffsetPx - ceil(fade).toInt()).coerceAtLeast(0)
+    }
     val runtime = if (!ambient) LocalFocusRuntime.current else null
     val focusScope = if (runtime != null) LocalFocusScope.current else null
     val coordinated = runtime != null && focusScope != null && !lines.isNullOrEmpty()
     val region = RegionId("lyrics")
     val timingRegion = RegionId("lyric_timing")
     var browseInput by remember(trackId) { mutableStateOf(0) }
+    val defaultBringIntoView = LocalBringIntoViewSpec.current
+    val bringIntoView = remember(trackId, synced, anchorOffsetPx, defaultBringIntoView) {
+        if (synced) LyricAnchorSpec(anchorOffsetPx) { browseInput != 0 } else defaultBringIntoView
+    }
     var focusedLine by remember(trackId) { mutableStateOf<Int?>(null) }
     fun lineId(index: Int) = FocusId(checkNotNull(focusScope), region, TargetKey("$trackId:$index"))
     fun timingId(increase: Boolean) =
@@ -196,7 +299,7 @@ internal fun LyricsPane(
             val index = if (browseInput == 0 && line == activeBreak?.afterLine) {
                 followRow + 1
             } else listIndex(line)
-            if (index > 0) listState.scrollToItem(index = index, scrollOffset = -anchorOffsetPx)
+            if (index > 0) listState.scrollToItem(index = index, scrollOffset = anchorScrollOffset)
         }
     }
 
@@ -206,7 +309,7 @@ internal fun LyricsPane(
         if (coordinated && runtime.actualTarget() == headerReturn) {
             val position = playback.value
             val line = currentLineIndex.coerceIn(0, loaded.lastIndex)
-            listState.scrollToItem(listIndex(line), -anchorOffsetPx)
+            listState.scrollToItem(listIndex(line), anchorScrollOffset)
             if (runtime.actualTarget() == headerReturn) {
                 if (BuildConfig.DEBUG) android.util.Log.d(
                     "AuraFocus", "lyrics_entry position_ms=$position line=${line + 1} start_ms=${loaded[line].startMs}"
@@ -232,14 +335,11 @@ internal fun LyricsPane(
         }
         // Before the first synced line's timestamp (currentLineIndex == -1)
         // anchor the FIRST line, or the intro dots, instead.
-        listState.animateScrollToItem(
-            index = followRow + 1, // +1: head spacer item
-            scrollOffset = -anchorOffsetPx
-        )
+        listState.glideToItem(index = followRow + 1) // +1: head spacer item
         // Second snap: the first pass positions with ESTIMATED offsets for
         // unmeasured items, so the current line can land a line or two low.
         // A second call re-anchors with the now-measured sizes.
-        listState.scrollToItem(index = followRow + 1, scrollOffset = -anchorOffsetPx)
+        listState.scrollToItem(index = followRow + 1)
     }
 
     Box(
@@ -299,7 +399,7 @@ internal fun LyricsPane(
                     instrumental = lyrics.instrumental
                 )
             }
-            else -> LazyColumn(
+            else -> CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) { LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -308,12 +408,14 @@ internal fun LyricsPane(
                     // the screen root before it can reach this pane, and a
                     // non-focusable list keeps a fade-out window from trapping
                     // focus on a node that is about to disappear.
-                    .focusable(enabled = !ambient && !coordinated),
+                    .focusable(enabled = !ambient && !coordinated)
+                    .then(if (softEdges) Modifier.lyricEdgeFade(listState) else Modifier),
+                contentPadding = PaddingValues(top = if (synced) anchorHeight else 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Small head spacer so the first line never glues to the top
-                // edge; the anchor then shows the previous lines above current.
-                item { Spacer(Modifier.height(AuraSpacing.screenHorizontal)) }
+                // Small head spacer so the first line of a plain page never glues to the top
+                // edge; synced lyrics start at the anchor already.
+                item { Spacer(Modifier.height(if (synced) 0.dp else AuraSpacing.screenHorizontal)) }
                 items(
                     count = rows.size,
                     key = { r ->
@@ -356,6 +458,26 @@ internal fun LyricsPane(
                     val isActive = isCurrent || isOverlapping
                     // Line-only timestamps do not carry karaoke word timing.
                     val timed = timedLines?.getOrNull(i)?.takeIf { isActive && it.words.isNotEmpty() }
+                    // Every synced line is laid out at the lit size and only drawn smaller at
+                    // rest, so lighting one up never moves the others.
+                    val scale = animateFloatAsState(
+                        if (isCurrent || !synced) 1f else AuraMotion.lyricRestScale,
+                        AuraMotion.lyricHighlight(), label = "lyricScale"
+                    )
+                    val isLit = isActive || i == pendingLine || browsing || !synced
+                    val lineAlpha = animateFloatAsState(
+                        if (isLit) 1f else AuraMotion.lyricRestAlpha,
+                        AuraMotion.lyricHighlight(), label = "lyricAlpha"
+                    )
+                    val lineColor by animateColorAsState(
+                        if (isActive) lineHighlight else TextPrimary, AuraMotion.lyricHighlight(), label = "lyricColor"
+                    )
+                    val scaleOrigin = lyricScaleOrigin(alignment, LocalLayoutDirection.current)
+                    val leadModifier = Modifier.lyricAlpha(lineAlpha, layers = timed != null).graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                        transformOrigin = scaleOrigin
+                    }
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -371,7 +493,7 @@ internal fun LyricsPane(
                             .then(if (coordinated) {
                                 Modifier.coordinatedFocusTarget(
                                     checkNotNull(runtime), lineId(i), ownsMovement = true,
-                                    runAction = { scope.launch { listState.animateScrollToItem(listIndex(i)) } }
+                                    runAction = { scope.launch { listState.animateScrollToItem(listIndex(i), creditsScrollOffset()) } }
                                 ) {
                                     if (synced && (it == Dpad.Up || it == Dpad.Down)) ++browseInput
                                     when {
@@ -405,29 +527,29 @@ internal fun LyricsPane(
                         if (timed != null) {
                             KaraokeLine(timed, effectivePosition,
                                 loadedLines.getOrNull(i + 1)?.startMs, alignment, secondaryVoice = secondaryVoice,
-                                fontSize = if (isCurrent) AuraTypography.headline else AuraTypography.title,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal)
+                                lineHeight = AuraTypography.headlineLineHeight, modifier = leadModifier)
                         } else {
                             androidx.tv.material3.Text(
                                 AnnotatedString(line.text.ifBlank { "\u00A0" }),
-                                color = if (isActive) lineHighlight else TextPrimary,
-                                fontSize = if (isCurrent) AuraTypography.headline else AuraTypography.title,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                color = lineColor,
+                                fontSize = if (synced) AuraTypography.headline else AuraTypography.title,
+                                fontWeight = if (synced) FontWeight.SemiBold else FontWeight.Normal,
+                                lineHeight = if (synced) AuraTypography.headlineLineHeight else TextUnit.Unspecified,
                                 textAlign = alignment,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = leadModifier.fillMaxWidth()
                             )
                         }
                         val adlib = line.adlib
                         if (adlib != null && adlib.text.isNotBlank()) {
-                            AdlibText(adlib, effectivePosition, subLeadIsCurrent, isOverlapping, alignment, secondaryVoice)
+                            AdlibText(adlib, effectivePosition, subLeadIsCurrent, isOverlapping, isLit, alignment, secondaryVoice)
                         }
                         val romanization = line.romanization
                         if (romanization != null && romanization.text.isNotBlank()) {
-                            AdlibText(romanization, effectivePosition, subLeadIsCurrent, isOverlapping, alignment, secondaryVoice)
+                            AdlibText(romanization, effectivePosition, subLeadIsCurrent, isOverlapping, isLit, alignment, secondaryVoice)
                         }
                         val translation = line.translation
                         if (translation != null && translation.text.isNotBlank()) {
-                            AdlibText(translation, effectivePosition, subLeadIsCurrent, isOverlapping, alignment, secondaryVoice)
+                            AdlibText(translation, effectivePosition, subLeadIsCurrent, isOverlapping, isLit, alignment, secondaryVoice)
                         }
                     }
                     // After the part's last line, so the current-line anchor stays on the text.
@@ -438,7 +560,7 @@ internal fun LyricsPane(
                 }
                 // Enough trailing scroll range for the final line to reach the anchor.
                 item { Spacer(Modifier.height(AuraSizes.lyricsTailSpace)) }
-            }
+            } }
         }
 
         if (coordinated && synced) {

@@ -1,5 +1,8 @@
 package com.hans.aura.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.graphics.Color
@@ -21,6 +24,21 @@ object AuraMotion {
     const val lyricBreakBreathMs = 1200
     const val lyricBreakBreathScale = 1.15f
     const val lyricBreakDimAlpha = 0.3f
+
+    /** Lyrics: a resting line is drawn at 22sp size and dimmed; the lit one at its full 28sp. */
+    const val lyricRestScale = 22f / 28f
+    const val lyricRestAlpha = 0.45f
+
+    /** Share of the lyrics height over which lines dissolve at the top and bottom edges. */
+    const val lyricEdgeFade = 0.15f
+
+    /** Light passing from one lyric line to the next: most of it lands at once, then it settles. */
+    fun <T> lyricHighlight(): TweenSpec<T> = tween(600, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
+
+    /** The list easing to the next line; as long as the head start the scroll gets on the highlight. */
+    fun <T> lyricScroll(): TweenSpec<T> =
+        tween(lyricScrollMs, easing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f))
+    const val lyricScrollMs = 600
 }
 
 /**
@@ -108,8 +126,7 @@ object AuraSpacing {
     val npTitleTop: Dp = 40.dp
     val queueHeaderVertical: Dp = 28.dp
 
-    /** Vertical padding of one lyric line; with the 22/26sp text this gives the
-     *  ~70dp pitch [AuraSizes.lyricLinePitch] is derived from. */
+    /** Vertical padding of one lyric line; with the 28/34sp text a synced line takes ~54dp. */
     val lyricLineVertical: Dp = 10.dp
 
     /** Extra space between song parts (verse, chorus, …) in the lyrics list. */
@@ -141,6 +158,7 @@ object AuraTypography {
     val titleSmall: TextUnit = 20.sp
     val title: TextUnit = 22.sp
     val headline: TextUnit = 28.sp
+    val headlineLineHeight: TextUnit = 34.sp
     val displaySmall: TextUnit = 34.sp
     val display: TextUnit = 40.sp
 
@@ -233,7 +251,8 @@ object AuraSizes {
     val rowAccentBarWidth: Dp = 4.dp
 
     // ---- Lyrics ---------------------------------------------------------------
-    /** Measured pitch of one lyric line box (26/22sp + 20dp padding). */
+    /** Height of the break dots, and a third of the anchor's distance from the top. Deliberately
+     *  taller than a one-line row (~54dp), to leave room for wrapped lines and sub-lines. */
     val lyricLinePitch: Dp = 70.dp
     val lyricsTailSpace: Dp = 600.dp
     val lyricBreakDot: Dp = 14.dp

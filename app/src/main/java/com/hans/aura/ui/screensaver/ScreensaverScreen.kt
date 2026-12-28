@@ -190,6 +190,7 @@ private fun MusicFace(
                         player,
                         ambient = true,
                         syncedOnly = true,
+                        softEdges = false,
                         onAvailability = { syncedLyrics = it }
                     )
                 }
